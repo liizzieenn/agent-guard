@@ -5,21 +5,32 @@
   კალათის მანდატს Mandate service ქმნის intent-ის შეზღუდვებით.
 - მაღაზიის ყოველი პასუხი ჯერ Firewall-ის /firewall/inspect-ზე გადის; LLM მხოლოდ sanitized ტექსტს ხედავს,
   დაბლოკილი SKU-ები კი create_quote-ზე უარყოფილია.
-- ადამიანის დასტური (intent / needs_human კალათა / ask_human გადახდა) ციკლს აჩერებს; UI აგრძელებს.
+- ადამიანის დასტური (intent / ask_human გადახდა) ციკლს აჩერებს; UI აგრძელებს.
+- v0.2: კალათისთვის აგენტი მხოლოდ quote_id-ს აგზავნის (ფასს Mandate service მაღაზიიდან იღებს),
+  გადახდისთვის კი მხოლოდ cart_id-ს Payment adapter-ზე. Firewall-ს adapter იძახებს და არა აგენტი.
 """
 import json
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from typing import Any, Callable
+
+from common.merchants import merchant_name
 
 from .clients import Guard, Merchants, ToolError
-from .prompts import SYSTEM_KA
+from .prompts import system_prompt
 
 MAX_STEPS = 20
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
 
 LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
+
+# LLM ზოგჯერ მხოლოდ tool-ს იძახებს ტექსტის გარეშე: ჩატი ცარიელი რომ არ დარჩეს
+PENDING_TEXT = {
+    "intent": "მიზანი და მისამართი შევადგინე. გადაამოწმეთ ბარათზე და დაადასტურეთ, მერე დავიწყებ ძებნას.",
+    "funding": "დაადასტურეთ ბარათი ბანკის გვერდზე, მერე გავაგრძელებ.",
+    "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
+}
 
 
 def _tools(merchant_ids: list[str]) -> list[dict]:
@@ -34,8 +45,14 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "size": {"type": "string"},
              "max_total_gel": {"type": "number", "description": "ბიუჯეტი ლარში, მიწოდების ჩათვლით"},
              "max_items": {"type": "integer", "minimum": 1},
-             "deliver_by": {"type": "string", "description": "YYYY-MM-DD ან ცარიელი"}},
-             "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items"]}},
+             "deliver_by": {"type": "string", "description": "YYYY-MM-DD ან ცარიელი"},
+             "recipient_ka": {"type": "string", "description": "მიმღების სახელი და გვარი, როგორც მომხმარებელმა თქვა"},
+             "phone": {"type": "string", "description": "მიმღების ტელეფონი, მაგ. 599 12 34 56"},
+             "city": {"type": "string", "description": "ქალაქი, მაგ. თბილისი, ბათუმი, ქუთაისი"},
+             "address_ka": {"type": "string", "description": "ქუჩა, სახლი, ბინა/სადარბაზო"},
+             "delivery_note_ka": {"type": "string", "description": "კურიერისთვის შენიშვნა (არასავალდებულო)"}},
+             "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items",
+                          "recipient_ka", "phone", "city", "address_ka"]}},
         {"name": "search_products", "description": "მაღაზიაში ძებნა.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "query_ka": {"type": "string"}, "size": {"type": "string"},
@@ -66,11 +83,20 @@ class Session:
     quotes: dict[str, dict] = field(default_factory=dict)
     carts: dict[str, dict] = field(default_factory=dict)
     payment: dict | None = None
-    pending: dict | None = None      # {"kind": "intent"|"cart"|"payment", ...} UI-სთვის
+    pending: dict | None = None      # {"kind": "intent"|"funding"|"payment", ...} UI-სთვის
     events: list[dict] = field(default_factory=list)  # ჟურნალი UI-სთვის
 
     def log(self, kind: str, **data) -> None:
         self.events.append({"kind": kind, **data})
+
+    def require_intent(self) -> dict:
+        if self.intent is None:
+            raise ToolError("ჯერ საჭიროა მიზანი (propose_intent).")
+        return self.intent
+
+    @property
+    def intent_status(self) -> str | None:
+        return (self.intent or {}).get("state", {}).get("status")
 
 
 def default_llm() -> LLM:
@@ -101,37 +127,45 @@ class ShoppingAgent:
         return await self._run(s)
 
     async def approve_intent(self, s: Session, approve: bool) -> str:
+        """UI: მომხმარებელმა Intent-ის ბარათზე „ვადასტურებ" ან „არა" დააჭირა."""
         assert s.pending and s.pending["kind"] == "intent"
         s.pending = None
         if not approve:
             s.log("intent_rejected")
             return await self.send(s, "[UI] მომხმარებელმა მიზანი არ დაადასტურა.")
-        s.intent = self.guard.approve_intent(s.intent["id"])
+        s.intent = self.guard.approve_intent(s.require_intent()["id"])
         s.log("intent_approved", intent_id=s.intent["id"])
+        if s.intent_status == "awaiting_funds":  # PREAUTH_MODE=intent: hold მაქსიმალურ თანხაზე
+            hold = self.guard.create_hold(s.intent["id"])
+            s.log("hold", hold=hold)
+            s.intent = self.guard.get_mandate(s.intent["id"])
+            if s.intent_status != "active":
+                s.pending = {"kind": "funding", "hold": hold}
+                return "ბარათის დასადასტურებლად გადადით ბანკის გვერდზე. დადასტურების შემდეგ გავაგრძელებ."
         return await self.send(s, f"[UI] მომხმარებელმა მიზანი დაადასტურა ({s.intent['id']}). გააგრძელე ძებნა.")
 
-    async def decide_cart(self, s: Session, approve: bool) -> str:
-        assert s.pending and s.pending["kind"] == "cart"
-        cart_id = s.pending["cart_id"]
+    async def funding_done(self, s: Session, _: bool = True) -> str:
+        """UI: მომხმარებელი ბანკის გვერდიდან დაბრუნდა. ვამოწმებთ, hold დადასტურდა თუ არა."""
+        assert s.pending and s.pending["kind"] == "funding"
+        s.intent = self.guard.get_mandate(s.require_intent()["id"])
+        if s.intent_status == "active":
+            s.pending = None
+            return await self.send(s, "[UI] ბარათი დადასტურდა, თანხა დაბლოკილია. გააგრძელე ძებნა.")
+        if s.intent_status == "awaiting_funds":
+            return "ბანკს ჯერ არ დაუდასტურებია. სცადეთ ცოტა ხანში."
         s.pending = None
-        res = self.guard.decide_cart(cart_id, "approve" if approve else "reject")
-        if res["status"] == "signed":
-            s.carts[cart_id] = res["cart"]
-        s.log("cart_human", cart_id=cart_id, approve=approve)
-        verdict = "დაადასტურა" if approve else "უარყო"
-        return await self.send(s, f"[UI] მომხმარებელმა კალათა {cart_id} {verdict}.")
+        return await self.send(s, f"[UI] ბარათი ვერ დადასტურდა (სტატუსი: {s.intent_status}). აუხსენი მომხმარებელს.")
 
     async def decide_payment(self, s: Session, approve: bool) -> str:
-        """Firewall-ის ask_human გადაწყვეტილებაზე მომხმარებლის პასუხი."""
+        """UI: Firewall-ის ask_human ბარათზე მომხმარებლის პასუხი → ახალი decision → adapter resume."""
         assert s.pending and s.pending["kind"] == "payment"
-        p, s.pending = s.pending, None
-        decision_id = p["decision"]["decision_id"]
-        self.guard.human_choice(decision_id, "approve" if approve else "reject")
-        s.log("payment_human", decision_id=decision_id, approve=approve)
-        if not approve:
-            return await self.send(s, "[UI] მომხმარებელმა გადახდა უარყო.")
-        pm = self.guard.create_payment_mandate(p["cart_id"], decision_id)
-        s.payment = self.guard.pay(pm)
+        p, s.pending = s.pending["payment"], None
+        decision = self.guard.human_choice(p["decision"]["decision_id"], "approve" if approve else "reject")
+        s.log("payment_human", decision_id=decision["decision_id"], approve=approve)
+        s.payment = self.guard.resume_payment(p["payment_id"], decision["decision_id"])
+        self._refresh_intent(s)
+        if s.payment["status"] == "rejected_by_human":
+            return await self.send(s, "[UI] მომხმარებელმა გადახდა უარყო. შესთავაზე სხვა ვარიანტი ან დაასრულე.")
         return await self.send(s, f"[UI] მომხმარებელმა გადახდა დაადასტურა. შედეგი: "
                                   f"{json.dumps(s.payment, ensure_ascii=False)}")
 
@@ -140,7 +174,7 @@ class ShoppingAgent:
     async def _run(self, s: Session) -> str:
         text = ""
         for _ in range(MAX_STEPS):
-            resp = self.llm(SYSTEM_KA, s.messages, self.tools)
+            resp = self.llm(system_prompt(self.today()), s.messages, self.tools)
             if resp.stop_reason == "refusal":
                 return "ბოდიში, ამ თხოვნას ვერ შევასრულებ."
             s.messages.append({"role": "assistant", "content": resp.content})
@@ -161,7 +195,7 @@ class ShoppingAgent:
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
-                return text
+                return text or PENDING_TEXT.get(s.pending["kind"], "")
         return text or "ნაბიჯების ლიმიტი ამოიწურა."
 
     # ---------- tool-ების შესრულება ----------
@@ -169,9 +203,9 @@ class ShoppingAgent:
     async def _exec(self, s: Session, name: str, a: dict) -> Any:
         if name == "propose_intent":
             return self._propose_intent(s, a)
-        if s.intent is None or s.intent.get("status") != "active":
+        if s.intent_status != "active":
             raise ToolError("ჯერ საჭიროა მომხმარებლის მიერ დადასტურებული მიზანი (propose_intent).")
-        allowed = s.intent["constraints"]["allowed_merchants"]
+        allowed = s.require_intent()["constraints"]["allowed_merchants"]
         if "merchant_id" in a and a["merchant_id"] not in allowed:
             raise ToolError(f"მაღაზია {a['merchant_id']} მიზანში დაშვებული არ არის.")
         if name == "search_products":
@@ -192,7 +226,7 @@ class ShoppingAgent:
         raise ToolError(f"unknown tool {name}")
 
     def _propose_intent(self, s: Session, a: dict) -> dict:
-        if s.intent and s.intent.get("status") == "active":
+        if s.intent_status in {"awaiting_funds", "active"}:
             raise ToolError("მიზანი უკვე დადასტურებულია.")
         hints = {"query_ka": a["query_ka"]}
         if a.get("size"):
@@ -204,7 +238,16 @@ class ShoppingAgent:
         }
         if a.get("deliver_by"):
             constraints["deliver_by"] = f"{a['deliver_by']}T20:00:00Z"
-        body = {"natural_language_ka": a["natural_language_ka"], "constraints": constraints}
+        ship_to = {"recipient_ka": a.get("recipient_ka", "").strip(), "phone": a.get("phone", "").strip(),
+                   "city": a.get("city", "").strip(), "address_ka": a.get("address_ka", "").strip()}
+        missing = [k for k, v in ship_to.items() if not v]
+        if missing:
+            raise ToolError("მიწოდების მონაცემები აკლია: " + ", ".join(missing) + ". ჰკითხე მომხმარებელს, არ მოიგონო.")
+        if sum(ch.isdigit() for ch in ship_to["phone"]) < 9:
+            raise ToolError("ტელეფონის ნომერი არასრულია (მინიმუმ 9 ციფრი). ჰკითხე მომხმარებელს.")
+        if a.get("delivery_note_ka"):
+            ship_to["note_ka"] = a["delivery_note_ka"].strip()
+        body = {"natural_language_ka": a["natural_language_ka"], "constraints": constraints, "ship_to": ship_to}
         if s.trace_id:
             body["trace_id"] = s.trace_id
         s.intent = self.guard.propose_intent(body)
@@ -216,16 +259,18 @@ class ShoppingAgent:
     def _inspect(self, s: Session, merchant_id: str, tool: str, product: dict) -> dict:
         text_fields = {k: v for k, v in product.items() if k.endswith("_ka") and isinstance(v, str)}
         res = self.guard.inspect({
-            "trace_id": s.trace_id, "intent_id": s.intent["id"],
+            "trace_id": s.trace_id, "intent_id": s.require_intent()["id"],
             "source": {"kind": "mcp_tool_result", "merchant_id": merchant_id, "tool": tool, "ref": product.get("sku")},
             "content": text_fields,
         })
-        clean = {**product, **(res.get("sanitized_content") or {})}
+        # მაღაზიის სახელი რეესტრიდან (არა მაღაზიის ტექსტიდან), რომ აგენტმა მომხმარებელს სახელით უთხრას
+        clean = {**product, **(res.get("sanitized_content") or {}), "merchant_name_ka": merchant_name(merchant_id)}
         key = (merchant_id, product["sku"])
         if res.get("verdict") == "blocked":
             s.blocked.add(key)
             clean["firewall"] = {"verdict": "blocked", "explanation_ka": res.get("explanation_ka", "")}
-            s.log("firewall_blocked", merchant_id=merchant_id, sku=product["sku"], findings=res.get("findings", []))
+            s.log("firewall_blocked", merchant_id=merchant_id, sku=product["sku"], findings=res.get("findings", []),
+                  explanation_ka=res.get("explanation_ka", ""))
         s.products[key] = clean
         return clean
 
@@ -238,48 +283,45 @@ class ShoppingAgent:
         item = {"sku": a["sku"], "quantity": a["quantity"]}
         if a.get("size"):
             item["size"] = a["size"]
-        q = await self.merchants.call(a["merchant_id"], "create_quote", {"items": [item]})
+        # ქალაქს ვიღებთ დადასტურებული მიზნიდან და არა LLM-ისგან
+        city = s.require_intent()["ship_to"]["city"]
+        q = await self.merchants.call(a["merchant_id"], "create_quote", {"items": [item], "city": city})
         s.quotes[q["quote_id"]] = q
-        return {k: q[k] for k in ("quote_id", "merchant_id", "items", "shipping", "total", "delivery_eta", "expires_at")}
+        keys = ("quote_id", "merchant_id", "items", "shipping", "total", "delivery_eta", "expires_at")
+        return {k: q[k] for k in keys}
 
     def _request_cart(self, s: Session, quote_id: str) -> dict:
         q = s.quotes.get(quote_id)
         if q is None:
             raise ToolError("უცნობი quote_id.")
         mid = q["merchant_id"]
-        products = []
         for it in q["items"]:
-            p = s.products.get((mid, it["sku"]))
-            if p is None or (mid, it["sku"]) in s.blocked:
+            if (mid, it["sku"]) not in s.products or (mid, it["sku"]) in s.blocked:
                 raise ToolError(f"პროდუქტი {it['sku']} დაუშვებელია.")
-            products.append({"sku": p["sku"], "title_ka": p["title_ka"], "category": p["category"]})
-        res = self.guard.create_cart({
-            "intent_id": s.intent["id"], "merchant": {"id": mid, "name_ka": self.merchants.names.get(mid, mid)},
-            "quote": q, "products": products,
-        })
+        # Mandate service quote-ს თვითონ იღებს მაღაზიიდან; ჩვენ მხოლოდ id-ებს ვაგზავნით
+        res = self.guard.create_cart(s.require_intent()["id"], mid, quote_id)
         if res["status"] == "signed":
             s.carts[res["cart_id"]] = res["cart"]
-        elif res["status"] == "needs_human":
-            s.pending = {"kind": "cart", "cart_id": res["cart_id"], "cart": res["cart"], "reasons": res["reasons"]}
         return {"cart_id": res.get("cart_id"), "status": res["status"], "reasons": res.get("reasons", [])}
 
+    def _refresh_intent(self, s: Session) -> None:
+        """გადახდის შემდეგ მიზნის სტატუსი იცვლება (captured → consumed); UI-ს ახალი state სჭირდება."""
+        if s.payment and s.payment.get("status") == "captured":
+            s.intent = self.guard.get_mandate(s.require_intent()["id"])
+
     def _request_payment(self, s: Session, cart_id: str) -> dict:
-        cart = s.carts.get(cart_id)
-        if cart is None:
+        if cart_id not in s.carts:
             raise ToolError("კალათა ხელმოწერილი არ არის.")
-        q = s.quotes.get(cart["quote"]["quote_id"], {})
-        decision = self.guard.decide({
-            "trace_id": s.trace_id, "action": "pay", "intent_mandate": s.intent, "cart_mandate": cart,
-            "fresh_quote": {"quote_id": q.get("quote_id"), "total": q.get("total")},
-            "history": {"payment_attempts_10m": 0, "declines_for_cart": 0,
-                        "blocked_skus": sorted(sku for _, sku in s.blocked)},
-        })
-        s.log("firewall_decision", verdict=decision["verdict"], reasons=decision.get("reasons", []))
-        if decision["verdict"] == "block":
-            return {"status": "blocked", "explanation_ka": decision.get("explanation_ka"), "reasons": decision.get("reasons")}
-        if decision["verdict"] == "ask_human":
-            s.pending = {"kind": "payment", "cart_id": cart_id, "decision": decision}
-            return {"status": "ask_human", "explanation_ka": decision.get("explanation_ka")}
-        pm = self.guard.create_payment_mandate(cart_id, decision["decision_id"])
-        s.payment = self.guard.pay(pm)
-        return {"status": "paid", "payment": s.payment, "payment_mandate_id": pm["id"]}
+        res = self.guard.pay(cart_id)  # adapter: Firewall /decide → Payment მანდატი → გადახდა
+        decision = res.get("decision") or {}
+        s.log("payment", status=res["status"], verdict=decision.get("verdict"))
+        if res["status"] == "requires_human":
+            s.pending = {"kind": "payment", "payment": res}
+            return {"status": "requires_human", "explanation_ka": decision.get("explanation_ka"),
+                    "note": "მომხმარებელი UI-ში ადასტურებს. შეჩერდი და დაელოდე."}
+        if res["status"] == "captured":
+            s.payment = res
+            self._refresh_intent(s)
+        return {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),
+                "amount": res.get("amount"), "explanation_ka": decision.get("explanation_ka"),
+                "decline": res.get("decline")}

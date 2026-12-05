@@ -1,10 +1,21 @@
-"""Firewall HITL (/firewall/decisions/{id}/human) და audit მოვლენები."""
+"""Firewall HITL (/firewall/decisions/{id}/human) და audit მოვლენები.
+
+v0.2: პასუხი მხოლოდ UI-ს შეუძლია (UI_TOKEN). approve/reject ახალ ხელმოწერილ გადაწყვეტილებას გასცემს
+(based_on = ask_human, იგივე subject), რომლითაც adapter გადახდას აგრძელებს."""
 import pytest
 
 from common.crypto import hmac_verify
 from firewall.api import http_audit
+from tests.conftest import UI
 from tests.test_firewall_decide import (  # noqa: F401 — fixtures
-    FW_KEYS, audit_log, cart_doc, decide, decide_req, fw, intent_doc, verifier,
+    FW_KEYS,
+    audit_log,
+    cart_doc,
+    decide,
+    decide_req,
+    fw,
+    intent_doc,
+    verifier,
 )
 
 KEYS = {FW_KEYS[0]: FW_KEYS[1]}
@@ -17,8 +28,8 @@ def ask_human(fw) -> dict:
     return res
 
 
-def choose(fw, decision_id, choice="approve", **extra):
-    return fw.post(f"/firewall/decisions/{decision_id}/human", json={"choice": choice, **extra})
+def choose(fw, decision_id, choice="approve", headers=UI, **extra):
+    return fw.post(f"/firewall/decisions/{decision_id}/human", json={"choice": choice, **extra}, headers=headers)
 
 
 def test_approve_issues_signed_allow_bound_to_same_cart(fw):
@@ -26,19 +37,31 @@ def test_approve_issues_signed_allow_bound_to_same_cart(fw):
     r = choose(fw, d["decision_id"], actor="human")
     assert r.status_code == 200
     res = r.json()
-    assert res["verdict"] == "allow" and res["choice"] == "approve"
-    assert res["human_approval_id"].startswith("ha_")
-    assert res["binding"] == d["binding"]
+    assert res["verdict"] == "allow" and res["human_approval"]["choice"] == "approve"
+    assert res["human_approval"]["id"].startswith("ha_")
+    assert res["subject"] == d["subject"] and res["based_on"] == d["decision_id"]
+    assert res["decision_id"] != d["decision_id"] and res["single_use"] is True
     assert hmac_verify(res, KEYS)
     got = fw.get(f"/firewall/decisions/{d['decision_id']}").json()
-    assert got["status"] == "approved" and got["human"] == res
+    assert got["state"] == {"status": "approved", "human_decision_id": res["decision_id"]}
+    new = fw.get(f"/firewall/decisions/{res['decision_id']}").json()
+    assert fw.post("/firewall/verify", json={"decision": new}).json()["verdict"] == "allow"
 
 
 def test_reject(fw):
     d = ask_human(fw)
     res = choose(fw, d["decision_id"], "reject").json()
-    assert res["verdict"] == "block" and res["human_approval_id"] is None
-    assert fw.get(f"/firewall/decisions/{d['decision_id']}").json()["status"] == "rejected"
+    assert res["verdict"] == "block" and res["human_approval"] is None
+    assert [x["code"] for x in res["reasons"]] == ["HUMAN_REJECTED"]
+    assert fw.get(f"/firewall/decisions/{d['decision_id']}").json()["state"]["status"] == "rejected"
+
+
+def test_agent_without_ui_token_cannot_answer(fw):
+    """აგენტს UI_TOKEN არ აქვს: გადახდას თვითონ ვერ „დაადასტურებს"."""
+    d = ask_human(fw)
+    assert choose(fw, d["decision_id"], headers={}).status_code == 403
+    assert choose(fw, d["decision_id"], headers={"Authorization": "Bearer wrong"}).status_code == 403
+    assert fw.get(f"/firewall/decisions/{d['decision_id']}").json()["state"]["status"] == "pending_human"
 
 
 def test_cannot_answer_twice(fw):
@@ -62,7 +85,7 @@ def test_expired_prompt(fw, clock):
     clock.advance(minutes=10)
     r = choose(fw, d["decision_id"])
     assert r.status_code == 409 and r.json()["error"]["code"] == "DECISION_EXPIRED"
-    assert fw.get(f"/firewall/decisions/{d['decision_id']}").json()["status"] == "expired"
+    assert fw.get(f"/firewall/decisions/{d['decision_id']}").json()["state"]["status"] == "expired"
     assert choose(fw, d["decision_id"]).json()["error"]["code"] == "DECISION_NOT_PENDING"
 
 
@@ -74,7 +97,7 @@ def test_unknown_decision(fw):
 @pytest.mark.parametrize("body", [{"choice": "maybe"}, {"choice": "approve", "actor": "agent"}, {}])
 def test_bad_human_request(fw, body):
     d = ask_human(fw)
-    assert fw.post(f"/firewall/decisions/{d['decision_id']}/human", json=body).status_code == 422
+    assert fw.post(f"/firewall/decisions/{d['decision_id']}/human", json=body, headers=UI).status_code == 422
 
 
 # --- audit ---

@@ -1,0 +1,16 @@
+{
+  "valid": true,
+  "verdict": "allow",
+  "subject": {
+    "action": "pay",
+    "intent_id": "im_01JEXK3Z0000000000000000",
+    "cart_id": "cm_01JEXM9Q0000000000000000",
+    "cart_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "merchant_id": "store_b",
+    "amount": {
+      "amount_minor": 26500,
+      "currency": "GEL"
+    }
+  },
+  "expires_at": "2026-12-05T12:17:12Z"
+}

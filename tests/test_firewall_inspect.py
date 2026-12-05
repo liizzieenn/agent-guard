@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from firewall.api import create_app
 from firewall.injection import PLACEHOLDER, scan_text
+from tests.test_firewall_decide import StubSource
 
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 
@@ -17,7 +18,7 @@ def load(name: str) -> dict:
 
 @pytest.fixture
 def fw() -> TestClient:
-    return TestClient(create_app(verifier=lambda i, c: [], audit=lambda e: None))
+    return TestClient(create_app(source=StubSource(), audit=lambda e: None))
 
 
 def inspect(fw: TestClient, content, merchant="store_a", ref="A-X-1") -> dict:

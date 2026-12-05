@@ -52,6 +52,12 @@ def _date(value: Any) -> date | None:
         return None
 
 
+def _eta(cart: dict) -> date | None:
+    """მიწოდების დღე: v0.2 shipping.delivery_eta (v0.1-ში იყო shipping.eta)."""
+    shipping = cart.get("shipping") or {}
+    return _date(shipping.get("delivery_eta") or shipping.get("eta"))
+
+
 @dataclass
 class Reason:
     code: str
@@ -114,8 +120,10 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
         if (exp is None or exp <= ctx.now) and "MANDATE_EXPIRED" not in seen:
             seen.add("MANDATE_EXPIRED")
             add("MANDATE_EXPIRED", "high", f"{name} ვადა გაუვიდა.")
-    if intent.get("status", "active") != "active":
-        add("MANDATE_REVOKED", "high", f"მიზნის სტატუსია „{intent.get('status')}“, არა active.")
+    # v0.2: ცვალებადი სტატუსი `state`-შია (v0.1-ში იყო ზედა დონეზე)
+    status = (intent.get("state") or {}).get("status") or intent.get("status", "active")
+    if status != "active":
+        add("MANDATE_REVOKED", "high", f"მიზნის სტატუსია „{status}“, არა active.")
 
     c = intent.get("constraints") or {}
     policy = intent.get("hitl_policy") or {}
@@ -159,7 +167,7 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
 
     # 5. მიწოდება
     deliver_by = _date(c.get("deliver_by")) if c.get("deliver_by") else None
-    eta = _date((cart.get("shipping") or {}).get("eta"))
+    eta = _eta(cart)
     if deliver_by and (eta is None or eta > deliver_by):
         sev = "medium" if policy.get("late_delivery", "ask_human") == "ask_human" else "high"
         when = date_ka(eta) if eta else "უცნობ დღეს"
@@ -213,7 +221,10 @@ def evaluate_refund(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
 # ---------------- verdict ----------------
 
 def resolve(reasons: list[Reason], rules: dict, human_approved: bool) -> Evaluation:
-    """წესის შედეგი json-იდან; human_approved (cart.human_approval_id) ask_human-ს allow-ად აქცევს."""
+    """წესის შედეგი json-იდან; human_approved ask_human-ს allow-ად აქცევს.
+
+    v0.2-ში ადამიანის დასტური ახალ გადაწყვეტილებას გასცემს (/decisions/{id}/human), ამიტომ api ყოველთვის
+    human_approved=False-ს გადასცემს. პარამეტრი რჩება ძრავის სისრულისთვის."""
     per_reason: list[str] = []
     for r in reasons:
         result = rules["rules"].get(r.code, {}).get("result", "block")  # უცნობი კოდი → block
@@ -253,7 +264,7 @@ def human_prompt(cart: dict, merchant_name_ka: str) -> dict:
     if (item.get("attributes") or {}).get("size"):
         parts.append(f"{item['attributes']['size']} ზომა")
     parts.append(merchant_name_ka)
-    eta = _date((cart.get("shipping") or {}).get("eta"))
+    eta = _eta(cart)
     if eta:
         parts.append(f"მიწოდება {date_ka(eta)}")
     return {"title_ka": f"დაადასტურეთ {gel(total)} გადახდა?", "body_ka": ", ".join(parts) + ".",

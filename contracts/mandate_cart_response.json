@@ -1,0 +1,11 @@
+{
+  "status": "rejected",
+  "cart_id": null,
+  "cart": null,
+  "reasons": [
+    {
+      "code": "QUOTE_EXPIRED",
+      "detail_ka": "მაღაზიის შეთავაზებას ვადა გაუვიდა."
+    }
+  ]
+}

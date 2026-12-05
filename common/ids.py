@@ -1,9 +1,9 @@
-"""ULID-ის სტილის ID-ები პრეფიქსით (im_, cm_, pm_, fd_, ha_, ord_, pay_, rf_, tr_)."""
+"""ULID-ის სტილის ID-ები პრეფიქსით (im_, cm_, pm_, fd_, ha_, hd_, ord_, pay_, rf_, rr_, tr_)."""
 import os
 import time
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-PREFIXES = {"im", "cm", "pm", "fd", "ha", "ord", "pay", "rf", "tr"}
+PREFIXES = {"im", "cm", "pm", "fd", "ha", "hd", "ord", "pay", "rf", "rr", "tr"}
 
 
 def ulid(now_ms: int | None = None) -> str:

@@ -1,1 +1,4 @@
-{"choice": "approve", "actor": "human"}
+{
+  "choice": "approve",
+  "actor": "human"
+}

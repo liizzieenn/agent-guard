@@ -2,7 +2,7 @@
   {"name": "search_products", "input": ["query_ka*", "category", "size", "max_price_minor", "limit"], "caller": "agent"},
   {"name": "get_product", "input": ["sku*"], "caller": "agent"},
   {"name": "create_quote", "input": ["items*[{sku, quantity, size}]", "city"], "caller": "agent"},
-  {"name": "get_quote", "input": ["quote_id*"], "caller": "payment_adapter"},
+  {"name": "get_quote", "input": ["quote_id*"], "caller": "mandate_service, firewall (service token)"},
   {"name": "checkout", "input": ["quote_id*", "payment_mandate_id*"], "caller": "payment_adapter_only"},
   {"name": "order_status", "input": ["order_id*"], "caller": "agent"},
   {"name": "request_refund", "input": ["order_id*", "reason_code*: damaged|late|wrong_item|not_delivered", "evidence[{type: photo|text, url|text_ka}]", "amount_minor"], "caller": "agent"}
