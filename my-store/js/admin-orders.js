@@ -137,6 +137,7 @@ function adminOrderCardHtml(order) {
         </div>
         <div class="order-actions">
           <a class="small-button" href="${googleMapsLink(address)}" target="_blank" rel="noopener">Google Maps</a>
+          <a class="small-button" href="/api/orders/${order.id}/invoice" target="_blank" rel="noopener">🧾 ინვოისი</a>
         </div>
       </footer>
     </article>`;

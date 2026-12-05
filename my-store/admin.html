@@ -29,7 +29,7 @@
       <button type="button" role="tab" data-tab="products">პროდუქტები</button>
       <button type="button" role="tab" data-tab="promotions">აქციები</button>
       <button type="button" role="tab" data-tab="customers">მომხმარებლები</button>
-      <button type="button" role="tab" data-tab="membership">მიტანა და გამოწერა</button>
+      <button type="button" role="tab" data-tab="membership">მიტანა, გამოწერა, ინვოისი</button>
     </nav>
 
     <!-- შეკვეთები -->
@@ -97,6 +97,25 @@
           <span class="muted small" id="runRenewalsResult"></span>
         </div>
       </div>
+      <form class="card settings-card" id="sellerForm" novalidate>
+        <h2>🧾 ინვოისის რეკვიზიტები</h2>
+        <p class="muted small">ეს მონაცემები იწერება ყველა ინვოისზე „გამყიდველის“ ველში.</p>
+        <div class="field-row">
+          <div class="field grow"><label for="slName">მაღაზიის / კომპანიის სახელი</label><input id="slName" maxlength="120" placeholder="შპს ყველაფერი"></div>
+          <div class="field grow"><label for="slTaxId">საიდენტიფიკაციო კოდი <span class="optional">(არასავალდებულო)</span></label><input id="slTaxId" maxlength="30" inputmode="numeric" placeholder="123456789"></div>
+        </div>
+        <div class="field"><label for="slAddress">იურიდიული მისამართი <span class="optional">(არასავალდებულო)</span></label><input id="slAddress" maxlength="200" placeholder="თბილისი, რუსთაველის გამზ. 1"></div>
+        <div class="field-row">
+          <div class="field grow"><label for="slPhone">ტელეფონი <span class="optional">(არასავალდებულო)</span></label><input id="slPhone" maxlength="40" inputmode="tel"></div>
+          <div class="field grow"><label for="slEmail">ელფოსტა <span class="optional">(არასავალდებულო)</span></label><input id="slEmail" maxlength="120" type="email"></div>
+        </div>
+        <div class="field-row">
+          <div class="field grow"><label for="slBank">ბანკი <span class="optional">(არასავალდებულო)</span></label><input id="slBank" maxlength="80" placeholder="თიბისი ბანკი"></div>
+          <div class="field grow"><label for="slIban">ანგარიშის ნომერი (IBAN) <span class="optional">(არასავალდებულო)</span></label><input id="slIban" maxlength="40" placeholder="GE00TB0000000000000000"></div>
+        </div>
+        <p class="form-error" id="sellerError" role="alert"></p>
+        <div class="order-actions"><button type="submit" class="primary-button inline">შენახვა</button><span class="muted small" id="sellerSaved"></span></div>
+      </form>
       <h2>გამომწერები</h2>
       <div class="table-wrap"><table class="data-table" id="subscriptionTable"></table></div>
     </section>

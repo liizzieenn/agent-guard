@@ -63,6 +63,7 @@ function orderHtml(order) {
     order.can_pay ? `<button type="button" class="primary-button inline" data-action="pay">💳 გადახდა</button>` : "",
     order.can_cancel ? `<button type="button" class="small-button danger" data-action="cancel">შეკვეთის გაუქმება</button>` : "",
     order.can_request_refund ? `<button type="button" class="small-button" data-action="refund">თანხის დაბრუნების მოთხოვნა</button>` : "",
+    `<a class="small-button" href="/api/orders/${order.id}/invoice" target="_blank" rel="noopener">🧾 ინვოისი</a>`,
   ].join("");
 
   return `

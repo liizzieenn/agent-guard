@@ -22,7 +22,30 @@ function fillSettingsForm(settings) {
   $("stFreeFrom").value = minorToInput(settings.free_delivery_from_minor);
   $("stSubPrice").value = minorToInput(settings.subscription_price_minor);
   $("stSubEnabled").checked = settings.subscription_enabled;
+  for (const [id, key] of SELLER_INPUTS) $(id).value = settings[key] || "";
 }
+
+const SELLER_INPUTS = [
+  ["slName", "seller_name"], ["slTaxId", "seller_tax_id"], ["slAddress", "seller_address"],
+  ["slPhone", "seller_phone"], ["slEmail", "seller_email"], ["slBank", "seller_bank"], ["slIban", "seller_iban"],
+];
+
+$("sellerForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("sellerError").textContent = "";
+  $("sellerSaved").textContent = "";
+  const body = Object.fromEntries(SELLER_INPUTS.map(([id, key]) => [key, $(id).value.trim()]));
+  if (!body.seller_name) {
+    $("sellerError").textContent = "მაღაზიის სახელი აუცილებელია.";
+    return;
+  }
+  try {
+    fillSettingsForm((await api("/api/admin/settings/seller", { method: "PUT", body })).settings);
+    $("sellerSaved").textContent = "✓ შენახულია";
+  } catch (error) {
+    $("sellerError").textContent = error.message;
+  }
+});
 
 function readAmount(id) {
   const value = Number($(id).value.replace(",", ".").trim() || "0");

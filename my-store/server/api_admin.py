@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .db import now_iso, transaction
 from .deps import get_db, require_admin
@@ -16,7 +16,7 @@ from .orders import (OrderError, cancel_order, complete_refund_request, get_orde
                      serialize_refund)
 from .pricing import active_promotions, promotion_label
 from .api_shop import serialize_product
-from .membership import (SubscriptionError, get_store_settings, refund_subscription, run_renewals,
+from .membership import (SELLER_FIELDS, SubscriptionError, get_store_settings, refund_subscription, run_renewals,
                          subscription_is_active, update_store_settings)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -159,6 +159,26 @@ def save_settings(body: StoreSettingsBody, db: sqlite3.Connection = Depends(get_
         "subscription_enabled": body.subscription_enabled,
         "subscription_price_minor": round(body.subscription_price * 100),
     })
+    return _settings_response(db)
+
+
+class SellerBody(BaseModel):
+    """ინვოისის რეკვიზიტები."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+    seller_name: str = Field(min_length=1, max_length=120)
+    seller_tax_id: str = Field(default="", max_length=30)
+    seller_address: str = Field(default="", max_length=200)
+    seller_phone: str = Field(default="", max_length=40)
+    seller_email: str = Field(default="", max_length=120)
+    seller_bank: str = Field(default="", max_length=80)
+    seller_iban: str = Field(default="", max_length=40)
+
+
+@router.put("/settings/seller")
+def save_seller(body: SellerBody, db: sqlite3.Connection = Depends(get_db)):
+    values = body.model_dump()
+    values["seller_iban"] = values["seller_iban"].replace(" ", "").upper()
+    update_store_settings(db, {key: values[key] for key in SELLER_FIELDS})
     return _settings_response(db)
 
 

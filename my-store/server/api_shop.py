@@ -6,9 +6,11 @@ import sqlite3
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .db import now_iso
+from .invoice import render_order_invoice
 from .deps import current_user, get_db, require_user
 from .membership import delivery_fee, get_store_settings, is_member
 from .orders import (OrderError, cancel_order, create_order, get_order, refresh_pending_payment,
@@ -179,6 +181,14 @@ def order_detail(order_id: int, request: Request, user=Depends(require_user), db
     order = _order_or_404(db, order_id, user)
     refresh_pending_payment(db, request.app.state.payment_provider, order)
     return {"order": _order_response(request, db, order_id)}
+
+
+@router.get("/orders/{order_id}/invoice", response_class=HTMLResponse)
+def order_invoice(order_id: int, request: Request, user=Depends(require_user), db: sqlite3.Connection = Depends(get_db)):
+    """დასაბეჭდი ინვოისი: მყიდველს საკუთარ შეკვეთაზე, ადმინს ნებისმიერზე."""
+    order = _order_or_404(db, order_id, user)
+    data = serialize_order(db, order, request.app.state.settings.refund_window_days, include_customer=True)
+    return HTMLResponse(render_order_invoice(data, get_store_settings(db), data.get("account")))
 
 
 @router.post("/orders/{order_id}/pay")
