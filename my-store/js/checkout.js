@@ -1,39 +1,282 @@
-// შეკვეთის გაფორმება, ტელეფონი, მისამართი და რუკა
-$("buy").onclick=function(){var nm=$("nm").value.trim(),cc=$("cc").value,dg=$("ph").value.replace(/\D/g,""),ad=$("ad").value.trim();
-  if(cc==="+995"&&dg.charAt(0)==="0")dg=dg.slice(1);
-  var full=cc+dg;
-  var bad=!nm?"შეავსე სახელი და გვარი.":(cc==="+995"?!/^5\d{8}$/.test(dg):(dg.length<6||dg.length>13))?"ტელეფონის ნომერი არასწორია."+(cc==="+995"?" საქართველოს მობილური: 9 ციფრი, იწყება 5-ით (მაგ. 555 12 34 56).":""):!ad?"შეიყვანე მისამართი.":"";
-  if(bad){$("err").innerHTML='<div class="msg err">'+bad+'</div>';return}
-  var t=$("sum").textContent;cart={};save();draw();
-  $("items").innerHTML='<div class="ok"><div style="font-size:3rem">✅</div><b>შეკვეთა მიღებულია</b><p>გმადლობთ, '+nm.replace(/[<>&]/g,"")+'. ჯამი: '+t+'. დაგირეკავთ ნომერზე '+full+'.</p><p>მისამართი: '+ad.replace(/[<>&]/g,"")+(geo?' ('+geo+')':'')+'</p></div>';
-  $("foot").style.display="none";$("err").innerHTML=""};
-var geo="";
-function upd(){$("mapl").href="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(geo||$("ad").value.trim())}
-function lmsg(t){$("locmsg").textContent=t}
-$("ad").oninput=function(){geo="";lmsg("");upd()};
-$("mapl").onclick=function(e){if(!geo&&!$("ad").value.trim()){e.preventDefault();lmsg("ჯერ ჩაწერე მისამართი ან დააჭირე „ჩემი მდებარეობა“.")}};
-// კოორდინატებიდან მისამართის ტექსტს ვიღებთ OpenStreetMap-ის Nominatim სერვისით (უფასოა, API გასაღები არ სჭირდება)
-function addressFrom(la,lo){
-  var url="https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=ka&lat="+la+"&lon="+lo;
-  return fetch(url,{headers:{"Accept":"application/json"}}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json()}).then(function(d){
-    var a=d.address||{};
-    var street=[a.road||a.pedestrian||a.footway,a.house_number].filter(Boolean).join(" ");
-    var area=a.suburb||a.neighbourhood||a.city_district;
-    var city=a.city||a.town||a.village||a.municipality;
-    var parts=[street,area,city].filter(function(x,i,arr){return x&&arr.indexOf(x)===i});
-    return parts.length?parts.join(", "):(d.display_name||"");
+// შეკვეთის გაფორმება: საკონტაქტო ინფორმაცია, მიტანის მისამართი, შემოწმება და შენახვა
+
+const CUSTOMER_STORAGE_KEY = "store.customer"; // შემდეგ ჯერზე ფორმა თავისით შეივსება
+const REQUIRED_FIELD_IDS = ["customerName", "phoneNumber", "city", "street", "houseNumber"];
+const PANEL_TITLES = {
+  cart: "თქვენი კალათა",
+  checkout: "შეკვეთის გაფორმება",
+  success: "შეკვეთა მიღებულია",
+};
+
+let currentPanelView = "cart";
+let selectedCoordinates = null; // { lat, lng }: რუკიდან ან GPS-დან
+
+function showPanelView(view) {
+  currentPanelView = view;
+  $("cartView").hidden = view !== "cart";
+  $("checkoutForm").hidden = view !== "checkout";
+  $("successView").hidden = view !== "success";
+  $("backToCartButton").hidden = view !== "checkout";
+  $("panelTitle").textContent = PANEL_TITLES[view];
+}
+
+function startCheckout() {
+  if (!getCartLines().length) return;
+  renderOrderSummary();
+  $("formError").textContent = "";
+  showPanelView("checkout");
+  const firstEmpty = REQUIRED_FIELD_IDS.find((id) => !$(id).value.trim());
+  $(firstEmpty || "customerName").focus();
+}
+
+function renderOrderSummary() {
+  const rows = getCartLines()
+    .map(({ product, quantity }) => `
+      <div class="summary-line">
+        <span>${quantity} × ${escapeHtml(product.name)}</span>
+        <span>${formatPrice(product.price * quantity)}</span>
+      </div>`)
+    .join("");
+  $("orderSummary").innerHTML = rows;
+  $("checkoutTotal").textContent = formatPrice(getCartTotal());
+}
+
+// ---------- შეტყობინებები ----------
+
+function setLocationMessage(text, tone = "info") {
+  const message = $("locationMessage");
+  message.textContent = text;
+  message.dataset.tone = tone;
+}
+
+function setFieldError(fieldId, text) {
+  const input = $(fieldId);
+  const error = $(fieldId + "Error");
+  if (error) error.textContent = text || "";
+  if (text) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
+
+// ---------- მისამართი რუკიდან ან GPS-დან ----------
+
+function roundCoordinate(value) {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+// result: { lat, lng, address: { city, street, houseNumber } | null }
+function applyPickedLocation(result) {
+  selectedCoordinates = { lat: roundCoordinate(result.lat), lng: roundCoordinate(result.lng) };
+  const address = result.address;
+
+  if (!address) {
+    setLocationMessage("📍 წერტილი შენახულია, მაგრამ მისამართი ვერ ამოვიცანი. შეავსე ველები ხელით.", "warn");
+    $("street").focus();
+    return;
+  }
+
+  if (address.city) $("city").value = address.city;
+  $("street").value = address.street;
+  $("houseNumber").value = address.houseNumber;
+  ["city", "street", "houseNumber"].forEach((id) => {
+    if ($(id).value.trim()) setFieldError(id, "");
+  });
+
+  if (!address.street) {
+    setLocationMessage("📍 წერტილი შენახულია. ქუჩა ვერ ამოვიცანი, ჩაწერე ხელით.", "warn");
+    $("street").focus();
+  } else if (!address.houseNumber) {
+    setLocationMessage("📍 მისამართი შეივსო, მაგრამ ქუჩის ნომერი ვერ მოიძებნა. ჩაწერე ხელით.", "warn");
+    $("houseNumber").focus();
+  } else {
+    setLocationMessage("📍 მისამართი შეივსო. შეამოწმე და საჭიროებისას დააზუსტე.", "success");
+  }
+}
+
+function openMapPicker() {
+  if (typeof L === "undefined") {
+    setLocationMessage("რუკა ვერ ჩაიტვირთა. შეამოწმე ინტერნეტი ან შეავსე მისამართი ხელით.", "warn");
+    return;
+  }
+  const typedAddress = $("street").value.trim()
+    ? formatAddressLine({
+        city: $("city").value.trim(),
+        street: $("street").value.trim(),
+        houseNumber: $("houseNumber").value.trim(),
+      })
+    : "";
+  MapPicker.open({ point: selectedCoordinates, query: typedAddress }, applyPickedLocation);
+}
+
+async function useMyLocation() {
+  const button = $("useMyLocationButton");
+  button.disabled = true;
+  setLocationMessage("ვადგენ შენს მდებარეობას…");
+  try {
+    const position = await getCurrentPosition();
+    setLocationMessage("ვეძებ მისამართს…");
+    let address = null;
+    try {
+      address = await reverseGeocode(position.lat, position.lng);
+    } catch {
+      // მისამართი ვერ ვიპოვეთ, მაგრამ კოორდინატები მაინც გამოგვადგება
+    }
+    applyPickedLocation({ ...position, address });
+  } catch (error) {
+    setLocationMessage(geolocationErrorText(error), "warn");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ქალაქს ან ქუჩას თუ ხელით შეცვლის, ძველი წერტილი რუკაზე აღარ ემთხვევა
+function forgetCoordinatesOnManualEdit() {
+  if (!selectedCoordinates) return;
+  selectedCoordinates = null;
+  setLocationMessage("მისამართი ხელით შეიცვალა, ამიტომ რუკის წერტილი მოიხსნა. სურვილისამებრ ხელახლა აირჩიე რუკაზე.");
+}
+
+// ---------- შემოწმება ----------
+
+function readPhone() {
+  const countryCode = $("phoneCountry").value;
+  let digits = $("phoneNumber").value.replace(/\D/g, "");
+
+  if (countryCode === "+995") {
+    if (digits.length === 12 && digits.startsWith("995")) digits = digits.slice(3);
+    if (digits.startsWith("0")) digits = digits.slice(1);
+    if (!/^5\d{8}$/.test(digits)) {
+      return { error: "საქართველოს მობილური: 9 ციფრი, იწყება 5-ით (მაგ. 555 12 34 56)." };
+    }
+  } else if (digits.length < 6 || digits.length > 13) {
+    return { error: "ტელეფონის ნომერი არასწორია." };
+  }
+  return { full: countryCode + digits };
+}
+
+function validateCheckout() {
+  const errors = {};
+  if ($("customerName").value.trim().length < 2) errors.customerName = "შეიყვანე სახელი და გვარი.";
+  const phone = readPhone();
+  if (phone.error) errors.phoneNumber = phone.error;
+  if (!$("city").value.trim()) errors.city = "შეიყვანე ქალაქი.";
+  if (!$("street").value.trim()) errors.street = "შეიყვანე ქუჩა.";
+  if (!$("houseNumber").value.trim()) errors.houseNumber = "შეიყვანე ნომერი.";
+
+  REQUIRED_FIELD_IDS.forEach((id) => setFieldError(id, errors[id]));
+  return REQUIRED_FIELD_IDS.find((id) => errors[id]) || null;
+}
+
+// ---------- შენახვა ----------
+
+function readAddressFields() {
+  return {
+    city: $("city").value.trim(),
+    street: $("street").value.trim(),
+    houseNumber: $("houseNumber").value.trim(),
+    details: $("addressDetails").value.trim(),
+    doorCode: $("doorCode").value.trim(),
+    lat: selectedCoordinates ? selectedCoordinates.lat : null,
+    lng: selectedCoordinates ? selectedCoordinates.lng : null,
+  };
+}
+
+function rememberCustomer() {
+  writeJson(CUSTOMER_STORAGE_KEY, {
+    name: $("customerName").value.trim(),
+    phoneCountry: $("phoneCountry").value,
+    phoneNumber: $("phoneNumber").value.trim(),
+    address: readAddressFields(),
   });
 }
-$("loc").onclick=function(){
-  if(!navigator.geolocation){lmsg("მდებარეობა ამ ბრაუზერში მიუწვდომელია.");return}
-  var btn=$("loc");btn.disabled=true;lmsg("ვეძებ მისამართს…");
-  navigator.geolocation.getCurrentPosition(function(p){
-    var la=p.coords.latitude.toFixed(5),lo=p.coords.longitude.toFixed(5);geo=la+","+lo;upd();
-    var fail=function(){lmsg("მისამართი ვერ ამოვიცანი, მაგრამ მდებარეობა შენახულია. ჩაწერე მისამართი ხელით.")};
-    addressFrom(la,lo).then(function(t){
-      if(!t){fail();return}
-      $("ad").value=t;
-      lmsg("მისამართი ამოვიცანი. შეამოწმე რუკაზე და საჭიროებისას დააზუსტე, მაგალითად ბინის ნომერი.");
-    }).catch(fail).then(function(){btn.disabled=false});
-  },function(){btn.disabled=false;lmsg("მდებარეობაზე წვდომა ვერ მოხერხდა. ჩაწერე მისამართი ხელით.")},{timeout:10000,enableHighAccuracy:true});
-};
+
+function restoreCustomer() {
+  const saved = readJson(CUSTOMER_STORAGE_KEY, null);
+  if (!saved) return;
+  $("customerName").value = saved.name || "";
+  if (saved.phoneCountry) $("phoneCountry").value = saved.phoneCountry;
+  $("phoneNumber").value = saved.phoneNumber || "";
+  const address = saved.address || {};
+  $("city").value = address.city || $("city").value;
+  $("street").value = address.street || "";
+  $("houseNumber").value = address.houseNumber || "";
+  $("addressDetails").value = address.details || "";
+  $("doorCode").value = address.doorCode || "";
+  if (hasCoordinates(address)) {
+    selectedCoordinates = { lat: address.lat, lng: address.lng };
+    setLocationMessage("📍 გამოყენებულია წინა შეკვეთის მისამართი.");
+  }
+}
+
+function submitOrder(event) {
+  event.preventDefault();
+  $("formError").textContent = "";
+
+  const firstInvalidField = validateCheckout();
+  if (firstInvalidField) {
+    $(firstInvalidField).focus();
+    return;
+  }
+
+  const lines = getCartLines();
+  if (!lines.length) {
+    showPanelView("cart");
+    return;
+  }
+
+  let order;
+  try {
+    order = createOrder({
+      customer: { name: $("customerName").value.trim(), phone: readPhone().full },
+      address: readAddressFields(),
+      items: lines.map(({ product, quantity }) => ({
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        quantity,
+      })),
+      total: getCartTotal(),
+      paymentMethod: "მიტანისას",
+    });
+  } catch {
+    $("formError").textContent = "შეკვეთა ვერ შეინახა. სცადე თავიდან ან დაგვირეკე.";
+    return;
+  }
+
+  rememberCustomer();
+  clearCart();
+  renderSuccess(order);
+  showPanelView("success");
+}
+
+function renderSuccess(order) {
+  $("successView").innerHTML = `
+    <div class="success">
+      <div class="success-icon">✅</div>
+      <h3>შეკვეთა #${order.number} მიღებულია</h3>
+      <p>გმადლობთ, ${escapeHtml(order.customer.name)}! კურიერი დაგიკავშირდება ნომერზე
+        <b>${escapeHtml(formatPhone(order.customer.phone))}</b>.</p>
+      <dl class="success-details">
+        <dt>მისამართი</dt><dd>${escapeHtml(formatAddressLine(order.address))}</dd>
+        ${order.address.details ? `<dt>აღწერა</dt><dd>${escapeHtml(order.address.details)}</dd>` : ""}
+        <dt>ჯამი</dt><dd>${formatPrice(order.total)} (გადახდა მიტანისას)</dd>
+      </dl>
+      <button type="button" class="primary-button" id="continueShoppingButton">მაღაზიაში დაბრუნება</button>
+    </div>`;
+  $("continueShoppingButton").onclick = () => {
+    closeCart();
+    showPanelView("cart");
+  };
+}
+
+// ---------- ღილაკები და ველები ----------
+
+$("goToCheckoutButton").onclick = startCheckout;
+$("backToCartButton").onclick = () => showPanelView("cart");
+$("checkoutForm").addEventListener("submit", submitOrder);
+$("pickOnMapButton").onclick = openMapPicker;
+$("useMyLocationButton").onclick = useMyLocation;
+$("city").addEventListener("input", forgetCoordinatesOnManualEdit);
+$("street").addEventListener("input", forgetCoordinatesOnManualEdit);
+REQUIRED_FIELD_IDS.forEach((id) => {
+  $(id).addEventListener("input", () => setFieldError(id, ""));
+});
