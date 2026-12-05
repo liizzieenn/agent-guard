@@ -33,6 +33,7 @@ Audit log :8004 (audit/)  hash-chain
 | `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
 | `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
+| `landing/` | ქართული landing გვერდი (სტატიკური HTML/CSS, პორტი 8000), ღილაკი „სცადე დემო" → UI | ✅ |
 | `ui/` | Streamlit UI: ნაბიჯები, დასტურის ბარათები, Firewall-ის გაფრთხილებები, timeline | ✅ v0.2, ტესტებით |
 
 ## მანდატები (mandate/) — v0.2
@@ -124,6 +125,7 @@ python -m uvicorn audit.api:app --port 8004
 python -m merchants.server store_a                  # საიტი: http://127.0.0.1:8101/  MCP: /mcp
 python -m merchants.server store_b                  # საიტი: http://127.0.0.1:8102/  MCP: /mcp
 python -m streamlit run ui/app.py
+python -m http.server 8000 --directory landing      # landing გვერდი: http://127.0.0.1:8000
 python -m agent.cli                                 # აგენტი ტერმინალში (საჭიროა ANTHROPIC_API_KEY)
 ```
 

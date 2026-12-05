@@ -21,6 +21,7 @@ $services = @(
     @{ Name = "audit";    Args = @("-m", "uvicorn", "audit.api:app", "--port", "8004") },
     @{ Name = "store_a";  Args = @("-m", "merchants.server", "store_a") },
     @{ Name = "store_b";  Args = @("-m", "merchants.server", "store_b") },
+    @{ Name = "landing";  Args = @("-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "landing") },
     @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.headless", "true") }
 )
 
@@ -40,6 +41,7 @@ try {
     Write-Host "Payment  http://127.0.0.1:8003/docs"
     Write-Host "Audit    http://127.0.0.1:8004/docs"
     Write-Host "Stores   http://127.0.0.1:8101/mcp  http://127.0.0.1:8102/mcp"
+    Write-Host "Landing  http://127.0.0.1:8000"
     Write-Host "UI       http://127.0.0.1:8501"
     Write-Host "Logs in .\logs   Press Ctrl+C to stop."
     while ($true) {
