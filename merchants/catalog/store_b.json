@@ -1,6 +1,11 @@
 {
  "merchant_id": "store_b",
  "payee_account": "MRC-B-0002",
+ "shipping": {
+  "fee_minor": 500,
+  "free_from_minor": 20000,
+  "region_extra_minor": 500
+ },
  "products": [
   {
    "sku": "B01",

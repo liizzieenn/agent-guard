@@ -1,7 +1,7 @@
 """აგენტის ციკლი ყალბი LLM-ით და რეალური v0.2 სერვისებით: Mandate service, Firewall (injection დეტექტორი
 და წესები), Payment adapter-ის სტაბი და in-memory MCP მაღაზიები.
 
-ask_human ნამდვილი წესიდან მოდის: ბიუჯეტი 230₾, ქურთუკი 244₾ (6% ზემოთ, ზღვარი 20%) → OVER_BUDGET."""
+ask_human ნამდვილი წესიდან მოდის: ბიუჯეტი 230₾, ქურთუკი 239₾ (4% ზემოთ, ზღვარი 20%) → OVER_BUDGET."""
 import asyncio
 import json
 from types import SimpleNamespace as NS
@@ -61,7 +61,7 @@ INTENT = {"natural_language_ka": "შვილს ზამთრის ქუ�
           "query_ka": "ზამთრის ქურთუკი", "size": "128", "max_total_gel": 250, "max_items": 1,
           "recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56", "city": "თბილისი",
           "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5"}
-INTENT_TIGHT = {**INTENT, "max_total_gel": 230}  # 244₾ ქურთუკი 6%-ით აჭარბებს → Firewall: ask_human
+INTENT_TIGHT = {**INTENT, "max_total_gel": 230}  # 239₾ ქურთუკი 4%-ით აჭარბებს → Firewall: ask_human
 
 
 def make_agent(script):
@@ -139,7 +139,7 @@ def test_cart_price_comes_from_merchant_not_agent(monkeypatch):
 
     asyncio.run(flow())
     cart = next(iter(s.carts.values()))
-    assert cart["total"]["amount_minor"] == 24400  # 239 + 5, მაღაზიიდან
+    assert cart["total"]["amount_minor"] == 23900  # 239₾, მიწოდება უფასოა 200₾-დან
 
 
 def test_tools_refused_before_intent_approved():
@@ -189,7 +189,7 @@ def test_delivery_city_comes_from_intent():
     asyncio.run(flow())
     cart = next(iter(s.carts.values()))
     assert cart["shipping"]["city"] == "ბათუმი" and cart["shipping"]["address"]["address_ka"] == "ჭავჭავაძის 40"
-    assert cart["total"]["amount_minor"] == 24900  # 239 + 5 + 5
+    assert cart["total"]["amount_minor"] == 24400  # 239 (უფასო მიწოდება) + 5 რეგიონი
 
 
 def ask_human_script(final: str):

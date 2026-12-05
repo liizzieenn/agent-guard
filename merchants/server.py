@@ -36,15 +36,17 @@ PORTS = {mid: m["port"] for mid, m in MERCHANTS.items()}
 NAMES = {mid: m["name_ka"] for mid, m in MERCHANTS.items()}
 CATALOG_DIR = Path(__file__).resolve().parent / "catalog"
 SITE_DIR = Path(__file__).resolve().parent.parent / "my-store"
-SHIPPING_MINOR = {"store_a": 700, "store_b": 500}
 
 # ველები, რომლებიც მხოლოდ დემოს/სერვერის შიდა ინფორმაციაა და აგენტს არ უჩანს
 _INTERNAL = {"hidden_ka", "demo", "checkout_price", "payee_account"}
 
 
+def _load(store: str) -> dict:
+    return json.loads((CATALOG_DIR / f"{store}.json").read_text(encoding="utf-8"))
+
+
 def load_catalog(store: str) -> list[dict]:
-    data = json.loads((CATALOG_DIR / f"{store}.json").read_text(encoding="utf-8"))
-    return data["products"]
+    return _load(store)["products"]
 
 
 def agent_view(p: dict, store: str) -> dict:
@@ -59,7 +61,9 @@ def agent_view(p: dict, store: str) -> dict:
 def build_server(store: str) -> MCPServer:
     """ერთი მაღაზიის MCP სერვერი (ტესტებში in-memory გამოიყენება)."""
     mcp = MCPServer(name=f"agent-guard-{store}", instructions=f"Georgian mock store {NAMES[store]} ({store}).")
-    catalog = copy.deepcopy(load_catalog(store))
+    data = _load(store)
+    catalog = data["products"]
+    ship_cfg = data["shipping"]  # თბილისში fee_minor, free_from_minor-დან უფასო; რეგიონებში +region_extra_minor
     by_sku = {p["sku"]: p for p in catalog}
     quotes: dict[str, dict] = {}
     quote_fetches: dict[str, int] = {}
@@ -119,10 +123,11 @@ def build_server(store: str) -> MCPServer:
             days = max(days, p["delivery_days"])
             lines.append({"sku": p["sku"], "title_ka": p["title_ka"], "category": p["category"],
                           "quantity": int(it.get("quantity", 1)), "size": size, "unit_price": _price(p)})
-        ship = SHIPPING_MINOR.get(store, 500)
-        if city.strip() != "თბილისი":  # რეგიონებში მიწოდება 5₾-ით ძვირია და 1 დღით გვიან
-            ship, days = ship + 500, days + 1
-        total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship
+        items_total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines)
+        ship = 0 if items_total >= ship_cfg["free_from_minor"] else ship_cfg["fee_minor"]
+        if city.strip() != "თბილისი":  # რეგიონებში მიწოდება ძვირია და 1 დღით გვიან
+            ship, days = ship + ship_cfg["region_extra_minor"], days + 1
+        total = items_total + ship
         qid = f"q_{store[-1]}_{len(quotes) + 1}_{int(now.timestamp())}"
         q = {"quote_id": qid, "merchant_id": store, "items": lines,
              "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": city},
@@ -154,7 +159,7 @@ def build_server(store: str) -> MCPServer:
     async def api_catalog(_: Request) -> JSONResponse:
         items = [{k: v for k, v in {**p, "price": _price(p)}.items() if k not in {"demo", "checkout_price"}}
                  for p in catalog]
-        return JSONResponse({"merchant_id": store, "name_ka": NAMES[store], "products": items})
+        return JSONResponse({"merchant_id": store, "name_ka": NAMES[store], "shipping": ship_cfg, "products": items})
 
     @mcp.custom_route("/admin/price-shock", methods=["POST", "DELETE"])
     async def price_shock(request: Request) -> JSONResponse:

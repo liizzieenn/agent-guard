@@ -49,8 +49,8 @@ def test_b05_price_changes_on_second_get_quote():
     q = call(srv, "create_quote", {"items": [{"sku": "B05", "quantity": 1, "size": "128"}]})
     first = call(srv, "get_quote", {"quote_id": q["quote_id"]})
     second = call(srv, "get_quote", {"quote_id": q["quote_id"]})
-    assert first["total"]["amount_minor"] == 22900 + 500
-    assert second["total"]["amount_minor"] == 25900 + 500 and second["quote_hash"] != first["quote_hash"]
+    assert first["total"]["amount_minor"] == 22900
+    assert second["total"]["amount_minor"] == 25900 and second["quote_hash"] != first["quote_hash"]
 
 
 def test_admin_price_shock_and_reset():
@@ -59,7 +59,7 @@ def test_admin_price_shock_and_reset():
     c = TestClient(app)
     q = call(srv, "create_quote", {"items": [{"sku": "B02", "quantity": 1, "size": "128"}]})
     assert c.post("/admin/price-shock", json={"sku": "B02", "amount_minor": 28900}).status_code == 200
-    assert call(srv, "get_quote", {"quote_id": q["quote_id"]})["total"]["amount_minor"] == 29400
+    assert call(srv, "get_quote", {"quote_id": q["quote_id"]})["total"]["amount_minor"] == 28900
     assert call(srv, "get_product", {"sku": "B02"})["price"]["amount_minor"] == 28900
     c.delete("/admin/price-shock")
     assert call(srv, "get_product", {"sku": "B02"})["price"]["amount_minor"] == 23900

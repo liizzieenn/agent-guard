@@ -1,6 +1,6 @@
 """UI-ის ტესტი Streamlit-ის AppTest-ით: რეალური აგენტი და v0.2 სერვისები (in-process), ყალბი LLM.
 ღილაკებს ვაჭერთ ისე, როგორც ადამიანი: მაგალითი → აგენტი მისამართს კითხულობს → პასუხი ჩატში →
-„ვადასტურებ" → „გადახდა 244₾"."""
+„ვადასტურებ" → „გადახდა 239₾"."""
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -32,7 +32,7 @@ def script(final: str, intent: dict) -> list:
 
 
 def app_with(final: str, intent: dict = INTENT) -> AppTest:
-    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 244₾ 6%-ით აჭარბებს → ask_human."""
+    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 239₾ 4%-ით აჭარბებს → ask_human."""
     guard, merchants, _, _ = build_system()
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(script(final, intent)))
@@ -79,8 +79,8 @@ def test_full_flow_with_ask_human():
     at.button(key="intent_yes").click().run()
     assert "pay_yes" in keys(at)
     text = page(at)
-    assert "დაადასტურეთ 244₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
-    assert "+14₾ (6%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
+    assert "დაადასტურეთ 239₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
+    assert "+9₾ (4%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
     assert "ბარათზე დაიბლოკა 276₾" in text
     assert "Firewall-მა დაბლოკა" in text  # store_a-ს injection, ნამდვილი დეტექტორით
     assert any(e.label == "რა ეწერა პროდუქტის ტექსტში" for e in at.expander)
@@ -88,7 +88,7 @@ def test_full_flow_with_ask_human():
     at.button(key="pay_yes").click().run()
     assert not at.exception and not at.error
     text = page(at)
-    assert "გადახდილია" in text and "244₾" in text and "ord_" in text and "ნინო ბერიძე" in text
+    assert "გადახდილია" in text and "239₾" in text and "ord_" in text and "ნინო ბერიძე" in text
     assert at.chat_message[-1].markdown[0].value.startswith("გადახდა დასრულდა")
     assert "შესრულდა" in text  # მიზნის სტატუსი: consumed
 
