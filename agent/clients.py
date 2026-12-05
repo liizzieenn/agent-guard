@@ -96,6 +96,9 @@ class Guard:
         return _json(self.payment.post("/holds", json={"intent_id": intent_id},
                                        headers={"Idempotency-Key": intent_id}))
 
+    def hold_status(self, intent_id: str) -> dict:  # adapter ბანკს ეკითხება და Mandate-ს აცნობებს
+        return _json(self.payment.get(f"/holds/{intent_id}"))
+
     def pay(self, cart_id: str) -> dict:
         return _json(self.payment.post("/payments", json={"cart_id": cart_id}, headers={"Idempotency-Key": cart_id}))
 

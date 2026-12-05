@@ -147,6 +147,10 @@ class ShoppingAgent:
     async def funding_done(self, s: Session, _: bool = True) -> str:
         """UI: მომხმარებელი ბანკის გვერდიდან დაბრუნდა. ვამოწმებთ, hold დადასტურდა თუ არა."""
         assert s.pending and s.pending["kind"] == "funding"
+        try:  # bank callback შეიძლება არ მოვიდეს: adapter-ს ვთხოვთ, ბანკს თვითონ ჰკითხოს სტატუსი
+            self.guard.hold_status(s.require_intent()["id"])
+        except Exception:  # noqa: BLE001 — Mandate-ის სტატუსი მაინც ქვემოთ მოწმდება
+            pass
         s.intent = self.guard.get_mandate(s.require_intent()["id"])
         if s.intent_status == "active":
             s.pending = None

@@ -322,3 +322,24 @@ def test_mock_cannot_capture_more_than_hold():
     pay_id = m.create(merchant_payment_id="hd", total_minor=30000)["pay_id"]
     with pytest.raises(Exception):
         m.complete(pay_id, 30100)
+
+
+# --- აგენტი: „დავადასტურე" ბანკის გვერდზე, callback კი არ მოვიდა ---
+
+def test_agent_funding_done_polls_adapter_when_callback_lost():
+    from types import SimpleNamespace as NS
+
+    from agent.loop import Session, ShoppingAgent
+
+    w = World(ScriptedProvider(hold=SILENT))
+    intent = w.intent()
+    hold = w.hold(intent).json()
+    assert hold["status"] == "pending_customer" and w.status(intent["id"]) == "awaiting_funds"
+
+    def llm(system, messages, tools):
+        return NS(stop_reason="end_turn", content=[NS(type="text", text="კარგი")])
+
+    agent, s = ShoppingAgent(w.guard, w.merchants, llm=llm), Session()
+    s.intent, s.pending = w.guard.get_mandate(intent["id"]), {"kind": "funding", "hold": hold}
+    asyncio.run(agent.funding_done(s, True))
+    assert s.pending is None and s.intent_status == "active"
