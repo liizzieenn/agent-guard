@@ -39,3 +39,8 @@
 .ag-pill.warn { background: #FEF3C7; color: #92400E; border-color: #FDE68A; }
 .ag-pill.block { background: #FEE2E2; color: #991B1B; border-color: #FECACA; }
 .ag-pill.info { background: #E2E8F0; color: #334155; border-color: #CBD5E1; }
+
+/* შენახული მისამართი და მისამართის შეცვლა (components/address.py) */
+.st-key-card_address { border-left-color: var(--ag-emerald) !important; }
+.ag-addr { line-height: 1.55; color: var(--ag-text); margin: .2rem 0 .3rem; }
+.ag-addr-now { color: var(--ag-muted); font-size: .88rem; margin-bottom: .4rem; }

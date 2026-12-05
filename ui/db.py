@@ -1,7 +1,8 @@
 """UI-ის SQLite ბაზა: კავშირი, ყველა ცხრილის სქემა ერთ ადგილას და ძველი ბაზის განახლება.
 
 ფაილი: AGENT_GUARD_DB (ნაგულისხმევად data/agent_guard.db, data/ .gitignore-შია).
-ცხრილებს იყენებენ: auth.py (users, sessions), history.py (chats, mandates), stores.py (stores, user_stores).
+ცხრილებს იყენებენ: auth.py (users, sessions), history.py (chats, mandates), stores.py (stores, user_stores),
+addresses.py (addresses).
 პაროლი ღია ტექსტად არსად ინახება (მხოლოდ scrypt-ის ჰეში), სესიის token-იც მხოლოდ ჰეშად.
 
 სქემის ვერსია ბაზაშივეა (PRAGMA user_version). ცხრილის შეცვლისას: TABLES-ში ახალი სახე, VERSION + 1 და
@@ -16,7 +17,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 1
+VERSION = 2
 
 TABLES = {
     "users": """(
@@ -66,11 +67,23 @@ TABLES = {
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, store_id)
 )""",
+    "addresses": """(
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient_ka TEXT NOT NULL,
+    phone        TEXT NOT NULL,
+    city         TEXT NOT NULL,
+    address_ka   TEXT NOT NULL,
+    note_ka      TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT NOT NULL            -- ბოლოს დადასტურებულ მიზანში: სიაში ზემოთ ეს ჩანს
+)""",
 }
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS chats_by_user ON chats(user_id, updated_at)",
     "CREATE INDEX IF NOT EXISTS mandates_by_chat ON mandates(chat_id)",
     "CREATE INDEX IF NOT EXISTS stores_by_website ON stores(website)",
+    "CREATE INDEX IF NOT EXISTS addresses_by_user ON addresses(user_id, last_used_at)",
 ]
 
 
@@ -108,6 +121,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
             _rebuild(conn, "chats")
             if "mandates" in existing:
                 _rebuild(conn, "mandates")
+        # 1 → 2: ახალი ცხრილი addresses, ქვემოთ CREATE … IF NOT EXISTS ქმნის
         for name, ddl in TABLES.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
         for sql in INDEXES:

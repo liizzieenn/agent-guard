@@ -35,9 +35,10 @@
 .ag-profile .n { font-weight: 700; color: var(--ag-ink); font-size: 1.1rem; }
 .ag-profile .e { color: var(--ag-muted); font-size: .88rem; }
 .ag-note { color: var(--ag-muted); font-size: .9rem; margin-bottom: .7rem; }
-[class*="st-key-row_"] { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 12px;
+[class*="st-key-row_"], [class*="st-key-arow_"] { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 12px;
                          padding: .55rem .8rem; }
-[class*="st-key-row_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+[class*="st-key-row_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-arow_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .ag-row { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
 .ag-row b { color: var(--ag-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-row span { display: flex; align-items: center; gap: .5rem; font-size: .78rem; color: var(--ag-muted); }

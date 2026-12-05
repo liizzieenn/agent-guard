@@ -76,6 +76,12 @@ class Guard:
         return _json(self.mandate.post(f"/mandates/intents/{intent_id}/approve", json={"method": "ui_click"},
                                        headers=self._human))
 
+    def revoke(self, mandate_id: str, missing_ok: bool = False) -> dict | None:  # მხოლოდ UI (მისამართის შეცვლა)
+        r = self.mandate.post(f"/mandates/{mandate_id}/revoke", headers=self._human)
+        if missing_ok and r.status_code in (404, 409):  # სერვისის გადატვირთვის შემდეგ უცნობია, ან უკვე დასრულდა
+            return None
+        return _json(r)
+
     def get_mandate(self, mandate_id: str) -> dict:
         return _json(self.mandate.get(f"/mandates/{mandate_id}"))
 
@@ -87,9 +93,6 @@ class Guard:
         if replaces_cart_id:
             body["replaces_cart_id"] = replaces_cart_id
         return _json(self.mandate.post("/mandates/carts", json=body))
-
-    def revoke(self, mandate_id: str) -> dict:  # მხოლოდ UI (მაგ. ნაკრებზე თანხმობისას ძველი მიზანი)
-        return _json(self.mandate.post(f"/mandates/{mandate_id}/revoke", headers=self._human))
 
     # Firewall
     def inspect(self, body: dict) -> dict:
@@ -103,6 +106,10 @@ class Guard:
     def create_hold(self, intent_id: str) -> dict:  # UI, intent-ის დასტურის შემდეგ
         return _json(self.payment.post("/holds", json={"intent_id": intent_id},
                                        headers={"Idempotency-Key": intent_id}))
+
+    def release_hold(self, intent_id: str) -> dict | None:  # UI: გაუქმებული მიზნის დაბლოკილი თანხა
+        r = self.payment.post(f"/holds/{intent_id}/release")
+        return None if r.status_code == 404 else _json(r)
 
     def pay(self, cart_id: str) -> dict:
         return _json(self.payment.post("/payments", json={"cart_id": cart_id}, headers={"Idempotency-Key": cart_id}))

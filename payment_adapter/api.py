@@ -94,6 +94,15 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         holds[intent_id] = hold
         return hold
 
+    @app.post("/holds/{intent_id}/release")
+    def release_hold(intent_id: str) -> dict:
+        """გაუქმებული მიზანი (მაგ. მისამართის შეცვლა): დაბლოკილი თანხა თავისუფლდება. ნამდვილ TBC-ზე: hold-ის გაუქმება."""
+        hold = holds.get(intent_id)
+        if hold is None:
+            raise ServiceError("HOLD_NOT_FOUND", "დაბლოკილი თანხა ვერ მოიძებნა", f"no hold for {intent_id}", status=404)
+        hold["status"] = "released"
+        return hold
+
     @app.post("/payments", status_code=201)
     def create_payment(req: dict, idempotency_key: str | None = Header(default=None)) -> dict:
         cart_id = req["cart_id"]

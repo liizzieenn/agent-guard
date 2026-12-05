@@ -9,6 +9,9 @@
 - მაღაზიები: მიზანში (allowed_merchants) მხოლოდ მომხმარებლის სანდო მაღაზიები ხვდება (Session.trusted, UI-დან).
   აგენტს სხვა მაღაზიის „პოვნა" და შეთავაზება შეუძლია (discover_stores, suggest_store), სანდოებში დამატებას კი
   მხოლოდ მომხმარებელი წყვეტს UI-ის ღილაკით (decide_store).
+- მისამართი: შენახულს აგენტი მხოლოდ სთავაზობს (offer_saved_address); არჩევანს მომხმარებელი აკეთებს UI-ში
+  (choose_address) და მიზანში ის ბაზიდან იწერება. დადასტურებულ მისამართს მხოლოდ მომხმარებელი ცვლის UI-დან
+  (change_address): ძველი მიზანი უქმდება, ახალს ისევ ადასტურებს. LLM-ს მისი შეცვლის tool არ აქვს.
 - v0.2: კალათისთვის აგენტი მხოლოდ quote_id-ს აგზავნის (ფასს Mandate service მაღაზიიდან იღებს),
   გადახდისთვის კი მხოლოდ cart_id-ს Payment adapter-ზე. Firewall-ს adapter იძახებს და არა აგენტი.
 """
@@ -36,7 +39,11 @@ PENDING_TEXT = {
     "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
     "bundle": "ამ ნივთზე აქციაა ნაკრებით. გადაწყვიტეთ, გინდათ თუ არა მეორე ნივთიც.",
+    "address": "წინა ყიდვიდან შენახული მისამართი გაქვთ. გამოვიყენო, თუ სხვაზე მოგიტანოთ?",
 }
+ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
+# მისამართის შეცვლა შეიძლება გადახდამდე: მიზნის, ბარათის და გადახდის დასტურის მოლოდინშიც
+CHANGE_ADDRESS_DURING = {"intent", "funding", "payment"}
 
 
 def _tools(merchant_ids: list[str]) -> list[dict]:
@@ -57,12 +64,19 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "city": {"type": "string", "description": "ქალაქი, მაგ. თბილისი, ბათუმი, ქუთაისი"},
              "address_ka": {"type": "string", "description": "ქუჩა, სახლი, ბინა/სადარბაზო"},
              "delivery_note_ka": {"type": "string", "description": "კურიერისთვის შენიშვნა (არასავალდებულო)"},
+             "use_saved_address": {"type": "boolean",
+                                   "description": "true: მომხმარებლის მიერ UI-ში არჩეული შენახული მისამართი. "
+                                                  "მაშინ მისამართის ველებს ნუ გამოგზავნი."},
              "payment_method": {"type": "string", "enum": list(PAYMENT_METHODS_KA),
                                 "description": "მომხმარებლის არჩეული გადახდის გზა: card_prepaid = ბარათით წინასწარ, "
                                                "card_on_delivery = ბარათით კურიერთან, cash_on_delivery = ნაღდით "
                                                "კურიერთან. ჰკითხე, არ გამოიცნო."}},
              "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items",
-                          "recipient_ka", "phone", "city", "address_ka", "payment_method"]}},
+                          "payment_method"]}},
+        {"name": "offer_saved_address",
+         "description": "მომხმარებლის შენახული მისამართის შეთავაზება (წინა ყიდვიდან). მომხმარებელი UI-ში ირჩევს: "
+                        "ეს მისამართი თუ სხვა. გამოიძახე მისამართის კითხვის ნაცვლად, თუ მომხმარებელს ჯერ არ უთქვამს.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
         {"name": "discover_stores",
          "description": "მომხმარებლის სანდო მაღაზიები და სხვა ნაპოვნი მაღაზიები, რომლებიც მას ჯერ სანდოებში არ აქვს. "
                         "გამოიძახე propose_intent-მდე.",
@@ -127,6 +141,9 @@ class Session:
     user_id: str = "u_demo"          # შესული მომხმარებელი (UI); ხელმოწერით ჩაიწერება intent მანდატში
     trusted: list[str] | None = None  # მომხმარებლის სანდო მაღაზიები (UI ბაზიდან); None: ყველა, რაც აგენტს აქვს
     bundle: dict | None = None       # ნაკრებზე თანხმობის შემდეგ: {quote_id, previous_intent} ახალი მიზნის დასტურამდე
+    saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
+    chosen_address: dict | None = None  # მომხმარებელმა UI-ში აირჩია; propose_intent(use_saved_address) იყენებს
+    ui_note: str | None = None          # UI-ში მომხდარი (მაგ. მისამართის შეცვლა): LLM შემდეგ შეტყობინებაში ნახავს
 
     def log(self, kind: str, **data) -> None:
         self.events.append({"kind": kind, **data})
@@ -165,6 +182,8 @@ class ShoppingAgent:
     # ---------- საჯარო API (UI) ----------
 
     async def send(self, s: Session, text: str) -> str:
+        if s.ui_note:
+            text, s.ui_note = f"{s.ui_note}\n{text}", None
         s.messages.append({"role": "user", "content": text})
         return await self._run(s)
 
@@ -186,6 +205,7 @@ class ShoppingAgent:
         hint = " გააგრძელე ძებნა."
         if bundle:  # ახალი მიზანი დადასტურდა: ძველს ვაუქმებთ (hold თავისუფლდება)
             self.guard.revoke(bundle["previous_intent"])
+            self.guard.release_hold(bundle["previous_intent"])  # ძველი მიზნის დაბლოკილი თანხა თავისუფლდება
             s.log("intent_replaced", old=bundle["previous_intent"], new=s.intent["id"])
             hint = f' გააგრძელე ნაკრების შეთავაზებით: request_cart_mandate(quote_id="{bundle["quote_id"]}").'
         if s.intent_status == "awaiting_funds":  # PREAUTH_MODE=intent: hold მაქსიმალურ თანხაზე
@@ -278,6 +298,47 @@ class ShoppingAgent:
                 and {i["category"] for i in quote["items"]} <= set(c["categories"])
                 and quote["total"]["amount_minor"] <= c["max_total"]["amount_minor"])
 
+    async def choose_address(self, s: Session, address_id: str | None) -> str:
+        """UI: შენახული მისამართის ბარათზე პასუხი. None: სხვა მისამართი სურს."""
+        assert s.pending and s.pending["kind"] == "address"
+        options, s.pending = s.pending["options"], None
+        chosen = next((a for a in options if a["address_id"] == address_id), None)
+        if chosen is None:
+            s.chosen_address = None
+            s.log("address_new")
+            return await self.send(s, "[UI] მომხმარებელს სხვა მისამართი სურს. ჰკითხე მიმღები, ტელეფონი, ქალაქი და "
+                                      "მისამართი.")
+        s.chosen_address = {k: v for k, v in chosen.items() if k != "address_id"}
+        s.log("address_reused", ship_to=s.chosen_address)
+        return await self.send(s, "[UI] მომხმარებელმა აირჩია შენახული მისამართი: " + _address_line(s.chosen_address)
+                                  + ". გამოიძახე propose_intent use_saved_address=true-ით, მისამართის ველების გარეშე.")
+
+    async def change_address(self, s: Session, ship_to: dict) -> str:
+        """UI: მომხმარებელმა დადასტურებული მიზნის მისამართი შეცვალა (გადახდამდე). ძველი მიზანი და მისი
+        კალათები უქმდება, ბარათზე დაბლოკილი თანხა თავისუფლდება, ახალი მიზანი ახალი მისამართით დასტურს ელოდება."""
+        old = s.require_intent()
+        if s.payment and s.payment.get("status") in ORDER_DONE:
+            raise ToolError("გადახდის შემდეგ მისამართი აღარ იცვლება.")
+        if s.pending and s.pending["kind"] not in CHANGE_ADDRESS_DURING:
+            raise ToolError("ჯერ უპასუხეთ ღია შეკითხვას.")
+        if s.pending and s.pending["kind"] == "payment":  # გადახდის დასტურის ნაცვლად: კალათა ქვემოთ უქმდება
+            s.log("payment_abandoned", payment_id=s.pending["payment"].get("payment_id"))
+        s.pending = None
+        for cart_id in s.carts:
+            self.guard.revoke(cart_id, missing_ok=True)
+        self.guard.revoke(old["id"], missing_ok=True)
+        self.guard.release_hold(old["id"])
+        s.log("address_changed", old_intent_id=old["id"], ship_to=ship_to)
+        s.quotes, s.carts, s.payment, s.bundle = {}, {}, None, None
+        body = {"natural_language_ka": old["natural_language_ka"], "constraints": old["constraints"],
+                "hitl_policy": old.get("hitl_policy"), "ship_to": ship_to, "user_id": s.user_id,
+                "trace_id": s.trace_id}
+        s.intent = self.guard.propose_intent({k: v for k, v in body.items() if v is not None})
+        s.pending = {"kind": "intent", "intent": s.intent}
+        s.ui_note = (f"[UI] მომხმარებელმა მისამართი შეცვალა: {_address_line(ship_to)}. ძველი მიზანი და კალათები "
+                     "გაუქმდა; ახალი მიზანი დასტურს ელოდება. მიწოდების ფასი ქალაქზეა დამოკიდებული: შეთავაზება თავიდან აიღე.")
+        return "მისამართი შევცვალე. გადაამოწმეთ ახალი მიზანი ბარათზე და დაადასტურეთ, მერე გავაგრძელებ."
+
     def allowed(self, s: Session) -> list[str]:
         """მიზანში ჩასაწერი მაღაზიები: სანდოები, რომლებთანაც აგენტს კავშირი აქვს (რიგი: აგენტის სიით)."""
         if s.trusted is None:
@@ -320,6 +381,8 @@ class ShoppingAgent:
             return self._propose_intent(s, a)
         if name == "discover_stores":
             return self._discover(s)
+        if name == "offer_saved_address":
+            return self._offer_address(s)
         if name == "suggest_store":
             return self._suggest_store(s, a)
         if s.intent_status != "active":
@@ -371,8 +434,14 @@ class ShoppingAgent:
                             "უთხარი მომხმარებელს და ჰკითხე, აირჩევს თუ არა სხვა გზას.")
         if a.get("deliver_by"):
             constraints["deliver_by"] = f"{a['deliver_by']}T20:00:00Z"
-        ship_to = {"recipient_ka": a.get("recipient_ka", "").strip(), "phone": a.get("phone", "").strip(),
-                   "city": a.get("city", "").strip(), "address_ka": a.get("address_ka", "").strip()}
+        if a.get("use_saved_address"):
+            if s.chosen_address is None:
+                raise ToolError("მომხმარებელს შენახული მისამართი არ აურჩევია. გამოიძახე offer_saved_address ან ჰკითხე.")
+            ship_to = {k: s.chosen_address.get(k, "") for k in ADDRESS_FIELDS}  # ბაზიდან, არა LLM-ისგან
+            if s.chosen_address.get("note_ka") and not a.get("delivery_note_ka"):
+                a = {**a, "delivery_note_ka": s.chosen_address["note_ka"]}
+        else:
+            ship_to = {k: str(a.get(k, "")).strip() for k in ADDRESS_FIELDS}
         missing = [k for k, v in ship_to.items() if not v]
         if missing:
             raise ToolError("მიწოდების მონაცემები აკლია: " + ", ".join(missing) + ". ჰკითხე მომხმარებელს, არ მოიგონო.")
@@ -411,6 +480,15 @@ class ShoppingAgent:
                      "website": merchant_website(mid), "reason_ka": a.get("reason_ka", "").strip()}
         s.log("store_suggested", merchant_id=mid)
         return {"status": "pending_user", "note": "მომხმარებელი UI-ში წყვეტს. შეჩერდი და დაელოდე."}
+
+    def _offer_address(self, s: Session) -> dict:
+        if s.intent_status in {"awaiting_funds", "active"}:
+            raise ToolError("მიზანი უკვე დადასტურებულია. მისამართს მომხმარებელი თავად ცვლის ღილაკით.")
+        if not s.saved_addresses:
+            raise ToolError("შენახული მისამართი არ არის. ჰკითხე მომხმარებელს.")
+        s.pending = {"kind": "address", "options": s.saved_addresses[:3]}
+        s.log("address_offered", count=len(s.pending["options"]))
+        return {"status": "pending_user", "note": "მომხმარებელი UI-ში ირჩევს მისამართს. შეჩერდი და დაელოდე."}
 
     def _inspect(self, s: Session, merchant_id: str, tool: str, product: dict) -> dict:
         text_fields: dict[str, Any] = {k: v for k, v in product.items() if k.endswith("_ka") and isinstance(v, str)}
@@ -523,3 +601,7 @@ class ShoppingAgent:
                            f"ნივთზე და გამოიძახე request_cart_mandate(quote_id, replaces_cart_id=\"{cart_id}\"). "
                            "მომხმარებელს უთხარი ძველი და ახალი ფასი; ახალ ფასს ის დაადასტურებს.")
         return out
+
+
+def _address_line(a: dict) -> str:
+    return ", ".join(str(a[k]) for k in ADDRESS_FIELDS if a.get(k))
