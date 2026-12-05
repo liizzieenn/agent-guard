@@ -18,12 +18,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from common.merchants import merchant_name, merchant_website
+from common.merchants import PAYMENT_METHODS_KA, merchant_name, merchant_website, payment_methods
 
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
 
 MAX_STEPS = 20
+ORDER_DONE = {"captured", "pay_on_delivery"}  # გადახდილია ან შეკვეთა გაფორმდა (გადახდა კურიერთან)
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
 
 LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
@@ -54,9 +55,13 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "phone": {"type": "string", "description": "მიმღების ტელეფონი, მაგ. 599 12 34 56"},
              "city": {"type": "string", "description": "ქალაქი, მაგ. თბილისი, ბათუმი, ქუთაისი"},
              "address_ka": {"type": "string", "description": "ქუჩა, სახლი, ბინა/სადარბაზო"},
-             "delivery_note_ka": {"type": "string", "description": "კურიერისთვის შენიშვნა (არასავალდებულო)"}},
+             "delivery_note_ka": {"type": "string", "description": "კურიერისთვის შენიშვნა (არასავალდებულო)"},
+             "payment_method": {"type": "string", "enum": list(PAYMENT_METHODS_KA),
+                                "description": "მომხმარებლის არჩეული გადახდის გზა: card_prepaid = ბარათით წინასწარ, "
+                                               "card_on_delivery = ბარათით კურიერთან, cash_on_delivery = ნაღდით "
+                                               "კურიერთან. ჰკითხე, არ გამოიცნო."}},
              "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items",
-                          "recipient_ka", "phone", "city", "address_ka"]}},
+                          "recipient_ka", "phone", "city", "address_ka", "payment_method"]}},
         {"name": "discover_stores",
          "description": "მომხმარებლის სანდო მაღაზიები და სხვა ნაპოვნი მაღაზიები, რომლებიც მას ჯერ სანდოებში არ აქვს. "
                         "გამოიძახე propose_intent-მდე.",
@@ -276,13 +281,23 @@ class ShoppingAgent:
         hints = {"query_ka": a["query_ka"]}
         if a.get("size"):
             hints["size"] = a["size"]
+        method = a.get("payment_method")
+        if method not in PAYMENT_METHODS_KA:
+            raise ToolError("გადახდის გზა აკლია. ჰკითხე მომხმარებელს: ბარათით წინასწარ, ბარათით კურიერთან თუ "
+                            "ნაღდით კურიერთან?")
+        trusted = self.allowed(s)
         constraints = {
             "categories": [a["category"]], "item_hints": hints,
             "max_total": {"amount_minor": round(a["max_total_gel"] * 100), "currency": "GEL"},
-            "max_items": a["max_items"], "allowed_merchants": self.allowed(s),
+            "max_items": a["max_items"], "payment_method": method,
+            # ძებნა მხოლოდ იმ სანდო მაღაზიებში, რომლებიც არჩეულ გზას იღებენ
+            "allowed_merchants": [m for m in trusted if method in payment_methods(m)],
         }
-        if not constraints["allowed_merchants"]:
+        if not trusted:
             raise ToolError("მომხმარებელს სანდო მაღაზია არ აქვს. შესთავაზე suggest_store-ით ან სთხოვე, დაამატოს.")
+        if not constraints["allowed_merchants"]:
+            raise ToolError(f"სანდო მაღაზიებიდან არცერთი არ იღებს გადახდას „{PAYMENT_METHODS_KA[method]}“. "
+                            "უთხარი მომხმარებელს და ჰკითხე, აირჩევს თუ არა სხვა გზას.")
         if a.get("deliver_by"):
             constraints["deliver_by"] = f"{a['deliver_by']}T20:00:00Z"
         ship_to = {"recipient_ka": a.get("recipient_ka", "").strip(), "phone": a.get("phone", "").strip(),
@@ -308,7 +323,8 @@ class ShoppingAgent:
         trusted = self.allowed(s)
         asked = {e.get("merchant_id") for e in s.events if e.get("kind") in ("store_suggested", "store_declined")}
         other = [m for m in self.merchants.ids if m not in trusted and m not in asked]
-        ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m)}
+        ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m),
+                         "payment_methods": payment_methods(m)}
         return {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
                 "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
 
@@ -376,8 +392,8 @@ class ShoppingAgent:
         return {"cart_id": res.get("cart_id"), "status": res["status"], "reasons": res.get("reasons", [])}
 
     def _refresh_intent(self, s: Session) -> None:
-        """გადახდის შემდეგ მიზნის სტატუსი იცვლება (captured → consumed); UI-ს ახალი state სჭირდება."""
-        if s.payment and s.payment.get("status") == "captured":
+        """გადახდის შემდეგ მიზნის სტატუსი იცვლება (captured / pay_on_delivery → consumed); UI-ს ახალი state სჭირდება."""
+        if s.payment and s.payment.get("status") in ORDER_DONE:
             s.intent = self.guard.get_mandate(s.require_intent()["id"])
 
     def _request_payment(self, s: Session, cart_id: str) -> dict:
@@ -390,7 +406,7 @@ class ShoppingAgent:
             s.pending = {"kind": "payment", "payment": res}
             return {"status": "requires_human", "explanation_ka": decision.get("explanation_ka"),
                     "note": "მომხმარებელი UI-ში ადასტურებს. შეჩერდი და დაელოდე."}
-        if res["status"] == "captured":
+        if res["status"] in ORDER_DONE:
             s.payment = res
             self._refresh_intent(s)
         out = {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),

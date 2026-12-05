@@ -19,11 +19,11 @@ class _Strict(BaseModel):
 
 IntentStatus = Literal["pending_user", "awaiting_funds", "active", "consumed", "revoked", "expired",
                        "funding_failed"]
-CartStatus = Literal["signed", "paid", "expired", "abandoned"]
+CartStatus = Literal["signed", "paid", "ordered", "expired", "abandoned"]  # ordered: გადახდა კურიერთან
 PaymentStatus = Literal["issued", "used", "expired"]
 
 INTENT_TERMINAL = {"consumed", "revoked", "expired", "funding_failed"}
-CART_TERMINAL = {"paid", "expired", "abandoned"}
+CART_TERMINAL = {"paid", "ordered", "expired", "abandoned"}
 PAYMENT_TERMINAL = {"used", "expired"}
 
 
@@ -45,6 +45,10 @@ class PaymentState(_Strict):
 
 # ---------- Intent ----------
 
+PaymentMethod = Literal["card_prepaid", "card_on_delivery", "cash_on_delivery"]
+ON_DELIVERY = {"card_on_delivery", "cash_on_delivery"}
+
+
 class Constraints(_Strict):
     categories: list[str] = Field(min_length=1)
     item_hints: dict[str, str] = {}
@@ -52,6 +56,7 @@ class Constraints(_Strict):
     max_items: int = Field(default=1, ge=1, le=20)
     allowed_merchants: list[str] = Field(min_length=1)
     deliver_by: datetime | None = None
+    payment_method: PaymentMethod = "card_prepaid"  # ხელმოწერილია: მაღაზია ამ გზას უნდა იღებდეს (Firewall)
 
 
 class ShipTo(_Strict):
@@ -69,8 +74,9 @@ class HitlPolicy(_Strict):
 
 
 class Funding(_Strict):
-    """intent რეჟიმში preauth_hold (hold_amount = max_total × (1 + pct/100)), cart რეჟიმში pay_on_cart."""
-    mode: Literal["preauth_hold", "pay_on_cart"]
+    """intent რეჟიმში preauth_hold (hold_amount = max_total × (1 + pct/100)), cart რეჟიმში pay_on_cart.
+    on_delivery: გადახდა კურიერთან (ბარათით ან ნაღდით), ბარათზე არაფერი იბლოკება და TBC არ მონაწილეობს."""
+    mode: Literal["preauth_hold", "pay_on_cart", "on_delivery"]
     hold_amount: Money | None = None
 
 
@@ -157,9 +163,9 @@ class Payee(_Strict):
 
 
 class PaymentFunding(_Strict):
-    mode: Literal["preauth_hold", "pay_on_cart"]
+    mode: Literal["preauth_hold", "pay_on_cart", "on_delivery"]
     hold_id: str | None = None
-    provider: Literal["tbc_checkout", "mock"] = "tbc_checkout"
+    provider: Literal["tbc_checkout", "mock", "courier"] = "tbc_checkout"
 
 
 class PaymentMandate(_Strict):
@@ -205,6 +211,7 @@ class Quote(_Strict):
     total: Money
     delivery_eta: datetime
     expires_at: datetime
+    payment_methods: list[str] = []  # მაღაზიის გადახდის გზები (Firewall: PAYMENT_METHOD_NOT_SUPPORTED)
     quote_hash: str
 
 
@@ -278,7 +285,7 @@ class PaymentRequest(_Strict):
 
 class PaymentOutcomeRequest(_Strict):
     """adapter → Mandate service: გადახდის საბოლოო შედეგი."""
-    status: Literal["captured", "failed", "expired"]
+    status: Literal["captured", "pay_on_delivery", "failed", "expired"]
 
 
 class VerifyRequest(_Strict):

@@ -21,7 +21,7 @@ from common.merchants import MERCHANTS, merchant_name
 from common.models import Money
 
 from .models import (
-    CART_TERMINAL, INTENT_TERMINAL, PAYMENT_TERMINAL, ApprovalMethod, ApprovedBy, CartItem, CartMandate,
+    CART_TERMINAL, INTENT_TERMINAL, ON_DELIVERY, PAYMENT_TERMINAL, ApprovalMethod, ApprovedBy, CartItem, CartMandate,
     CartRequest, CartResult, Funding, IntentMandate, MerchantRef, Payee, PaymentFunding, PaymentMandate,
     PaymentRequest, ProposeIntentRequest, Quote, QuoteRef, Reason, Shipping, ShipTo, VerifyReason, VerifyResult,
 )
@@ -103,7 +103,9 @@ class MandateService:
         if unknown:  # მომხმარებლის დამატებული, ჯერ ინტეგრაციის გარეშე მაღაზია მანდატში ვერ მოხვდება
             raise _err("MERCHANT_UNKNOWN", f"მაღაზიასთან ინტეგრაცია არ გვაქვს: {', '.join(unknown)}",
                        f"Unknown merchant(s): {', '.join(unknown)}", status=422, trace_id=req.trace_id)
-        if self.preauth_mode == "intent":
+        if c.payment_method in ON_DELIVERY:  # კურიერთან: ბარათზე არაფერი იბლოკება
+            funding = Funding(mode="on_delivery")
+        elif self.preauth_mode == "intent":
             funding = Funding(mode="preauth_hold", hold_amount=Money(
                 amount_minor=hold_amount_minor(c.max_total.amount_minor, p.over_budget_ask_up_to_pct),
                 currency=c.max_total.currency))
@@ -122,7 +124,8 @@ class MandateService:
             return self.get(intent.id)
 
     def approve_intent(self, intent_id: str, method: ApprovalMethod = "ui_click") -> dict:
-        """ადამიანის დასტური → ხელმოწერა. intent რეჟიმში → awaiting_funds (hold-ის მოლოდინი), cart → active."""
+        """ადამიანის დასტური → ხელმოწერა. preauth_hold → awaiting_funds (hold-ის მოლოდინი), დანარჩენი → active
+        (cart რეჟიმი და გადახდა კურიერთან)."""
         with self.store.lock:
             doc = self._doc(intent_id, "intent_mandate")
             if self.status(intent_id) != "pending_user":
@@ -131,7 +134,8 @@ class MandateService:
             intent = IntentMandate.model_validate(doc)
             intent.approved_by = ApprovedBy(method=method, at=self.now())
             signed = self._sign(intent)
-            next_status = "awaiting_funds" if self.preauth_mode == "intent" else "active"
+            needs_hold = intent.funding.mode == "preauth_hold"
+            next_status = "awaiting_funds" if needs_hold else "active"
             self.store.put(signed, self._state(next_status))
             return self.get(intent_id)
 
@@ -320,7 +324,9 @@ class MandateService:
                 cart_hash=sha256_hash(cart),
                 payee=Payee(merchant_id=cart["merchant"]["id"], name_ka=cart["merchant"]["name_ka"]),
                 amount=cart["total"],
-                funding=PaymentFunding(mode=intent["funding"]["mode"], hold_id=hold_id),
+                funding=PaymentFunding(mode=intent["funding"]["mode"], hold_id=hold_id,
+                                       provider="courier" if intent["funding"]["mode"] == "on_delivery"
+                                       else "tbc_checkout"),
                 firewall_decision_id=req.decision_id, human_approval_id=d.human_approval_id,
                 created_at=now, expires_at=min(now + PAYMENT_TTL, _parse_dt(cart["expires_at"])),
             )
@@ -332,15 +338,19 @@ class MandateService:
 
     def payment_outcome(self, pm_id: str, status: str) -> dict:
         """adapter-ის შეტყობინება: captured → Payment used, Cart paid, Intent consumed.
+        pay_on_delivery (მხოლოდ on_delivery მიზანზე) → Payment used, Cart ordered, Intent consumed.
         failed / expired → Payment used/expired, Cart abandoned, Intent აქტიური რჩება (შეიძლება სხვა კალათა)."""
         with self.store.lock:
             pm = self._doc(pm_id, "payment_mandate")
             if self.status(pm_id) != "issued" and not (status == "expired" and self.status(pm_id) == "expired"):
                 raise _err("PAYMENT_NOT_ISSUED", "ამ გადახდის შედეგი უკვე ჩაწერილია",
                            f"Payment state is {self.status(pm_id)}", trace_id=pm["trace_id"])
-            if status == "captured":
+            if status in ("captured", "pay_on_delivery"):
+                if (status == "pay_on_delivery") != (pm["funding"]["mode"] == "on_delivery"):
+                    raise _err("OUTCOME_MODE_MISMATCH", "გადახდის შედეგი გადახდის გზას არ ემთხვევა",
+                               f"outcome {status} for funding {pm['funding']['mode']}", trace_id=pm["trace_id"])
                 self._set_status(pm_id, "used")
-                self._set_status(pm["cart_id"], "paid")
+                self._set_status(pm["cart_id"], "paid" if status == "captured" else "ordered")
                 self._set_status(pm["intent_id"], "consumed")
             else:
                 self._set_status(pm_id, "used" if status == "failed" else "expired")

@@ -7,7 +7,7 @@ import streamlit as st
 
 from agent.loop import Session
 from ui.components.icons import icon
-from ui.format import INTENT_STATUS_KA, PAYMENT_STATUS_KA, tbilisi_time
+from ui.format import INTENT_STATUS_KA, ORDER_DONE, PAYMENT_STATUS_KA, tbilisi_time
 from ui.history import MandateRecord
 from ui.markup import address_html, esc, kv, md, money, pill
 from ui.state import last_cart
@@ -22,7 +22,7 @@ def _intent_pill(intent: dict) -> str:
 
 def _payment_pill(payment: dict) -> str:
     ps = str(payment.get("status", ""))
-    tone = "ok" if ps == "captured" else "warn" if ps == "requires_human" else "block"
+    tone = "ok" if ps in ORDER_DONE else "warn" if ps == "requires_human" else "block"
     return pill(PAYMENT_STATUS_KA.get(ps) or ps, tone)
 
 

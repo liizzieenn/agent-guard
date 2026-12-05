@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from agent.loop import Session
 from ui import db
+from ui.format import ORDER_DONE
 
 
 @dataclass
@@ -74,7 +75,7 @@ def load_session(d: dict) -> Session:
 
 def chat_status(s: Session) -> str:
     """paid | waiting | cancelled | open"""
-    if s.payment and s.payment.get("status") == "captured":
+    if s.payment and s.payment.get("status") in ORDER_DONE:
         return "paid"
     if s.pending:
         return "waiting"

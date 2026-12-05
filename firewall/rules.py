@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from common.crypto import sha256_hash
+from common.merchants import PAYMENT_METHODS_KA, payment_methods
 
 RULES_PATH = Path(__file__).resolve().parent.parent / "contracts" / "firewall_rules.json"
 
@@ -193,6 +194,13 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
             add("CHAIN_MISMATCH", "high", "ჩანაცვლებული კალათა ვერ მოიძებნა ან სხვა მიზანს ეკუთვნის.")
         elif isinstance(total, int) and old_total != total:
             add("PRICE_REQUOTED", "medium", f"ფასი შეიცვალა: {gel(old_total)} → {gel(total)}.")
+
+    # 6ბ. გადახდის გზა: მანდატში ხელმოწერილი გზა მაღაზიამ უნდა მიიღოს (რეესტრი და მაღაზიის ახალი quote)
+    method = c.get("payment_method") or "card_prepaid"
+    quoted = fq.get("payment_methods") if isinstance(fq.get("payment_methods"), list) else None
+    if method not in payment_methods(str(merchant_id)) or (quoted is not None and method not in quoted):
+        add("PAYMENT_METHOD_NOT_SUPPORTED", "high",
+            f"მაღაზია {merchant_id} გადახდის გზას „{PAYMENT_METHODS_KA.get(method, method)}“ არ იღებს.")
 
     # 7. ისტორია: აგენტის მონაცემები + Firewall-ის საკუთარი, მაქსიმუმი
     h = req.get("history") or {}

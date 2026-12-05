@@ -22,7 +22,8 @@
       "store_a",
       "store_b"
     ],
-    "deliver_by": "2026-12-11T20:00:00Z"
+    "deliver_by": "2026-12-11T20:00:00Z",
+    "payment_method": "card_prepaid"
   },
   "ship_to": {
     "recipient_ka": "ნინო ბერიძე",

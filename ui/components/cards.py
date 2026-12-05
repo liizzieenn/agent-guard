@@ -9,7 +9,7 @@ import streamlit as st
 from agent.loop import Session
 from ui import stores
 from ui.components.icons import icon
-from ui.format import day, deadline, gel, store
+from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
 from ui.state import act, last_cart, paid, require_user
 
@@ -54,12 +54,15 @@ def intent_card(agent, intent: dict) -> None:
             ("რაოდენობა", f"მაქსიმუმ {c.get('max_items', 1)} ცალი"),
             ("მაღაზიები", esc(", ".join(store(m) for m in c["allowed_merchants"]))),
             ("მიწოდების ვადა", esc(deadline(c.get("deliver_by")))),
-            ("მისამართი", address_html(intent.get("ship_to")))]
+            ("მისამართი", address_html(intent.get("ship_to"))),
+            ("გადახდა", esc(payment_method(c.get("payment_method"))))]
     funding = intent.get("funding", {})
     if funding.get("mode") == "preauth_hold":
         hold = (f"{money(funding.get('hold_amount'), bold=True)} "
                 '<span class="ag-muted">· ჩამოიჭრება მხოლოდ ზუსტი ფასი</span>')
         rows.append(("ბარათზე დაიბლოკება", hold))
+    elif funding.get("mode") == "on_delivery":
+        rows.append(("ბარათზე დაიბლოკება", '<span class="ag-muted">არაფერი · თანხას კურიერი მიიღებს</span>'))
     with st.container(key="card_intent"):
         title("shield-check", "დაადასტურეთ მიზანი და მისამართი")
         md(f'<div class="ag-quote">„{esc(intent["natural_language_ka"])}“</div>')
@@ -118,14 +121,22 @@ def payment_card(agent, s: Session, payment: dict) -> None:
 
 def done_card(s: Session) -> None:
     p = s.payment or {}
-    cart = last_cart(s)
+    cart = s.carts.get(p.get("cart_id", "")) or last_cart(s)
     rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
+    on_delivery = p.get("status") == "pay_on_delivery"
+    method = ((s.intent or {}).get("constraints") or {}).get("payment_method")
+    if on_delivery:
+        rows.append(("გადახდა", esc(payment_method(method))))
     with st.container(key="card_done"):
-        title("check", "გადახდილია")
+        title("check", "შეკვეთილია, გადახდა კურიერთან" if on_delivery else "გადახდილია")
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
-        st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
-                   "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+        if on_delivery:
+            st.caption("ბარათიდან არაფერი ჩამოჭრილა. თანხას კურიერი მიიღებს მიწოდებისას. "
+                       "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+        else:
+            st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
+                       "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
 
 
 def firewall_alerts(s: Session) -> None:

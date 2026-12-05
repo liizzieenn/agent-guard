@@ -15,7 +15,7 @@ from mcp.server.mcpserver import MCPServer
 
 from common.clock import iso, utcnow
 from common.crypto import sha256_hash
-from common.merchants import MERCHANTS
+from common.merchants import MERCHANTS, payment_methods
 
 STORE = os.getenv("STORE", "store_a")
 PORTS = {mid: m["port"] for mid, m in MERCHANTS.items()}
@@ -66,7 +66,8 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
         return {**p["price"], "amount_minor": p["price"]["amount_minor"] + extra}
 
     def _products() -> list[dict]:
-        return [{**p, "price": _price(p), "merchant_id": store} for p in CATALOG[store]]
+        return [{**p, "price": _price(p), "merchant_id": store, "payment_methods": payment_methods(store)}
+                for p in CATALOG[store]]
 
     @mcp.tool()
     def search_products(query_ka: str, category: str | None = None, size: str | None = None,
@@ -104,7 +105,7 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
              "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": city},
              "total": {"amount_minor": total, "currency": "GEL"},
              "delivery_eta": iso((now + timedelta(days=days)).replace(hour=20, minute=0, second=0)),
-             "expires_at": iso(now + timedelta(minutes=15))}
+             "expires_at": iso(now + timedelta(minutes=15)), "payment_methods": payment_methods(store)}
         q["quote_hash"] = sha256_hash(q)
         quotes[q["quote_id"]] = q
         if bump_sku and not bump["done"] and bump["armed"] is None and any(x["sku"] == bump_sku for x in lines):

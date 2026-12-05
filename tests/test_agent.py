@@ -61,7 +61,7 @@ class FakeLLM:
 INTENT = {"natural_language_ka": "შვილს ზამთრის ქურთუკი, 128, 250₾-მდე", "category": "kids_outerwear",
           "query_ka": "ზამთრის ქურთუკი", "size": "128", "max_total_gel": 250, "max_items": 1,
           "recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56", "city": "თბილისი",
-          "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5"}
+          "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5", "payment_method": "card_prepaid"}
 INTENT_TIGHT = {**INTENT, "max_total_gel": 230}  # 244₾ ქურთუკი 6%-ით აჭარბებს → Firewall: ask_human
 
 

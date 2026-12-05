@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from ui.format import PAYMENT_STATUS_KA, day, gel, store
+from ui.format import ORDER_DONE, PAYMENT_STATUS_KA, day, gel, store
 
 Tone = Literal["info", "ok", "warn", "block"]
 
@@ -38,7 +38,7 @@ def _tool(e: dict) -> Line | None:
         return Line("⛔", f"კალათა უარყოფილია: {codes}", "block")
     if name == "request_payment" and isinstance(out, dict):
         st = out.get("status", "")
-        tone: Tone = "ok" if st == "captured" else "warn" if st == "requires_human" else "block"
+        tone: Tone = "ok" if st in ORDER_DONE else "warn" if st == "requires_human" else "block"
         return Line("💸", f"გადახდა: {PAYMENT_STATUS_KA.get(st, st)}", tone)
     return None
 
