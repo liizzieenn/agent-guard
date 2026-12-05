@@ -1,0 +1,8 @@
+{
+  "by_amount_minor_mod_100": {
+    "00": {"status": "Succeeded"},
+    "13": {"status": "Failed", "resultCode": "decline_not_sufficient_funds"},
+    "66": {"status": "Failed", "resultCode": "decline_suspected_fraud"},
+    "77": {"status": "Succeeded", "callback": false}
+  }
+}

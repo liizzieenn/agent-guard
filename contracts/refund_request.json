@@ -1,0 +1,7 @@
+{
+  "order_id": "ord_01JEXMC40000000000000000",
+  "payment_id": "pay_01JEXMC10000000000000000",
+  "amount": {"amount_minor": 24900, "currency": "GEL"},
+  "reason_code": "damaged",
+  "refund_request_id": "rr_01JEXN000000000000000000"
+}

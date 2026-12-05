@@ -1,0 +1,19 @@
+# საიდუმლოები — არასოდეს ავტვირთოთ
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+data/
+*.sqlite
+*.sqlite3
+*.db
+.DS_Store
+.idea/
+.vscode/

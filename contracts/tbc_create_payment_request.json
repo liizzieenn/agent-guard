@@ -1,0 +1,11 @@
+{
+  "amount": {"currency": "GEL", "total": 249.00, "subTotal": 239.00, "shipping": 10.00},
+  "returnurl": "https://NGROK_DOMAIN/pay/return?payment_id=pay_01JEXMC1",
+  "callbackUrl": "https://NGROK_DOMAIN/tbc/callback",
+  "preAuth": true,
+  "merchantPaymentId": "pm_01JEXMB20000000000000000",
+  "description": "Agent Guard order",
+  "extra": "AG pm_01JEXMB2",
+  "language": "KA",
+  "expirationMinutes": 12
+}

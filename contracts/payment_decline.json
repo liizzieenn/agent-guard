@@ -1,0 +1,6 @@
+{
+  "code": "decline_not_sufficient_funds",
+  "message_ka": "ბარათზე საკმარისი თანხა არ არის.",
+  "retry_allowed": false,
+  "suggestion_ka": "სცადეთ სხვა ბარათი ან ავირჩიო უფრო იაფი ვარიანტი?"
+}

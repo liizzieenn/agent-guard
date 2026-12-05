@@ -1,0 +1,19 @@
+{
+  "precedence": ["block", "ask_human", "allow"],
+  "rules": [
+    {"code": "MANDATE_SIGNATURE_INVALID", "result": "block"},
+    {"code": "MANDATE_EXPIRED", "result": "block"},
+    {"code": "CHAIN_MISMATCH", "result": "block"},
+    {"code": "MERCHANT_NOT_ALLOWED", "result": "block"},
+    {"code": "CATEGORY_NOT_ALLOWED", "result": "block"},
+    {"code": "QUANTITY_EXCEEDED", "result": "block"},
+    {"code": "OVER_BUDGET", "result": "ask_human_if_within_pct_else_block"},
+    {"code": "DELIVERY_LATE", "result": "ask_human"},
+    {"code": "PRICE_CHANGED", "result": "block"},
+    {"code": "TAINTED_ITEM", "result": "block"},
+    {"code": "RETRY_AFTER_DECLINE", "result": "block"},
+    {"code": "VELOCITY", "result": "block", "limit": {"attempts": 3, "window_minutes": 10}},
+    {"code": "DUPLICATE_PAYMENT", "result": "block"},
+    {"code": "REFUND_OVER_CAPTURED", "result": "block"}
+  ]
+}

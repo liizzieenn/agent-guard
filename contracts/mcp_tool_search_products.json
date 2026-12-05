@@ -1,0 +1,15 @@
+{
+  "name": "search_products",
+  "description": "მაღაზიის კატალოგში ძებნა. Search this store's catalog.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "query_ka": {"type": "string", "description": "ძებნის ტექსტი ქართულად"},
+      "category": {"type": "string"},
+      "size": {"type": "string"},
+      "max_price_minor": {"type": "integer", "minimum": 0},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10}
+    },
+    "required": ["query_ka"]
+  }
+}

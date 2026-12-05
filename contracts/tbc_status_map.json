@@ -1,0 +1,12 @@
+{
+  "Created": "pending_customer",
+  "Processing": "processing",
+  "WaitingConfirm": "authorized",
+  "PaymentCompletionProcessing": "capturing",
+  "Succeeded": "captured",
+  "Failed": "declined",
+  "Expired": "expired",
+  "CancelPaymentProcessing": "refund_pending",
+  "Returned": "refunded",
+  "PartialReturned": "partially_refunded"
+}

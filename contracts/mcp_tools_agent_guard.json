@@ -1,0 +1,6 @@
+[
+  {"name": "propose_intent", "input": ["natural_language_ka*", "constraints*"], "returns": "{intent_id, status: pending_user}", "backend": "mandate_service"},
+  {"name": "request_cart_mandate", "input": ["intent_id*", "merchant_id*", "quote_id*"], "returns": "{cart_id, status: signed|needs_human|rejected, reasons[]}", "backend": "mandate_service"},
+  {"name": "request_payment", "input": ["cart_id*"], "returns": "payment_response.json", "backend": "payment_adapter"},
+  {"name": "get_payment_status", "input": ["payment_id*"], "returns": "payment_response.json", "backend": "payment_adapter"}
+]

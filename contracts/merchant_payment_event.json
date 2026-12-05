@@ -1,0 +1,9 @@
+{
+  "event": "payment.captured",
+  "order_id": "ord_01JEXMC40000000000000000",
+  "payment_id": "pay_01JEXMC10000000000000000",
+  "payment_mandate_id": "pm_01JEXMB20000000000000000",
+  "amount": {"amount_minor": 24900, "currency": "GEL"},
+  "at": "2026-12-05T12:08:30Z",
+  "signature": {"alg": "HS256", "kid": "adapter-k1", "value": "BASE64URL_HMAC"}
+}

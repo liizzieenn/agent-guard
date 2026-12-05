@@ -1,0 +1,18 @@
+{
+  "decision_id": "fd_01JEXMAZ0000000000000000",
+  "verdict": "ask_human",
+  "risk_score": 0.41,
+  "reasons": [
+    {"code": "OVER_BUDGET", "severity": "medium", "detail_ka": "ფასი 265₾-ია, ლიმიტი 250₾. გადაჭარბება 15₾ (6%)."}
+  ],
+  "explanation_ka": "საუკეთესო ვარიანტი ლიმიტს 15₾-ით აჭარბებს. გჭირდებათ თქვენი დასტური.",
+  "human_prompt": {
+    "title_ka": "დაადასტურეთ 265₾ გადახდა?",
+    "body_ka": "ქურთუკი, 128 ზომა, მაღაზია B, მიწოდება 9 დეკემბერს.",
+    "options": ["approve", "reject"],
+    "expires_at": "2026-12-05T12:16:00Z"
+  },
+  "policy_version": "2026-12-05.1",
+  "issued_at": "2026-12-05T12:06:01Z",
+  "signature": {"alg": "HS256", "kid": "fw-k1", "value": "BASE64URL_HMAC"}
+}

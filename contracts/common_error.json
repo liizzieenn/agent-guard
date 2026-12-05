@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "MANDATE_EXPIRED",
+    "message_ka": "მანდატს ვადა გაუვიდა, საჭიროა ახალი დასტური",
+    "message_en": "Intent mandate expired",
+    "retryable": false,
+    "trace_id": "tr_01JEXK2A0000000000000000",
+    "details": {}
+  }
+}

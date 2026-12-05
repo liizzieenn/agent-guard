@@ -1,0 +1,8 @@
+{
+  "trace_id": "tr_01JEXK2A0000000000000000",
+  "action": "pay",
+  "intent_mandate": {"$ref": "intent_mandate.json"},
+  "cart_mandate": {"$ref": "cart_mandate.json"},
+  "fresh_quote": {"quote_id": "q_b_7781", "total": {"amount_minor": 26500, "currency": "GEL"}, "fetched_at": "2026-12-05T12:05:58Z"},
+  "history": {"payment_attempts_10m": 0, "declines_for_cart": 0, "blocked_skus": ["A-JKT-128-RED"]}
+}

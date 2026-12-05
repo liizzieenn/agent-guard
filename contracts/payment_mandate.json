@@ -1,0 +1,16 @@
+{
+  "type": "payment_mandate",
+  "version": "1",
+  "id": "pm_01JEXMB20000000000000000",
+  "trace_id": "tr_01JEXK2A0000000000000000",
+  "cart_id": "cm_01JEXM9Q0000000000000000",
+  "cart_hash": "sha256:c2d7000000000000000000000000000000000000000000000000000000000000",
+  "payee": {"merchant_id": "store_b", "name_ka": "ბავშვთა სამყარო"},
+  "amount": {"amount_minor": 24900, "currency": "GEL"},
+  "payment_method": {"provider": "tbc_checkout", "pre_auth": true},
+  "firewall_decision_id": "fd_01JEXMAZ0000000000000000",
+  "human_approval_id": null,
+  "created_at": "2026-12-05T12:06:00Z",
+  "expires_at": "2026-12-05T12:18:00Z",
+  "signature": {"alg": "HS256", "kid": "mandate-k1", "value": "BASE64URL_HMAC"}
+}
