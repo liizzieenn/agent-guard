@@ -26,6 +26,11 @@ def firewall_keys() -> tuple[str, bytes]:
     return env("FIREWALL_KID", "fw-k1"), env("FIREWALL_HMAC_KEY", "dev-only-firewall-key").encode()
 
 
+def adapter_keys() -> tuple[str, bytes]:
+    """Payment adapter-ის გასაღები (payment event-ების ხელმოწერა, Firewall ამოწმებს)."""
+    return env("ADAPTER_KID", "adapter-k1"), env("ADAPTER_HMAC_KEY", "dev-only-adapter-key").encode()
+
+
 PreauthMode = Literal["intent", "cart"]
 
 

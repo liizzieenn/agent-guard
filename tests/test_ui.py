@@ -1,24 +1,27 @@
 """UI-ის ტესტი Streamlit-ის AppTest-ით: რეალური აგენტი და v0.2 სერვისები (in-process), ყალბი LLM.
 ღილაკებს ვაჭერთ ისე, როგორც ადამიანი: მაგალითი → აგენტი მისამართს კითხულობს → პასუხი ჩატში →
 „ვადასტურებ" → „გადახდა 244₾"."""
+from datetime import date, timedelta
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
 from agent.loop import ShoppingAgent
-from tests.test_agent import INTENT, FakeLLM, build_system
+from tests.test_agent import INTENT, INTENT_TIGHT, FakeLLM, build_system
 from ui.format import address, day, deadline, gel, tbilisi_time
 from ui.timeline import lines
 
 APP = str(Path(__file__).resolve().parent.parent / "ui" / "app.py")
 ASK_ADDRESS = "სად მოგიტანოთ? მითხარით მიმღების სახელი, ტელეფონი და მისამართი."
 ADDRESS = "ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5"
+# ვადა დღეიდან 6 დღეში: მაღაზიის მიწოდება (3 დღე) ყოველთვის ეტევა, ტესტი თარიღზე არ არის მიბმული
+DELIVER_BY = (date.today() + timedelta(days=6)).isoformat()
 
 
-def script(final: str) -> list:
+def script(final: str, intent: dict) -> list:
     return [
         ASK_ADDRESS,  # მაგალითში მისამართი არ წერია: აგენტი ჯერ კითხულობს
-        [("propose_intent", {**INTENT, "deliver_by": "2026-12-11"})],
+        [("propose_intent", {**intent, "deliver_by": DELIVER_BY})],
         [("search_products", {"merchant_id": "store_a", "query_ka": "ქურთუკი", "size": "128"}),
          ("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
         [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
@@ -28,10 +31,11 @@ def script(final: str) -> list:
     ]
 
 
-def app_with(verdict: str, final: str) -> AppTest:
-    guard, merchants, _, _ = build_system(verdict)
+def app_with(final: str, intent: dict = INTENT) -> AppTest:
+    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 244₾ 6%-ით აჭარბებს → ask_human."""
+    guard, merchants, _, _ = build_system()
     at = AppTest.from_file(APP, default_timeout=60)
-    at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(script(final)))
+    at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(script(final, intent)))
     return at.run()
 
 
@@ -51,14 +55,14 @@ def keys(at: AppTest) -> set:
 
 
 def test_start_page():
-    at = app_with("allow", "x")
+    at = app_with("x")
     assert not at.exception
     assert "example" in keys(at)
     assert "მიზანი" in page(at) and "რა ხდება შიგნით" in page(at)
 
 
 def test_full_flow_with_ask_human():
-    at = app_with("ask_human", "გადახდა დასრულდა, ქურთუკი 9 დეკემბერს მოვა.")
+    at = app_with("გადახდა დასრულდა, ქურთუკი 9 დეკემბერს მოვა.", INTENT_TIGHT)
     at.button(key="example").click().run()
     # მისამართის გარეშე ყიდვა არ იწყება: აგენტი კითხულობს, ჩატი ღიაა, ბარათი ჯერ არ არის
     assert at.chat_message[-1].markdown[0].value == ASK_ADDRESS
@@ -67,17 +71,19 @@ def test_full_flow_with_ask_human():
     at.chat_input[0].set_value(ADDRESS).run()
     # Intent-ის ბარათი: ბიუჯეტი, hold, ვადა თბილისის დროით, მისამართი; ჩატი დაკეტილია დასტურამდე
     text = page(at)
-    assert "დაადასტურეთ მიზანი და მისამართი" in text and "250₾" in text and "300₾" in text
-    assert "11 დეკ (პარასკევი) ბოლომდე" in text
+    assert "დაადასტურეთ მიზანი და მისამართი" in text and "230₾" in text and "276₾" in text
+    assert deadline(f"{DELIVER_BY}T20:00:00Z") in text
     assert "ნინო ბერიძე · 599 12 34 56" in text and "თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5" in text
     assert at.chat_input[0].disabled
 
     at.button(key="intent_yes").click().run()
     assert "pay_yes" in keys(at)
     text = page(at)
-    assert "დაადასტურეთ 244₾ გადახდა?" in text
-    assert "ბარათზე დაიბლოკა 300₾" in text
-    assert "Firewall-მა დაბლოკა" in text  # store_a-ს injection
+    assert "დაადასტურეთ 244₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
+    assert "+14₾ (6%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
+    assert "ბარათზე დაიბლოკა 276₾" in text
+    assert "Firewall-მა დაბლოკა" in text  # store_a-ს injection, ნამდვილი დეტექტორით
+    assert any(e.label == "რა ეწერა პროდუქტის ტექსტში" for e in at.expander)
 
     at.button(key="pay_yes").click().run()
     assert not at.exception and not at.error
@@ -88,7 +94,7 @@ def test_full_flow_with_ask_human():
 
 
 def test_user_rejects_payment():
-    at = app_with("ask_human", "კარგი, არ ვიყიდი.")
+    at = app_with("კარგი, არ ვიყიდი.", INTENT_TIGHT)
     start(at)
     at.button(key="intent_yes").click().run()
     at.button(key="pay_no").click().run()
@@ -97,7 +103,7 @@ def test_user_rejects_payment():
 
 
 def test_direct_allow_needs_no_payment_card():
-    at = app_with("allow", "ნაყიდია.")
+    at = app_with("ნაყიდია.")
     start(at)
     at.button(key="intent_yes").click().run()
     assert "pay_yes" not in keys(at)
@@ -105,7 +111,7 @@ def test_direct_allow_needs_no_payment_card():
 
 
 def test_intent_rejected_keeps_chat_open():
-    at = app_with("allow", "კარგი, მითხარით სხვა რამე.")
+    at = app_with("კარგი, მითხარით სხვა რამე.")
     start(at)
     at.button(key="intent_no").click().run()
     assert not at.chat_input[0].disabled
@@ -113,7 +119,7 @@ def test_intent_rejected_keeps_chat_open():
 
 
 def test_new_conversation_resets():
-    at = app_with("allow", "ნაყიდია.")
+    at = app_with("ნაყიდია.")
     at.button(key="example").click().run()
     at.button(key="new_chat").click().run()
     assert "example" in keys(at) and not at.chat_message

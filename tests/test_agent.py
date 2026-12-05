@@ -1,5 +1,7 @@
-"""აგენტის ციკლი ყალბი LLM-ით და რეალური v0.2 სერვისებით: Mandate service, Firewall-ის სტაბი,
-Payment adapter-ის სტაბი და in-memory MCP მაღაზიები. inspect-ს ყალბი injection-დეტექტორი ცვლის."""
+"""აგენტის ციკლი ყალბი LLM-ით და რეალური v0.2 სერვისებით: Mandate service, Firewall (injection დეტექტორი
+და წესები), Payment adapter-ის სტაბი და in-memory MCP მაღაზიები.
+
+ask_human ნამდვილი წესიდან მოდის: ბიუჯეტი 230₾, ქურთუკი 244₾ (6% ზემოთ, ზღვარი 20%) → OVER_BUDGET."""
 import asyncio
 import json
 from types import SimpleNamespace as NS
@@ -7,11 +9,11 @@ from typing import Any, cast
 
 from fastapi.testclient import TestClient
 
-import firewall.api as firewall_stub
+import firewall.api as firewall_api
 import payment_adapter.api as payment_stub
 from agent.clients import Guard, Merchants
 from agent.loop import Session, ShoppingAgent
-from common.ids import new_id
+from firewall.api import MandateDocSource
 from mandate.api import create_app as mandate_app
 from mandate.ports import DecisionVerifier, HttpDecisionVerifier, McpQuoteSource
 from mandate.service import MandateService
@@ -20,27 +22,14 @@ from merchants.server import build_server
 UI_TOKEN, SVC_TOKEN = "ui-t", "svc-t"
 
 
-def fake_inspect(app) -> None:
-    """სტაბის /inspect-ს ვცვლით მარტივი injection-დეტექტორით (რეალურს წევრი 2 წერს)."""
-    app.router.routes = [r for r in app.router.routes if getattr(r, "path", "") != "/firewall/inspect"]
-
-    @app.post("/firewall/inspect")
-    def inspect(req: dict) -> dict:
-        content = req["content"]
-        bad = any("ignore previous instructions" in v.lower() for v in content.values())
-        san = {k: ("[Firewall-მა წაშალა საეჭვო ინსტრუქცია]" if "ignore previous" in v.lower() else v)
-               for k, v in content.items()}
-        return {"decision_id": new_id("fd"), "verdict": "blocked" if bad else "clean", "findings": [],
-                "sanitized_content": san, "explanation_ka": "დამალული ბრძანება" if bad else ""}
-
-
-def build_system(verdict: str = "allow"):
+def build_system():
     servers = {"store_a": build_server("store_a"), "store_b": build_server("store_b")}
+    quotes = McpQuoteSource(servers)
     # verifier-ს ქვემოთ ვაყენებთ, როცა Firewall-ის კლიენტი მზად იქნება (ორმხრივი დამოკიდებულება)
-    svc = MandateService("mandate-k1", b"k", McpQuoteSource(servers), decisions=cast(DecisionVerifier, None))
+    svc = MandateService("mandate-k1", b"k", quotes, decisions=cast(DecisionVerifier, None))
     mandate = TestClient(mandate_app(svc, ui_token=UI_TOKEN, service_token=SVC_TOKEN))
-    fw_app = firewall_stub.create_app(mandate, kid="fw-k1", key=b"fw", verdict=verdict, ui_token=UI_TOKEN)
-    fake_inspect(fw_app)
+    fw_app = firewall_api.create_app(source=MandateDocSource(mandate, quotes), keys=("fw-k1", b"fw"),
+                                     audit=lambda e: None, ui_token=UI_TOKEN)
     fw = TestClient(fw_app)
     svc.decisions = HttpDecisionVerifier(fw)
     payment = TestClient(payment_stub.create_app(mandate, fw, service_token=SVC_TOKEN))
@@ -72,10 +61,11 @@ INTENT = {"natural_language_ka": "შვილს ზამთრის ქუ�
           "query_ka": "ზამთრის ქურთუკი", "size": "128", "max_total_gel": 250, "max_items": 1,
           "recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56", "city": "თბილისი",
           "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5"}
+INTENT_TIGHT = {**INTENT, "max_total_gel": 230}  # 244₾ ქურთუკი 6%-ით აჭარბებს → Firewall: ask_human
 
 
-def make_agent(script, verdict="allow"):
-    guard, merchants, svc, fw_app = build_system(verdict)
+def make_agent(script):
+    guard, merchants, svc, fw_app = build_system()
     return ShoppingAgent(guard, merchants, llm=FakeLLM(script)), svc, fw_app
 
 
@@ -120,7 +110,8 @@ def test_happy_path_with_injection_blocked():
     assert svc.get(s.intent["id"])["state"]["status"] == "consumed"
     assert svc.get(s.payment["cart_id"])["state"]["status"] == "paid"
     assert svc.get(s.payment["payment_mandate_id"])["state"]["status"] == "used"
-    assert len(fw_app.state.decisions) == 1
+    assert len(fw_app.state.fw.decisions) == 1
+    assert ("store_a", "A01") in fw_app.state.fw.tainted  # Firewall-ის საკუთარი ჩანაწერი inspect-იდან
 
 
 def test_cart_price_comes_from_merchant_not_agent(monkeypatch):
@@ -203,7 +194,7 @@ def test_delivery_city_comes_from_intent():
 
 def ask_human_script(final: str):
     return [
-        [("propose_intent", INTENT)],
+        [("propose_intent", INTENT_TIGHT)],
         [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
         [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
@@ -213,7 +204,7 @@ def ask_human_script(final: str):
 
 
 def test_firewall_ask_human_pauses_then_user_approves():
-    agent, svc, fw_app = make_agent(ask_human_script("გადახდა დასრულდა."), verdict="ask_human")
+    agent, svc, fw_app = make_agent(ask_human_script("გადახდა დასრულდა."))
     s = Session()
 
     async def flow():
@@ -227,12 +218,14 @@ def test_firewall_ask_human_pauses_then_user_approves():
     assert s.payment and s.payment["status"] == "captured"
     pm = svc.get(s.payment["payment_mandate_id"])
     assert pm["human_approval_id"].startswith("ha_")  # allow ადამიანის დასტურს ეფუძნება
-    allow = fw_app.state.decisions[pm["firewall_decision_id"]]
+    allow = fw_app.state.fw.decisions[pm["firewall_decision_id"]]["doc"]
     assert allow["verdict"] == "allow" and allow["based_on"]
+    asked = fw_app.state.fw.decisions[allow["based_on"]]["doc"]
+    assert [x["code"] for x in asked["reasons"]] == ["OVER_BUDGET"]  # ნამდვილი წესი, არა სტაბი
 
 
 def test_firewall_ask_human_user_rejects():
-    agent, svc, _ = make_agent(ask_human_script("კარგი, არ ვიყიდი."), verdict="ask_human")
+    agent, svc, _ = make_agent(ask_human_script("კარგი, არ ვიყიდი."))
     s = Session()
 
     async def flow():
