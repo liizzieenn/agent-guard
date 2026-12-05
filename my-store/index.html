@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🛒%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ყველაფერი – ონლაინ მაღაზია</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="logo" href="index.html">ყველა<span>ფერი</span></a>
+  <input class="search" id="searchInput" type="search" placeholder="მოძებნე პროდუქტი…" aria-label="ძებნა">
+  <a class="header-link" id="adminLink" href="admin.html" hidden>ადმინი</a>
+  <a class="header-link member-link" id="memberLink" href="account.html#subscription" hidden>⭐ გამოწერა</a>
+  <a class="header-link" id="accountLink" href="account.html">შესვლა</a>
+  <button class="cart-button" id="openCartButton" type="button">🛒 კალათა <span class="badge" id="cartCount">0</span></button>
+</header>
+
+<section class="hero">
+  <h1>ყველაფერი, რაც გჭირდება, ერთ ადგილას</h1>
+  <p>ტექნიკა, სახლი, ტანსაცმელი, საკვები და სხვა. შეუკვეთე ონლაინ, მიტანა თბილისში.</p>
+  <div class="promo-strip" id="promoStrip" hidden></div>
+</section>
+
+<nav class="categories" id="categoryList" aria-label="კატეგორიები"></nav>
+<main class="product-grid" id="productGrid"><div class="empty">იტვირთება…</div></main>
+<footer class="site-footer">© ყველაფერი · მიტანა თბილისში · გადახდა კურიერთან ან ბარათით · <a href="account.html">ჩემი შეკვეთები</a></footer>
+
+<!-- პროდუქტის ფანჯარა -->
+<div class="modal" id="productModal" hidden>
+  <div class="modal-box product-box" role="dialog" aria-modal="true" aria-labelledby="productTitle">
+    <button class="close-button floating" id="closeProductButton" type="button" aria-label="დახურვა">×</button>
+    <div class="product-photo" id="productPhoto"></div>
+    <div class="thumbnails" id="productThumbnails"></div>
+    <div class="product-info">
+      <h2 id="productTitle"></h2>
+      <small class="muted" id="productCategory"></small>
+      <p id="productDescription"></p>
+      <p class="promo-note" id="productPromotion" hidden></p>
+      <div class="row">
+        <span class="price-group" id="productPrice"></span>
+        <button class="add-button" id="productAddButton" type="button">კალათაში დამატება</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- კალათა და შეკვეთა -->
+<div class="shade" id="shade"></div>
+<aside class="cart-panel" id="cartPanel" aria-label="კალათა">
+  <div class="panel-header">
+    <button class="back-button" id="backToCartButton" type="button" hidden>← კალათა</button>
+    <h2 id="panelTitle">თქვენი კალათა</h2>
+    <button class="close-button" id="closeCartButton" type="button" aria-label="დახურვა">×</button>
+  </div>
+
+  <section class="panel-view" id="cartView">
+    <div class="panel-scroll" id="cartItems"></div>
+    <div class="panel-footer" id="cartFooter">
+      <div id="cartTotals"></div>
+      <button class="primary-button" id="goToCheckoutButton" type="button">შეკვეთის გაფორმება →</button>
+    </div>
+  </section>
+
+  <section class="panel-view" id="authView" hidden>
+    <div class="panel-scroll">
+      <p class="muted">შეკვეთისთვის შედი ანგარიშზე ან დარეგისტრირდი, ასე შეკვეთებს და თანხის დაბრუნებას „ჩემს შეკვეთებში“ ნახავ.</p>
+      <div id="checkoutAuth"></div>
+    </div>
+  </section>
+
+  <form class="panel-view" id="checkoutForm" novalidate hidden>
+    <div class="panel-scroll">
+      <fieldset>
+        <legend>საკონტაქტო ინფორმაცია</legend>
+        <div class="field">
+          <label for="customerName">სახელი და გვარი <span class="required">*</span></label>
+          <input id="customerName" autocomplete="name" required>
+          <small class="field-error" id="customerNameError"></small>
+        </div>
+        <div class="field">
+          <label for="phoneNumber">ტელეფონი <span class="required">*</span></label>
+          <div class="phone-row">
+            <select id="phoneCountry" aria-label="ქვეყნის კოდი">
+              <option value="+995" selected>🇬🇪 +995</option>
+              <option value="+374">🇦🇲 +374</option>
+              <option value="+994">🇦🇿 +994</option>
+              <option value="+90">🇹🇷 +90</option>
+              <option value="+7">🇷🇺 +7</option>
+              <option value="+380">🇺🇦 +380</option>
+              <option value="+49">🇩🇪 +49</option>
+              <option value="+44">🇬🇧 +44</option>
+              <option value="+1">🇺🇸 +1</option>
+            </select>
+            <input id="phoneNumber" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="555 12 34 56" required>
+          </div>
+          <small class="field-error" id="phoneNumberError"></small>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>მიტანის მისამართი</legend>
+        <div class="location-buttons">
+          <button type="button" class="secondary-button" id="pickOnMapButton">🗺️ რუკაზე არჩევა</button>
+          <button type="button" class="secondary-button" id="useMyLocationButton">🎯 ჩემი მდებარეობა</button>
+        </div>
+        <p class="location-message" id="locationMessage" aria-live="polite"></p>
+
+        <div class="field">
+          <label for="city">ქალაქი <span class="required">*</span></label>
+          <input id="city" list="cityOptions" value="თბილისი" autocomplete="address-level2" required>
+          <datalist id="cityOptions">
+            <option value="თბილისი"><option value="რუსთავი"><option value="მცხეთა">
+            <option value="ბათუმი"><option value="ქუთაისი"><option value="გორი"><option value="თელავი">
+          </datalist>
+          <small class="field-error" id="cityError"></small>
+        </div>
+        <div class="field-row">
+          <div class="field grow">
+            <label for="street">ქუჩა <span class="required">*</span></label>
+            <input id="street" autocomplete="address-line1" placeholder="მაგ. ჭავჭავაძის გამზირი" required>
+            <small class="field-error" id="streetError"></small>
+          </div>
+          <div class="field narrow">
+            <label for="houseNumber">ნომერი <span class="required">*</span></label>
+            <input id="houseNumber" placeholder="12ა" required>
+            <small class="field-error" id="houseNumberError"></small>
+          </div>
+        </div>
+        <div class="field">
+          <label for="addressDetails">აღწერა <span class="optional">(არასავალდებულო)</span></label>
+          <textarea id="addressDetails" rows="2" maxlength="300" placeholder="სადარბაზო, სართული, ბინა, ორიენტირი…"></textarea>
+        </div>
+        <div class="field">
+          <label for="doorCode">კარის კოდი <span class="optional">(არასავალდებულო)</span></label>
+          <input id="doorCode" maxlength="20" autocomplete="off" placeholder="მაგ. 1234#">
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>გადახდის ხერხი</legend>
+        <label class="choice">
+          <input type="radio" name="paymentMethod" value="cash" checked>
+          <span><b>💵 კურიერთან გადახდა</b><small class="muted">ნაღდით, როცა შეკვეთას მიიღებ</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="paymentMethod" value="card">
+          <span><b>💳 ბარათით ონლაინ</b><small class="muted">უსაფრთხოდ, TBC-ის გადახდის გვერდზე</small></span>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>შეკვეთა</legend>
+        <div id="orderSummary"></div>
+      </fieldset>
+    </div>
+    <div class="panel-footer">
+      <div id="checkoutTotals"></div>
+      <p class="form-error" id="formError" role="alert"></p>
+      <button class="primary-button" id="placeOrderButton" type="submit">შეკვეთის დადასტურება</button>
+    </div>
+  </form>
+
+  <section class="panel-view" id="successView" hidden></section>
+</aside>
+
+<!-- რუკაზე არჩევა -->
+<div class="modal" id="mapModal" hidden>
+  <div class="modal-box map-box" role="dialog" aria-modal="true" aria-labelledby="mapTitle">
+    <div class="map-header">
+      <div>
+        <h2 id="mapTitle">აირჩიე მისამართი რუკაზე</h2>
+        <p class="muted small">დააჭირე რუკას ან გადაათრიე ნიშნული შენს შენობაზე.</p>
+      </div>
+      <button class="close-button" id="closeMapButton" type="button" aria-label="დახურვა">×</button>
+    </div>
+    <div class="map-canvas" id="mapCanvas"></div>
+    <div class="map-footer">
+      <div class="map-address" id="mapAddressPreview" aria-live="polite"></div>
+      <div class="map-actions">
+        <button type="button" class="secondary-button" id="mapLocateButton">🎯 ჩემი მდებარეობა</button>
+        <button type="button" class="primary-button" id="confirmMapButton" disabled>ამ მისამართის არჩევა</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="js/utils.js"></script>
+<script src="js/api.js"></script>
+<script src="js/auth-forms.js"></script>
+<script src="js/cart.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/product-modal.js"></script>
+<script src="js/geocoding.js"></script>
+<script src="js/map-picker.js"></script>
+<script src="js/checkout.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

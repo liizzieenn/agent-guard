@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🛒%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>ადმინი – ყველაფერი</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="admin-page">
+<header class="site-header">
+  <a class="logo" href="index.html">ყველა<span>ფერი</span></a>
+  <span class="admin-tag">ადმინი</span>
+  <span class="header-spacer"></span>
+  <span class="header-user" id="adminUser"></span>
+  <a class="header-link" href="index.html">← მაღაზია</a>
+</header>
+
+<main class="admin">
+  <div class="card narrow-card" id="adminGate" hidden></div>
+
+  <div id="adminApp" hidden>
+    <nav class="tabs admin-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="orders">შეკვეთები <span class="count" id="ordersTabCount"></span></button>
+      <button type="button" role="tab" data-tab="refunds">თანხის დაბრუნება <span class="count" id="refundsTabCount"></span></button>
+      <button type="button" role="tab" data-tab="products">პროდუქტები</button>
+      <button type="button" role="tab" data-tab="promotions">აქციები</button>
+      <button type="button" role="tab" data-tab="customers">მომხმარებლები</button>
+      <button type="button" role="tab" data-tab="membership">მიტანა და გამოწერა</button>
+    </nav>
+
+    <!-- შეკვეთები -->
+    <section data-panel="orders">
+      <section class="stats" id="stats" aria-label="სტატისტიკა"></section>
+      <div class="admin-toolbar">
+        <nav class="categories" id="statusFilters" aria-label="სტატუსით ფილტრი"></nav>
+        <input class="search" id="orderSearch" type="search" placeholder="ძებნა: ნომერი, სახელი, ტელეფონი, მისამართი…" aria-label="შეკვეთის ძებნა">
+      </div>
+      <div class="admin-layout">
+        <div class="order-list" id="orderList"></div>
+        <div class="orders-map-wrap"><div class="orders-map" id="ordersMap"></div></div>
+      </div>
+    </section>
+
+    <!-- თანხის დაბრუნება -->
+    <section data-panel="refunds" hidden>
+      <p class="muted">ბარათით გადახდილ შეკვეთაზე „დადასტურება“ თანხას ავტომატურად აბრუნებს ბარათზე (TBC). კურიერთან გადახდილზე თანხა ხელით დააბრუნე და შემდეგ დაადასტურე.</p>
+      <div class="order-list" id="refundList"></div>
+    </section>
+
+    <!-- პროდუქტები -->
+    <section data-panel="products" hidden>
+      <div class="admin-toolbar">
+        <button type="button" class="primary-button inline" id="newProductButton">+ ახალი პროდუქტი</button>
+      </div>
+      <div class="admin-products" id="productList"></div>
+    </section>
+
+    <!-- აქციები -->
+    <section data-panel="promotions" hidden>
+      <div class="admin-toolbar">
+        <button type="button" class="primary-button inline" id="newPromotionButton">+ ახალი აქცია</button>
+      </div>
+      <div class="order-list" id="promotionList"></div>
+    </section>
+
+    <!-- მიტანა და გამოწერა -->
+    <section data-panel="membership" hidden>
+      <div class="settings-grid">
+        <form class="card settings-card" id="settingsForm" novalidate>
+          <h2>პარამეტრები</h2>
+          <div class="field-row">
+            <div class="field grow"><label for="stDeliveryFee">მიტანის ფასი (₾)</label><input id="stDeliveryFee" inputmode="decimal" placeholder="5"></div>
+            <div class="field grow"><label for="stFreeFrom">უფასო მიტანა ყველასთვის, თანხიდან (₾) <span class="optional">(0 = გამორთული)</span></label><input id="stFreeFrom" inputmode="decimal" placeholder="0"></div>
+          </div>
+          <div class="field-row">
+            <div class="field grow"><label for="stSubPrice">გამოწერის ფასი (₾ / თვე)</label><input id="stSubPrice" inputmode="decimal" placeholder="9.99"></div>
+            <label class="checkbox grow"><input type="checkbox" id="stSubEnabled"> გამოწერა ჩართულია</label>
+          </div>
+          <p class="muted small">გამომწერებს მიტანა უფასოა. ⭐ ფასდაკლება შექმენი „აქციებში“, მონიშნე „მხოლოდ გამომწერებისთვის“.
+            ფასის შეცვლა ეხება ახალ გამოწერებს; არსებულები იმავე ფასით გრძელდება.</p>
+          <p class="form-error" id="settingsError" role="alert"></p>
+          <div class="order-actions"><button type="submit" class="primary-button inline">შენახვა</button><span class="muted small" id="settingsSaved"></span></div>
+        </form>
+        <div class="card settings-card">
+          <h2>გამოწერის პირობები</h2>
+          <ul class="benefits small">
+            <li>პირველი გადახდა ბარათით (TBC), ბარათი ინახება ბანკში (saveCard).</li>
+            <li>ყოველ თვე სერვერი თავად ჩამოჭრის თანხას. თუ ვერ ჩამოიჭრა, 3 დღე დღეში ერთხელ ცდის, მერე გამოწერა სრულდება.</li>
+            <li>მომხმარებელი აუქმებს როცა უნდა: გადახდილი თვე ბოლომდე მოქმედებს.</li>
+            <li>„თანხის დაბრუნება“ აბრუნებს ბოლო თვის გადახდას და გამოწერას მაშინვე ასრულებს.</li>
+          </ul>
+          <button type="button" class="small-button" id="runRenewalsButton">ვადაგასულების განახლება ახლავე</button>
+          <span class="muted small" id="runRenewalsResult"></span>
+        </div>
+      </div>
+      <h2>გამომწერები</h2>
+      <div class="table-wrap"><table class="data-table" id="subscriptionTable"></table></div>
+    </section>
+
+    <!-- მომხმარებლები -->
+    <section data-panel="customers" hidden>
+      <div class="table-wrap"><table class="data-table" id="customerTable"></table></div>
+    </section>
+  </div>
+</main>
+
+<!-- პროდუქტის ფორმა -->
+<div class="modal" id="productFormModal" hidden>
+  <form class="modal-box form-box" id="productForm" novalidate>
+    <div class="map-header">
+      <h2 id="productFormTitle">ახალი პროდუქტი</h2>
+      <button class="close-button" type="button" data-close aria-label="დახურვა">×</button>
+    </div>
+    <div class="form-body">
+      <div class="field"><label for="pfName">დასახელება *</label><input id="pfName" name="name" maxlength="120" required></div>
+      <div class="field-row">
+        <div class="field grow"><label for="pfCategory">კატეგორია *</label><input id="pfCategory" name="category" list="categoryOptions" maxlength="60" required></div>
+        <div class="field narrow wide-narrow"><label for="pfPrice">ფასი (₾) *</label><input id="pfPrice" name="price" inputmode="decimal" placeholder="29.90" required></div>
+      </div>
+      <datalist id="categoryOptions"></datalist>
+      <div class="field"><label for="pfDescription">აღწერა</label><textarea id="pfDescription" name="description" rows="4" maxlength="2000"></textarea></div>
+      <div class="field">
+        <label>ფოტოები * <span class="optional">(JPG, PNG, WEBP · მაქს. 8 · თითო 5 მბ-მდე)</span></label>
+        <div class="image-editor" id="pfImages"></div>
+        <input id="pfFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+      </div>
+      <label class="checkbox"><input type="checkbox" id="pfActive" checked> იყიდება (ჩანს მაღაზიაში)</label>
+      <p class="form-error" id="productFormError" role="alert"></p>
+    </div>
+    <div class="map-footer map-actions">
+      <button type="button" class="secondary-button" data-close>გაუქმება</button>
+      <button type="submit" class="primary-button" id="productSaveButton">შენახვა</button>
+    </div>
+  </form>
+</div>
+
+<!-- აქციის ფორმა -->
+<div class="modal" id="promotionFormModal" hidden>
+  <form class="modal-box form-box" id="promotionForm" novalidate>
+    <div class="map-header">
+      <h2 id="promotionFormTitle">ახალი აქცია</h2>
+      <button class="close-button" type="button" data-close aria-label="დახურვა">×</button>
+    </div>
+    <div class="form-body">
+      <div class="field"><label for="prTitle">სახელი *</label><input id="prTitle" maxlength="80" placeholder="მაგ. ზამთრის ფასდაკლება" required></div>
+      <div class="field">
+        <label>აქციის ტიპი</label>
+        <div class="segmented">
+          <label><input type="radio" name="prKind" value="percent" checked> % ფასდაკლება</label>
+          <label><input type="radio" name="prKind" value="fixed"> ₾ ფასდაკლება</label>
+          <label><input type="radio" name="prKind" value="bundle"> N+M (მაგ. 2+1)</label>
+        </div>
+      </div>
+      <div class="field" data-kind="percent"><label for="prPercent">პროცენტი</label><input id="prPercent" type="number" min="1" max="90" placeholder="20"></div>
+      <div class="field" data-kind="fixed" hidden><label for="prAmount">ყოველ ცალზე ფასდაკლება (₾)</label><input id="prAmount" inputmode="decimal" placeholder="5"></div>
+      <div class="field-row" data-kind="bundle" hidden>
+        <div class="field grow"><label for="prBuy">იყიდე (ცალი)</label><input id="prBuy" type="number" min="1" max="20" value="2"></div>
+        <div class="field grow"><label for="prFree">საჩუქრად (ცალი)</label><input id="prFree" type="number" min="1" max="20" value="1"></div>
+      </div>
+      <div class="field">
+        <label for="prScope">რაზე მოქმედებს</label>
+        <select id="prScope"></select>
+      </div>
+      <div class="field-row">
+        <div class="field grow"><label for="prStarts">დაწყება <span class="optional">(ცარიელი = ახლავე)</span></label><input id="prStarts" type="datetime-local"></div>
+        <div class="field grow"><label for="prEnds">დასრულება <span class="optional">(ცარიელი = უვადო)</span></label><input id="prEnds" type="datetime-local"></div>
+      </div>
+      <label class="checkbox"><input type="checkbox" id="prMembersOnly"> ⭐ მხოლოდ გამომწერებისთვის</label>
+      <label class="checkbox"><input type="checkbox" id="prActive" checked> ჩართულია</label>
+      <p class="form-error" id="promotionFormError" role="alert"></p>
+    </div>
+    <div class="map-footer map-actions">
+      <button type="button" class="secondary-button" data-close>გაუქმება</button>
+      <button type="submit" class="primary-button">შენახვა</button>
+    </div>
+  </form>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="js/utils.js"></script>
+<script src="js/api.js"></script>
+<script src="js/admin-orders.js"></script>
+<script src="js/admin-catalog.js"></script>
+<script src="js/admin-membership.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>
