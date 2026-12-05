@@ -195,6 +195,7 @@ DEFAULT_SETTINGS = {
     "free_delivery_from_minor": "0",      # 0 = ყველასთვის უფასო მიტანის ზღვარი გამორთულია
     "subscription_enabled": "1",
     "subscription_price_minor": "999",    # 9.99 ₾ / თვე
+    "seller_name": "ყველაფერი",           # ინვოისზე გამყიდველის სახელი (ადმინიდან იცვლება)
 }
 
 SEED_PRODUCTS = [

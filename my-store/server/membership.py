@@ -28,6 +28,10 @@ SETTING_TYPES = {
     "subscription_enabled": lambda v: v in ("1", "true", "True"),
     "subscription_price_minor": int,
 }
+# ინვოისის რეკვიზიტები (ტექსტი)
+SELLER_FIELDS = ("seller_name", "seller_tax_id", "seller_address", "seller_phone", "seller_email",
+                 "seller_bank", "seller_iban")
+SETTING_TYPES.update({key: str for key in SELLER_FIELDS})
 
 
 class SubscriptionError(Exception):
@@ -40,7 +44,7 @@ class SubscriptionError(Exception):
 
 def get_store_settings(db: sqlite3.Connection) -> dict:
     raw = {row["key"]: row["value"] for row in db.execute("SELECT key, value FROM store_settings")}
-    return {key: cast(raw.get(key, "0")) for key, cast in SETTING_TYPES.items()}
+    return {key: cast(raw.get(key, "" if cast is str else "0")) for key, cast in SETTING_TYPES.items()}
 
 
 def update_store_settings(db: sqlite3.Connection, values: dict) -> None:
@@ -48,7 +52,10 @@ def update_store_settings(db: sqlite3.Connection, values: dict) -> None:
         for key, value in values.items():
             if key not in SETTING_TYPES:
                 continue
-            stored = ("1" if value else "0") if isinstance(value, bool) else str(int(value))
+            if SETTING_TYPES[key] is str:
+                stored = str(value or "").strip()
+            else:
+                stored = ("1" if value else "0") if isinstance(value, bool) else str(int(value))
             db.execute("INSERT INTO store_settings (key, value) VALUES (?, ?)"
                        " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, stored))
 
