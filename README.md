@@ -19,9 +19,9 @@ Shopping Agent (agent/) ──MCP──► მაღაზია A :8101 / მ�
       ▼
 Mandate service :8001 (mandate/)   Intent → Cart → Payment, HMAC-SHA256
       ▼
-Payment adapter :8003 (payment_adapter/) ── /firewall/decide ── TBC Checkout (mock | sandbox)
+Payment adapter :8003 (payment_adapter/) ── /firewall/decide ── TBC Checkout (mock | sandbox) | Solana devnet
       ▼
-Audit log :8004 (audit/)  hash-chain
+Audit log :8004 (audit/)  hash-chain ── chain head anchored on Solana devnet (SPL Memo)
 ```
 
 | საქაღალდე | რა არის | სტატუსი |
@@ -32,8 +32,8 @@ Audit log :8004 (audit/)  hash-chain
 | `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2: injection დეტექტორი და წესები (ლიზი), ტესტებით |
 | `merchants/` | სამი mock მაღაზია MCP-ზე + `my_store.py`: connector ნამდვილ მაღაზიასთან | ✅ ტესტებით |
 | `my-store/` | „ყველაფერი" (ანრი): ცალკე ონლაინ მაღაზია, ანგარიშები, ადმინი, აქციები, გამოწერა, mock ბანკი | ✅ თავისი ტესტებით |
-| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
-| `audit/` | hash-chain audit log | 🚧 სტაბი |
+| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox`; Solana devnet rail `PAYMENT_MODE=solana` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
+| `audit/` | hash-chain audit log, ჯაჭვის თავის anchoring Solana devnet-ზე, `/audit/verify` | ✅ ტესტებით (ჟურნალი მეხსიერებაში) |
 | `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
 | `landing/` | ქართული landing გვერდი (სტატიკური HTML/CSS, პორტი 8080), ღილაკი „სცადე დემო" → UI | ✅ |
 | `ui/` | Streamlit UI: ნაბიჯები, დასტურის ბარათები, Firewall-ის გაფრთხილებები, timeline | ✅ v0.2, ტესტებით |
@@ -168,12 +168,72 @@ python -m agent.cli                                 # აგენტი ტე�
 - **აქცია**: „ბავშვთა სამყაროში“ ქურთუკი (B02) + ქუდი (B16) −15%. აგენტი ნაკრებს სთავაზობს, თანხმობისას ახალ მიზანს
   (2 ნივთი, ახალი ბიუჯეტი) ბარათზე ადასტურებთ.
 
+## Solana Track: on-chain settlement and audit (devnet only)
+
+*This section is in English for the Superteam Georgia Solana Track submission.*
+
+**Why Solana here.** Agent Guard's core question is "what is this AI agent allowed to pay for?". On the Solana rail the
+answer becomes verifiable on-chain: a devnet transfer is signed **only after** the user's signed mandates and the
+independent Agent Firewall allow it, the transaction carries the Payment mandate id and the cart hash in an SPL Memo,
+and the tamper-evident audit log anchors its hash-chain head on devnet so nobody (including us) can silently rewrite
+history. The same adapter interface serves TBC Checkout (fiat) and Solana (crypto rail): mandates and Firewall are
+rail-agnostic.
+
+```
+User ── approves Intent (HMAC) ──► Mandate service
+Agent ── MCP quote ──► Merchant (quote items name payee_wallet)
+Agent ── pay(cart) ──► Payment adapter ──► Firewall /decide
+                                             ├─ PAYEE_MISMATCH: payee_wallet != registry wallet  → block, nothing signed
+                                             ├─ budget / injection / duplicates ...               → block | ask_human
+                                             └─ allow (signed, single-use) ──► Mandate: Payment mandate
+                       Payment adapter ──► Solana devnet: transfer payer → registry wallet
+                                           + Memo "agentguard:v1:pay:<payment_mandate_id>:<cart_hash>"
+Audit log ── after payment / refund ──► Solana devnet: Memo "agentguard:v1:audit:<seq>:<chain_head>"
+Refund (Firewall-checked) ──► devnet transfer merchant → payer, Memo references the original tx
+```
+
+| Step | On-chain effect |
+|---|---|
+| Intent approved (hold) | Virtual hold: payer balance must cover the amount plus other open holds, otherwise `decline_not_sufficient_funds` (no tx) |
+| Firewall `allow` + Payment mandate | `SystemProgram.transfer` payer → merchant's **registered** wallet + SPL Memo binding the tx to the mandate |
+| Firewall `block` / human rejects | Nothing is signed; there is no tx |
+| Refund | Transfer merchant → payer, Memo `agentguard:v1:refund:<ref>:<original_sig>` |
+| Audit | Chain head memo by the operator wallet; `GET /audit/verify` recomputes the chain and checks each memo on devnet |
+
+**Security.**
+- Devnet only: `SOLANA_RPC_URL` with `mainnet` is refused, and the RPC's genesis hash must equal devnet's before any tx is sent.
+- The recipient never comes from the agent or the merchant: the adapter pays only `common/merchants.py → solana_wallet()`.
+  If a merchant's quote names another wallet, the Firewall blocks with `PAYEE_MISMATCH` before signing (on-chain B13 case).
+- The agent (LLM) holds no keys and cannot call the adapter's signing path directly; one cart = one payment (idempotent).
+- Keys live in `.solana/keys/` (gitignored, solana CLI format). Signing is local with `solders`; keys never leave the machine.
+
+**Run (Windows PowerShell or any OS).**
+```powershell
+pip install -r requirements.txt
+python -m payment_adapter.solana_setup            # creates keys, prints the payer address
+# fund the payer at https://faucet.solana.com (network: Devnet); the RPC airdrop is usually closed
+python -m payment_adapter.solana_setup --ping     # tops up operator + merchants from payer, sends one memo tx (Explorer link)
+# .env: PAYMENT_MODE=solana
+.\scripts\run_all.ps1
+```
+After a purchase, the UI's receipt shows the devnet tx link; `GET http://127.0.0.1:8003/payments/<id>` returns
+`provider.chain.explorer_url`; `GET http://127.0.0.1:8004/audit/verify` shows each anchor with its Explorer link and
+`onchain_memo_ok`. Tests run offline with a simulated RPC: `python -m pytest tests/test_solana.py`.
+
+**Trade-offs (honest).** Amounts are GEL converted to devnet SOL at a fixed demo rate (`SOLANA_LAMPORTS_PER_GEL`), not
+a market price; a production version would use a GEL or USD stablecoin (USDC/USDG SPL `transfer_checked`) and an
+SPL `approve` delegate as an on-chain spending cap equal to the Intent's max. The hold is virtual (balance check), not
+an on-chain escrow. Merchant keys are held by the demo for refunds (custodial); a real merchant would sign refunds
+itself. x402 was considered; we kept direct transfers because the Firewall decision must happen before signing and the
+Python x402 SVM client is new and unverified.
+
 ## რეალური vs mock
 
 | ნაწილი | დემოში |
 |---|---|
 | მაღაზიები | „ყველაფერი“ ნამდვილი, ცალკე მომუშავე მაღაზიაა (ანრი); დანარჩენი სამი mock (MCP — რეალური პროტოკოლი) |
 | გადახდა | `TBC_MODE=mock` ნაგულისხმევად; `sandbox` TBC-ის სატესტო გარემოსთვის (მხოლოდ `test-api.tbcbank.ge`, ნამდვილი API კოდშივე დაბლოკილია; არასრული კონფიგით ავტომატურად mock). გასაღების შემოწმება გადახდის გარეშე: `python -m payment_adapter.tbc_check` |
+| Solana | `PAYMENT_MODE=solana`: ნამდვილი devnet ტრანზაქციები (SOL, დემოს კურსით), ტესტებში სიმულირებული RPC |
 | LLM | რეალური (Claude API) |
 | მანდატები, Firewall, audit | რეალური ლოგიკა |
 
