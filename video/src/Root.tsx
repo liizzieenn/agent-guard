@@ -1,11 +1,28 @@
-import { Composition } from "remotion";
+import { Composition, Folder } from "remotion";
 import { Promo, PROMO_FRAMES } from "./Promo";
 import { Submission, SUBMISSION_FRAMES } from "./Submission";
+import { HackVideo, HACK_FRAMES } from "./hack/HackVideo";
+import { PROBLEM_FRAMES, S1Problem } from "./hack/S1Problem";
+import { FIX_FRAMES, S2Fix } from "./hack/S2Fix";
+import { REAL_FRAMES, RESULT_FRAMES, S3Result, SReal } from "./hack/S3Result";
+import { END_FRAMES, S4Tech, SEnd, STitle, TECH_FRAMES, TITLE_FRAMES } from "./hack/S4Tech";
 import { FPS } from "./theme";
+
+const size = { fps: FPS, width: 1920, height: 1080 };
 
 export const Root: React.FC = () => (
   <>
-    <Composition id="Submission" component={Submission} durationInFrames={SUBMISSION_FRAMES} fps={FPS} width={1920} height={1080} />
-    <Composition id="Promo" component={Promo} durationInFrames={PROMO_FRAMES} fps={FPS} width={1920} height={1080} />
+    <Composition id="Hackathon" component={HackVideo} durationInFrames={HACK_FRAMES} {...size} />
+    <Folder name="Hackathon-Scenes">
+      <Composition id="H-Title" component={STitle} durationInFrames={TITLE_FRAMES} {...size} />
+      <Composition id="H-Problem" component={S1Problem} durationInFrames={PROBLEM_FRAMES} {...size} />
+      <Composition id="H-Fix" component={S2Fix} durationInFrames={FIX_FRAMES} {...size} />
+      <Composition id="H-RealUI" component={SReal} durationInFrames={REAL_FRAMES} {...size} />
+      <Composition id="H-Result" component={S3Result} durationInFrames={RESULT_FRAMES} {...size} />
+      <Composition id="H-Tech" component={S4Tech} durationInFrames={TECH_FRAMES} {...size} />
+      <Composition id="H-End" component={SEnd} durationInFrames={END_FRAMES} {...size} />
+    </Folder>
+    <Composition id="Submission" component={Submission} durationInFrames={SUBMISSION_FRAMES} {...size} />
+    <Composition id="Promo" component={Promo} durationInFrames={PROMO_FRAMES} {...size} />
   </>
 );
