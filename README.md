@@ -30,7 +30,7 @@ Audit log :8004 (audit/)  hash-chain
 | `contracts/` | კომპონენტებს შორის JSON მაგალითები (ერთადერთი წყარო) | ✅ v0.2 (Mandate-ის ნაწილი), დანარჩენი v0.1 |
 | `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2: injection დეტექტორი და წესები (ლიზი), ტესტებით |
 | `merchants/` | ორი mock ქართული მაღაზია MCP-ზე | 🚧 სტაბი (+ `get_quote`) |
-| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | 🚧 სტაბი, v0.2 ნაკადი mock-ით (hold, pay, resume) |
+| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
 | `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
 | `ui/` | Streamlit UI: ნაბიჯები, დასტურის ბარათები, Firewall-ის გაფრთხილებები, timeline | ✅ v0.2, ტესტებით |
