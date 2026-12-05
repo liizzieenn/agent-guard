@@ -265,3 +265,25 @@ def test_ui_bundle_card_then_new_intent_and_paid(db):
     assert not at.exception
     text = page(at)
     assert "გადახდილია" in text and "ქუდი" in text and "−45₾" in text
+
+
+def test_address_change_during_bundle_intent_revokes_both():
+    """ნაკრების ახალი მიზანი დასტურს ელოდება, მომხმარებელი მისამართს ცვლის: ძველი აქტიური მიზანიც უქმდება."""
+    ids: dict = {}
+    agent, svc, _ = agent_with(offer_script(ids))
+    s = Session()
+
+    async def flow():
+        await agent.send(s, "ქურთუკი")
+        await agent.approve_intent(s, True)
+        old_id = s.require_intent()["id"]
+        await agent.decide_bundle(s, True)
+        bundle_id = s.require_intent()["id"]
+        await agent.change_address(s, {"recipient_ka": "ნინო", "phone": "599123456", "city": "ბათუმი",
+                                       "address_ka": "გორგილაძის 5"})
+        return old_id, bundle_id
+
+    old_id, bundle_id = asyncio.run(flow())
+    assert svc.status(old_id) == "revoked" and svc.status(bundle_id) == "revoked"
+    assert s.bundle is None and s.pending and s.pending["kind"] == "intent"
+    assert s.require_intent()["ship_to"]["city"] == "ბათუმი"

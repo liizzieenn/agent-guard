@@ -328,6 +328,10 @@ class ShoppingAgent:
             self.guard.revoke(cart_id, missing_ok=True)
         self.guard.revoke(old["id"], missing_ok=True)
         self.guard.release_hold(old["id"])
+        previous = (s.bundle or {}).get("previous_intent")
+        if previous and previous != old["id"]:  # ნაკრების მიზანი დასტურს ელოდა: ძველი (აქტიური) მიზანიც უქმდება
+            self.guard.revoke(previous, missing_ok=True)
+            self.guard.release_hold(previous)
         s.log("address_changed", old_intent_id=old["id"], ship_to=ship_to)
         s.quotes, s.carts, s.payment, s.bundle = {}, {}, None, None
         body = {"natural_language_ka": old["natural_language_ka"], "constraints": old["constraints"],

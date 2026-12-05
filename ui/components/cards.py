@@ -123,8 +123,8 @@ def payment_card(agent, s: Session, payment: dict) -> None:
     amount = payment.get("amount")
     cart = s.carts.get(payment.get("cart_id", "")) or last_cart(s)
     rows = cart_rows(cart) if cart else []
-    old = s.carts.get((cart or {}).get("replaces_cart_id") or "")
-    if old and old.get("total") != cart.get("total"):  # ფასი შეიცვალა: ძველი ჯამი ძველ კალათაშია
+    old = s.carts.get(cart.get("replaces_cart_id") or "") if cart else None
+    if cart and old and old.get("total") != cart.get("total"):  # ფასი შეიცვალა: ძველი ჯამი ძველ კალათაშია
         rows.insert(0, ("ფასი შეიცვალა", f'{money(old["total"])} → <b class="ag-num">{gel(cart["total"])}</b>'))
     if s.intent and amount:
         limit = s.intent["constraints"]["max_total"]["amount_minor"]
