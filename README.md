@@ -210,8 +210,9 @@ Refund (Firewall-checked) ──► devnet transfer merchant → payer, Memo ref
 **Run (Windows PowerShell or any OS).**
 ```powershell
 pip install -r requirements.txt
-python -m payment_adapter.solana_setup --airdrop --ping   # keys + devnet SOL + one memo tx with an Explorer link
-# if the airdrop is rate-limited: https://faucet.solana.com (Devnet), paste the payer address, then run again with --airdrop
+python -m payment_adapter.solana_setup            # creates keys, prints the payer address
+# fund the payer at https://faucet.solana.com (network: Devnet); the RPC airdrop is usually closed
+python -m payment_adapter.solana_setup --ping     # tops up operator + merchants from payer, sends one memo tx (Explorer link)
 # .env: PAYMENT_MODE=solana
 .\scripts\run_all.ps1
 ```

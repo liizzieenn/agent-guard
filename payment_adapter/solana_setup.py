@@ -4,7 +4,8 @@
     python -m payment_adapter.solana_setup --airdrop  + devnet SOL payer-სა და operator-ზე (faucet-ის ლიმიტით)
     python -m payment_adapter.solana_setup --ping     + ერთი memo ტრანზაქცია (devnet-ის შემოწმება, explorer ბმული)
 
-თუ airdrop-ს RPC ზღუდავს (429), შეავსეთ ხელით: https://faucet.solana.com (Devnet) — ჩასვით payer-ის მისამართი.
+devnet RPC-ის airdrop ხშირად დახურულია: შეავსეთ მხოლოდ payer https://faucet.solana.com-ზე (Devnet), დანარჩენ
+საფულეებს (operator, მაღაზიები) საკომისიოსთვის სკრიპტი თავად უგზავნის payer-იდან.
 """
 from __future__ import annotations
 
@@ -54,16 +55,20 @@ def main(argv: list[str] | None = None) -> int:
             except sol.SolanaError as exc:
                 print(f"  airdrop {name} failed ({exc}). Use https://faucet.solana.com (Devnet) for {addr}")
 
-    if args.airdrop and rpc is not None:  # მაღაზიებს refund-ის საკომისიოსთვის ცოტა SOL (payer-იდან)
+    if rpc is not None:  # payer-იდან: operator-ს memo-ებისთვის, მაღაზიებს refund-ის საკომისიოსთვის
         payer = sol.load_keypair("payer")
-        for name in WALLETS[2:]:
+        if rpc.balance(str(payer.pubkey())) < 50_000_000:
+            print(f"\n[!] payer has < 0.05 SOL. Get devnet SOL at https://faucet.solana.com (network: Devnet)\n"
+                  f"    address: {payer.pubkey()}\n    then run this command again.")
+            return 1
+        for name, want in [("operator", 20_000_000)] + [(n, 5_000_000) for n in WALLETS[2:]]:
             addr = sol.wallet_address(name)
             try:
-                if rpc.balance(addr) < 1_000_000:
-                    sig = rpc.send(payer, to=addr, lamports=5_000_000, memo=f"agentguard:v1:fee-topup:{name}")
-                    print(f"  fee top-up {name}: {rpc.wait(sig, 40.0)}  {sol.explorer_tx(sig)}")
+                if rpc.balance(addr) < want // 2:
+                    sig = rpc.send(payer, to=addr, lamports=want, memo=f"agentguard:v1:fee-topup:{name}")
+                    print(f"  top-up {name}: {rpc.wait(sig, 40.0)}  {sol.explorer_tx(sig)}")
             except sol.SolanaError as exc:
-                print(f"  fee top-up {name} failed ({exc})")
+                print(f"  top-up {name} failed ({exc})")
 
     if args.ping and rpc is not None:
         op = sol.load_keypair("operator")
