@@ -1,0 +1,239 @@
+"""სესია და აგენტი: შესვლა, აგენტის შექმნა, სერვისების შემოწმება, ქმედების შესრულება, ისტორია, შეცდომები.
+
+st.session_state: user (auth.User ან None), token (cookie-ს მნიშვნელობა), session (Session), chat ([(role, text)]),
+error, agent, chat_id (ბაზაში), view (ისტორიიდან გახსნილი საუბრის id ან None, როცა მიმდინარე საუბარი ჩანს),
+cookie_js (cookie-ს ჩასაწერი სკრიპტი, რომელსაც frame() ერთხელ ხატავს).
+
+შესვლა გადატვირთვის შემდეგაც რჩება: token ბრაუზერის cookie-შია (ag_session), ახალი Streamlit-სესია მას
+st.context.cookies-დან კითხულობს და მომხმარებელს ბაზაში პოულობს (ui/auth.py). ბოლო დაუსრულებელი საუბარიც
+ბაზიდან გრძელდება.
+"""
+import asyncio
+import sqlite3
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import streamlit as st
+
+from agent.clients import ToolError
+from agent.loop import Session
+from common import config
+from common.merchants import MERCHANTS, merchant_urls
+from ui import addresses, auth, history, store_accounts, stores
+from ui.format import ORDER_DONE
+
+COOKIE = "ag_session"
+
+
+def build_agent():
+    from agent.cli import build_agent as build
+    return build()
+
+
+@st.cache_data(ttl=5, show_spinner=False)
+def health() -> dict[str, bool]:
+    urls = {"Mandate service": config.env("MANDATE_URL", "http://127.0.0.1:8001") + "/health",
+            "Firewall": config.env("FIREWALL_URL", "http://127.0.0.1:8002") + "/health",
+            "Payment adapter": config.env("PAYMENT_URL", "http://127.0.0.1:8003") + "/health"}
+    urls |= {f"მაღაზია „{MERCHANTS[mid]['name_ka']}“": url for mid, url in merchant_urls().items()}
+    out = {}
+    for name, url in urls.items():
+        try:
+            httpx.get(url, timeout=0.4)
+            out[name] = True  # MCP endpoint GET-ზე 4xx-ს აბრუნებს, მთავარია, რომ პასუხობს
+        except httpx.HTTPError:
+            out[name] = False
+    return out
+
+
+def friendly(exc: Exception) -> str:
+    if isinstance(exc, httpx.ConnectError):
+        return "ერთ-ერთი სერვისი არ პასუხობს. გაუშვით `./scripts/run_all.sh` და სცადეთ თავიდან."
+    if isinstance(exc, ToolError):
+        return f"სერვისმა უარი თქვა: {exc}"
+    name = type(exc).__name__
+    if "Authentication" in name or "api_key" in str(exc).lower():
+        return "Claude API-ის გასაღები არ მუშაობს. შეამოწმეთ `ANTHROPIC_API_KEY` `.env`-ში."
+    return f"შეცდომა: {name}: {exc}"
+
+
+# ---------- შესვლა და cookie ----------
+
+def _cookie_token() -> str | None:
+    try:
+        token = st.context.cookies.get(COOKIE)
+    except Exception:  # noqa: BLE001 — AppTest-ში cookie-ები არ არის
+        return None
+    return token if isinstance(token, str) else None
+
+
+def cookie_script(token: str | None) -> str:
+    """ბრაუზერში token-ის ჩაწერა SESSION_DAYS დღით (None: წაშლა). HTTPS-ზე Secure-იც ემატება."""
+    age = auth.SESSION_DAYS * 86400 if token else 0
+    secure = '(location.protocol === "https:" ? "; Secure" : "")'
+    return (f'<script>document.cookie = "{COOKIE}={token or ""}; Path=/; Max-Age={age}; SameSite=Strict" '
+            f"+ {secure};</script>")
+
+
+def current_user() -> auth.User | None:
+    return st.session_state.get("user")
+
+
+def require_user() -> auth.User:
+    """დახურული გვერდებისთვის, frame()-ის შემდეგ: იქ მომხმარებელი ყოველთვის არის."""
+    user = current_user()
+    if user is None:
+        raise RuntimeError("შესვლა საჭიროა")
+    return user
+
+
+def sign_in(user: auth.User) -> None:
+    """შესვლა ან რეგისტრაცია: ახალი სესია ბაზაში, token cookie-ში, ახალი საუბარი."""
+    ss = st.session_state
+    ss.user, ss.token = user, auth.start_session(user.id)
+    ss.cookie_js = cookie_script(ss.token)
+    reset()
+
+
+def sign_out() -> None:
+    ss = st.session_state
+    auth.end_session(ss.get("token"))
+    ss.user, ss.token = None, None
+    ss.cookie_js = cookie_script(None)
+    reset()
+
+
+def refresh_user() -> None:
+    """სახელის შეცვლის შემდეგ: მომხმარებელი ბაზიდან თავიდან."""
+    ss = st.session_state
+    ss.user = auth.user_for_token(ss.get("token")) or ss.user
+
+
+# ---------- სესია და საუბარი ----------
+
+def init_state() -> None:
+    ss = st.session_state
+    if "user" not in ss:  # ახალი ჩანართი ან გადატვირთვა: შესვლა cookie-დან
+        token = _cookie_token()
+        ss.user = auth.user_for_token(token)
+        ss.token = token if ss.user else None
+        if ss.user:
+            _resume_latest()
+    if "session" not in ss:
+        reset()
+    if "agent" not in ss:
+        try:
+            ss.agent = build_agent()
+        except Exception as exc:  # noqa: BLE001 — მაგ. ANTHROPIC_API_KEY აკლია
+            ss.agent, ss.error = None, friendly(exc)
+
+
+def reset() -> None:
+    """„ახალი საუბარი": სესია და ჩატი თავიდან, აგენტი და მომხმარებელი რჩება."""
+    ss = st.session_state
+    user = current_user()
+    ss.session, ss.chat, ss.error = Session(user_id=user.id if user else "u_demo"), [], None
+    ss.chat_id, ss.view = history.new_id(), None
+
+
+def open_chat(chat_id: str) -> None:
+    """ისტორიიდან: მიმდინარე საუბარი ჩვეულებრივ იხსნება, სხვა ჯერ სანახავად (გაგრძელება: continue_chat)."""
+    ss = st.session_state
+    ss.view = None if chat_id == ss.chat_id else chat_id
+
+
+def continue_chat(chat_id: str) -> bool:
+    """შენახული საუბარი ხდება მიმდინარე: ჩატი, ბარათები და აგენტის მეხსიერება ბაზიდან."""
+    ss = st.session_state
+    user = current_user()
+    saved = history.get_chat(user.id, chat_id) if user else None
+    if user is None or saved is None:
+        return False
+    saved.session.user_id = user.id
+    ss.session, ss.chat, ss.error = saved.session, list(saved.messages), None
+    ss.chat_id, ss.view = saved.id, None
+    return True
+
+
+def _resume_latest() -> None:
+    """გადატვირთვისას ბოლო დაუსრულებელი საუბარი (ჯერ საუბარია ან დასტურს ელოდება) ისევ მიმდინარეა."""
+    latest = history.latest_chat(st.session_state.user.id)
+    if latest and latest.status in ("open", "waiting"):
+        continue_chat(latest.id)
+
+
+def persist() -> None:
+    """მიმდინარე საუბრის შენახვა ბაზაში. ბაზის შეცდომა ჩატს არ აჩერებს."""
+    ss = st.session_state
+    user = current_user()
+    if user is None:
+        return
+    try:
+        history.save(user.id, ss.chat_id, ss.chat, ss.session)
+    except (sqlite3.Error, OSError, PermissionError) as exc:
+        ss.error = f"საუბარი ისტორიაში ვერ შეინახა: {exc}"
+
+
+def verify_mandate(doc: dict) -> dict | None:
+    """Mandate service-ის /mandates/verify. None: აგენტი ან სერვისი მიუწვდომელია."""
+    agent = st.session_state.get("agent")
+    if agent is None:
+        return None
+    try:
+        return agent.guard.verify_mandate(doc)
+    except (httpx.HTTPError, ToolError, ValueError):
+        return None
+
+
+def sync_user_data() -> None:
+    """აგენტს ბაზიდან: სანდო მაღაზიები, შენახული მისამართები და მაღაზიების ანგარიშები (სხვა გვერდზე
+    შეცვლილიც მაშინვე მოქმედებს). ანგარიშების სესიები მხოლოდ მეხსიერებაშია: Session-ის ამ ველს history არ ინახავს."""
+    user = current_user()
+    if user is not None:
+        s = st.session_state.session
+        s.trusted = stores.trusted_ids(user.id)
+        s.saved_addresses = [a.for_agent() for a in addresses.for_user(user.id)]
+        s.store_accounts = store_accounts.tokens(user.id)
+
+
+def remember_address() -> None:
+    """დადასტურებული მიზნის მისამართი „ჩემს მისამართებში" (მეორე ყიდვისას აგენტი შესთავაზებს)."""
+    user, s = current_user(), st.session_state.session
+    if user is None or not s.intent or not s.intent.get("approved_by") or not s.intent.get("ship_to"):
+        return
+    if st.session_state.get("remembered_intent") == s.intent["id"]:
+        return
+    try:
+        addresses.remember(user.id, s.intent["ship_to"])
+        st.session_state.remembered_intent = s.intent["id"]
+    except addresses.AddressError:
+        pass  # მანდატის მისამართი უკვე შემოწმებულია; ასეთი შემთხვევა პრაქტიკულად არ ხდება
+
+
+def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> None:
+    """აგენტის ასინქრონული ქმედება → პასუხი ჩატში → გადახატვა."""
+    ss = st.session_state
+    sync_user_data()
+    if user_text:
+        ss.chat.append(("user", user_text))
+    ss.error = None
+    try:
+        with st.spinner("აგენტი მუშაობს…"):
+            reply = asyncio.run(fn(ss.session, *args))
+        if reply:
+            ss.chat.append(("assistant", reply))
+    except Exception as exc:  # noqa: BLE001 — ნებისმიერი შეცდომა ჩატის ქვეშ ჩანს
+        ss.error = friendly(exc)
+    remember_address()
+    persist()
+    st.rerun()
+
+
+def last_cart(s: Session) -> dict | None:
+    return list(s.carts.values())[-1] if s.carts else None
+
+
+def paid(s: Session) -> bool:
+    """გადახდილია / შეკვეთილია (კურიერთან) / თანხა დაბრუნდა: „დასრულებულის" ბარათი ჩანს."""
+    return bool(s.payment and s.payment.get("status") in ORDER_DONE | {"partially_refunded", "refunded"})

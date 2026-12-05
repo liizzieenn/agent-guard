@@ -1,0 +1,46 @@
+/* მოქმედების ბარათები ჩატის ქვეშ: მიზნის / ბარათის / გადახდის დასტური, გადახდილია, Firewall-ის ბლოკი.
+   st.container(key="card_…") → CSS კლასი .st-key-card_… (Streamlit-ის სტაბილური კლასი). */
+
+[class*="st-key-card_"]:not(.st-key-card_status) {
+  background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
+  box-shadow: var(--ag-shadow); padding: 1.05rem 1.25rem 1.15rem; margin: .35rem 0 .8rem;
+  border-left-width: 4px !important;
+}
+.st-key-card_intent { border-left-color: var(--ag-blue) !important; }
+.st-key-card_funding, .st-key-card_card { border-left-color: #6366F1 !important; }
+/* გადახდის დასტური: ეკრანის მთავარი მოქმედება, ყველაზე შესამჩნევი ბარათი */
+.st-key-card_payment { border-left-color: var(--ag-amber) !important; border-color: rgba(217, 119, 6, .35) !important;
+                       background: linear-gradient(180deg, #FFFBEB, var(--ag-card) 70%) !important;
+                       box-shadow: 0 0 0 4px rgba(217, 119, 6, .08), 0 14px 34px rgba(217, 119, 6, .14) !important; }
+.st-key-card_done { border-left-color: var(--ag-emerald) !important;
+                    background: linear-gradient(180deg, rgba(16, 185, 129, .05), var(--ag-card) 55%) !important; }
+[class*="st-key-card_block"] { border-left-color: var(--ag-red) !important;
+                               background: linear-gradient(180deg, var(--ag-red-soft), var(--ag-card) 60%) !important; }
+
+.ag-title { display: flex; align-items: center; gap: .55rem; font-size: 1.08rem; font-weight: 700; color: var(--ag-ink); }
+.ag-title .ag-ico { width: 1.3rem; height: 1.3rem; }
+.st-key-card_intent .ag-title .ag-ico { color: var(--ag-blue); }
+.st-key-card_funding .ag-title .ag-ico, .st-key-card_card .ag-title .ag-ico { color: #6366F1; }
+.st-key-card_payment .ag-title .ag-ico { color: var(--ag-amber); }
+.st-key-card_done .ag-title .ag-ico { color: var(--ag-emerald); }
+[class*="st-key-card_block"] .ag-title .ag-ico { color: var(--ag-red); }
+.ag-amount { font: 700 2rem/1.15 var(--ag-mono); letter-spacing: -.03em; color: var(--ag-ink); margin: .1rem 0 .15rem; }
+.ag-quote { border-left: 3px solid rgba(2, 132, 199, .35); padding: .1rem .75rem; color: #334155; font-style: italic; }
+
+/* გასაღები → მნიშვნელობა */
+.ag-kv { display: grid; grid-template-columns: max-content 1fr; row-gap: .45rem; column-gap: 1rem; margin: .25rem 0 .35rem; }
+.ag-kv .k { color: var(--ag-muted); }
+
+/* სტატუსის ნიშნები (მაღალი კონტრასტი) */
+.ag-pill { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; font-size: .78rem; font-weight: 700;
+           padding: .12rem .6rem; border-radius: 999px; border: 1px solid transparent; }
+.ag-pill::before { content: ""; width: .42rem; height: .42rem; border-radius: 50%; background: currentColor; }
+.ag-pill.ok { background: #DCFCE7; color: #166534; border-color: #BBF7D0; }
+.ag-pill.warn { background: #FEF3C7; color: #92400E; border-color: #FDE68A; }
+.ag-pill.block { background: #FEE2E2; color: #991B1B; border-color: #FECACA; }
+.ag-pill.info { background: #E2E8F0; color: #334155; border-color: #CBD5E1; }
+
+/* შენახული მისამართი და მისამართის შეცვლა (components/address.py) */
+.st-key-card_address { border-left-color: var(--ag-emerald) !important; }
+.ag-addr { line-height: 1.55; color: var(--ag-text); margin: .2rem 0 .3rem; }
+.ag-addr-now { color: var(--ag-muted); font-size: .88rem; margin-bottom: .4rem; }

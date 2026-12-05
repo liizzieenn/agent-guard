@@ -13,17 +13,19 @@ import firewall.api as firewall_api
 import payment_adapter.api as payment_stub
 from agent.clients import Guard, Merchants
 from agent.loop import Session, ShoppingAgent
+from common.merchants import MERCHANTS
 from firewall.api import MandateDocSource
 from mandate.api import create_app as mandate_app
 from mandate.ports import DecisionVerifier, HttpDecisionVerifier, McpQuoteSource
 from mandate.service import MandateService
-from merchants.server import build_server
+from merchants.server import STORES, build_server
 
 UI_TOKEN, SVC_TOKEN = "ui-t", "svc-t"
 
 
 def build_system():
-    servers = {"store_a": build_server("store_a"), "store_b": build_server("store_b")}
+    # mock-მაღაზიები; ნამდვილი „ყველაფერი" (store_main) ცალკე ტესტშია: tests/test_my_store.py
+    servers = {mid: build_server(mid) for mid in MERCHANTS if mid in STORES}
     quotes = McpQuoteSource(servers)
     # verifier-ს ქვემოთ ვაყენებთ, როცა Firewall-ის კლიენტი მზად იქნება (ორმხრივი დამოკიდებულება)
     svc = MandateService("mandate-k1", b"k", quotes, decisions=cast(DecisionVerifier, None))
@@ -60,8 +62,8 @@ class FakeLLM:
 INTENT = {"natural_language_ka": "შვილს ზამთრის ქურთუკი, 128, 250₾-მდე", "category": "kids_outerwear",
           "query_ka": "ზამთრის ქურთუკი", "size": "128", "max_total_gel": 250, "max_items": 1,
           "recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56", "city": "თბილისი",
-          "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5"}
-INTENT_TIGHT = {**INTENT, "max_total_gel": 230}  # 239₾ ქურთუკი 4%-ით აჭარბებს → Firewall: ask_human
+          "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5", "payment_method": "card_prepaid"}
+INTENT_TIGHT = {**INTENT, "max_total_gel": 230}  # 244₾ ქურთუკი 6%-ით აჭარბებს → Firewall: ask_human
 
 
 def make_agent(script):

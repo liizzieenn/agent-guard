@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from ui.format import PAYMENT_STATUS_KA, day, gel, store
+from ui.format import ORDER_DONE, PAYMENT_STATUS_KA, day, gel, store
 
 Tone = Literal["info", "ok", "warn", "block"]
 
@@ -21,6 +21,8 @@ def _tool(e: dict) -> Line | None:
         return Line("⛔", f"{name}: {msg}", "block")
     if name == "propose_intent":
         return Line("📝", "მიზანი შედგა და ელოდება თქვენს დასტურს")
+    if name == "discover_stores" and isinstance(out, dict):
+        return Line("🏪", f"მაღაზიები: {len(out.get('trusted', []))} სანდო, {len(out.get('other', []))} სხვა ნაპოვნი")
     if name == "search_products":
         n = len(out) if isinstance(out, list) else 0
         return Line("🔎", f"ძებნა მაღაზიაში „{store(a.get('merchant_id', ''))}“: {n} პროდუქტი")
@@ -36,7 +38,7 @@ def _tool(e: dict) -> Line | None:
         return Line("⛔", f"კალათა უარყოფილია: {codes}", "block")
     if name == "request_payment" and isinstance(out, dict):
         st = out.get("status", "")
-        tone: Tone = "ok" if st == "captured" else "warn" if st == "requires_human" else "block"
+        tone: Tone = "ok" if st in ORDER_DONE else "warn" if st == "requires_human" else "block"
         return Line("💸", f"გადახდა: {PAYMENT_STATUS_KA.get(st, st)}", tone)
     return None
 
@@ -52,6 +54,36 @@ def describe(e: dict) -> Line | None:
         return Line("✅", "თქვენ დაადასტურეთ მიზანი, მანდატი ხელმოწერილია", "ok")
     if kind == "intent_rejected":
         return Line("✋", "თქვენ მიზანი არ დაადასტურეთ", "warn")
+    if kind == "store_suggested":
+        return Line("🏪", f"აგენტმა იპოვა მაღაზია „{store(e.get('merchant_id', ''))}“ და გეკითხებათ")
+    if kind == "store_added":
+        return Line("➕", f"„{store(e.get('merchant_id', ''))}“ დაემატა თქვენს სანდო მაღაზიებს", "ok")
+    if kind == "store_declined":
+        return Line("✋", f"„{store(e.get('merchant_id', ''))}“ სანდოებში არ დაემატა", "warn")
+    if kind == "bundle_offered":
+        return Line("🏷️", "აგენტმა აქციის ნაკრები შემოგთავაზათ და გეკითხებათ")
+    if kind == "bundle_accepted":
+        return Line("🏷️", "თქვენ ნაკრებს დაეთანხმეთ" + (", მიზანი განახლდება" if e.get("new_intent") else ""), "ok")
+    if kind == "bundle_declined":
+        return Line("✋", "თქვენ ნაკრებზე უარი თქვით: მხოლოდ ერთი ნივთი", "warn")
+    if kind == "intent_replaced":
+        return Line("🔁", "ახალი მიზანი დადასტურდა, ძველი გაუქმდა", "ok")
+    if kind == "address_offered":
+        return Line("📍", "აგენტმა შენახული მისამართი შემოგთავაზათ")
+    if kind == "address_reused":
+        return Line("📍", "თქვენ აირჩიეთ შენახული მისამართი", "ok")
+    if kind == "address_new":
+        return Line("📍", "თქვენ ახალი მისამართი აირჩიეთ")
+    if kind == "address_changed":
+        return Line("🔁", "მისამართი შეიცვალა: ძველი მიზანი გაუქმდა, ახალი დასტურს ელოდება", "warn")
+    if kind == "card_requested":
+        return Line("💳", "მაღაზია ბარათით გადახდას ელოდება: მონაცემებს თქვენ შეიყვანთ")
+    if kind == "card_added":
+        return Line("💳", f"ბარათი შეიყვანეთ (…{e.get('last4', '')}); აგენტი მას ვერ ხედავს", "ok")
+    if kind == "card_declined_by_user":
+        return Line("✋", "ბარათის შეყვანა გააუქმეთ, გადახდა არ მოხდა", "warn")
+    if kind == "payment_abandoned":
+        return Line("✋", "გადახდა შეჩერდა: მისამართის შეცვლის გამო კალათა გაუქმდა", "warn")
     if kind == "hold":
         hold = e.get("hold", {})
         if hold.get("status") == "failed":

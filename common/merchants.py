@@ -1,12 +1,43 @@
-"""მაღაზიების რეესტრი: id → სახელი, პორტი, MCP მისამართი.
+"""მაღაზიების რეესტრი: ის მაღაზიები, რომლებთანაც ინტეგრაცია გვაქვს (MCP სერვერი). id → სახელი, საიტი, პორტი.
 
 სანდო სერვისები (Mandate service, Firewall) მაღაზიის სახელს აქედან იღებენ და არა აგენტისგან.
+Mandate service მანდატში მხოლოდ აქ ჩამოთვლილ მაღაზიებს უშვებს (MERCHANT_UNKNOWN).
+
+რომელს ენდობა კონკრეტული მომხმარებელი, ეს UI-ის ბაზაშია (ui/stores.py). default_trusted: ახალ მომხმარებელს
+თავიდანვე სანდოებში აქვს; დანარჩენს აგენტი „იპოვის" და შესთავაზებს (discover_stores → suggest_store).
+საიტები გამოგონილია (.test დომენი რეზერვირებულია და რეალურ საიტს არ ემთხვევა).
+
+store_main („ყველაფერი", ანრის my-store/) ნამდვილი, ცალკე მომუშავე მაღაზიაა თავისი ბაზით და ანგარიშებით:
+  checkout="merchant"   შეკვეთასა და ბარათით გადახდას მაღაზია თავად ამუშავებს (მისი ბანკის გვერდი), ჩვენი
+                        payment adapter მხოლოდ Firewall-ის allow-ის შემდეგ აგზავნის შეკვეთას (payment_adapter/store_checkout.py)
+  needs_account=True    მომხმარებელს ამ მაღაზიაში თავისი ანგარიში უნდა ჰქონდეს დაკავშირებული (ui/store_accounts.py)
+  site_env              მაღაზიის საიტის მისამართი; MCP connector (merchants/my_store.py) მის API-ს მიმართავს
 """
 from common.config import env
 
+# გადახდის გზები: card_prepaid (ბარათით წინასწარ, TBC), card_on_delivery (ბარათით კურიერთან),
+# cash_on_delivery (ნაღდით კურიერთან). თითო მაღაზიას განსხვავებული ნაკრები აქვს, რომ ფილტრი დემოზე ჩანდეს.
+PAYMENT_METHODS_KA = {
+    "card_prepaid": "ბარათით წინასწარ",
+    "card_on_delivery": "ბარათით კურიერთან",
+    "cash_on_delivery": "ნაღდით კურიერთან",
+}
+
 MERCHANTS: dict[str, dict] = {
-    "store_a": {"name_ka": "პატარა მთა", "port": 8101, "url_env": "STORE_A_MCP_URL"},
-    "store_b": {"name_ka": "ბავშვთა სამყარო", "port": 8102, "url_env": "STORE_B_MCP_URL"},
+    "store_a": {"name_ka": "პატარა მთა", "website": "patara-mta.test", "port": 8101,
+                "url_env": "STORE_A_MCP_URL", "default_trusted": True,
+                "payment_methods": ["card_prepaid"]},
+    "store_b": {"name_ka": "ბავშვთა სამყარო", "website": "bavshvta-samkaro.test", "port": 8102,
+                "url_env": "STORE_B_MCP_URL", "default_trusted": True,
+                "payment_methods": ["card_prepaid", "card_on_delivery", "cash_on_delivery"]},
+    "store_c": {"name_ka": "კიდს აუთლეტი", "website": "kids-outlet.test", "port": 8103,
+                "url_env": "STORE_C_MCP_URL", "default_trusted": False,
+                "payment_methods": ["card_prepaid", "card_on_delivery"]},
+    "store_main": {"name_ka": "ყველაფერი", "website": "127.0.0.1:8000", "port": 8104,
+                   "url_env": "STORE_MAIN_MCP_URL", "default_trusted": True,
+                   "payment_methods": ["card_prepaid", "cash_on_delivery"],
+                   "checkout": "merchant", "needs_account": True,
+                   "site_env": "MY_STORE_URL", "site_url": "http://127.0.0.1:8000"},
 }
 
 
@@ -14,5 +45,28 @@ def merchant_name(merchant_id: str) -> str:
     return MERCHANTS.get(merchant_id, {}).get("name_ka", merchant_id)
 
 
+def merchant_website(merchant_id: str) -> str:
+    return MERCHANTS.get(merchant_id, {}).get("website", "")
+
+
+def payment_methods(merchant_id: str) -> list[str]:
+    return list(MERCHANTS.get(merchant_id, {}).get("payment_methods", []))
+
+
 def merchant_urls() -> dict[str, str]:
     return {mid: env(m["url_env"], f"http://127.0.0.1:{m['port']}/mcp") for mid, m in MERCHANTS.items()}
+
+
+def merchant_checkout(merchant_id: str) -> str:
+    """agent_guard: ფულს ჩვენი adapter ჭრის (TBC hold). merchant: შეკვეთასა და გადახდას მაღაზია ამუშავებს."""
+    return MERCHANTS.get(merchant_id, {}).get("checkout", "agent_guard")
+
+
+def needs_account(merchant_id: str) -> bool:
+    return bool(MERCHANTS.get(merchant_id, {}).get("needs_account"))
+
+
+def site_url(merchant_id: str) -> str:
+    """ნამდვილი მაღაზიის საიტი (checkout=merchant), მაგ. http://127.0.0.1:8000."""
+    m = MERCHANTS.get(merchant_id, {})
+    return env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""

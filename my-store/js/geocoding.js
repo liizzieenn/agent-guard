@@ -10,11 +10,11 @@ function parseNominatimAddress(result) {
   return {
     city: parts.city || parts.town || parts.village || parts.municipality || parts.county || "",
     street: parts.road || parts.pedestrian || parts.footway || parts.residential || "",
-    houseNumber: parts.house_number || "",
+    house_number: parts.house_number || "",
   };
 }
 
-// კოორდინატებიდან მისამართი: { city, street, houseNumber }
+// კოორდინატებიდან მისამართი: { city, street, house_number }
 async function reverseGeocode(lat, lng) {
   if (reverseGeocodeController) reverseGeocodeController.abort();
   reverseGeocodeController = new AbortController();

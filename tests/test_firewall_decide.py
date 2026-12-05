@@ -65,7 +65,7 @@ class StubSource:
         found = self.docs.get(cart_id)
         if found is None:
             return Loaded()
-        return Loaded(found.intent, found.cart, list(self.errors), found.fresh_quote)
+        return Loaded(found.intent, found.cart, list(self.errors), found.fresh_quote, found.replaced_cart)
 
 
 SOURCE = StubSource()

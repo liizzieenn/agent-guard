@@ -1,4 +1,4 @@
-// პროდუქტის დეტალური ფანჯარა: ფოტოები, აღწერა, ფასი
+// პროდუქტის დეტალური ფანჯარა: ფოტოები, აღწერა, ფასი და აქცია
 
 let focusBeforeProductModal = null;
 
@@ -8,7 +8,7 @@ function openProductModal(product) {
   function showPhoto(index) {
     const photo = $("productPhoto");
     photo.innerHTML = "";
-    photo.appendChild(createImage(product.images[index], product.name));
+    if (product.images[index]) photo.appendChild(createImage(product.images[index], product.name));
     document.querySelectorAll("#productThumbnails .thumbnail").forEach((button, i) => {
       button.setAttribute("aria-pressed", i === index);
     });
@@ -17,7 +17,14 @@ function openProductModal(product) {
   $("productTitle").textContent = product.name;
   $("productCategory").textContent = product.category;
   $("productDescription").textContent = product.description;
-  $("productPrice").textContent = formatPrice(product.price);
+  $("productPrice").innerHTML = productPriceHtml(product) + memberPriceHtml(product);
+  const promotion = product.promotion;
+  $("productPromotion").hidden = !promotion;
+  $("productPromotion").textContent = promotion
+    ? promotion.kind === "bundle"
+      ? `🎁 ${promotion.title}: იყიდე ${promotion.buy_quantity}, მიიღე ${promotion.free_quantity} საჩუქრად`
+      : `🎁 ${promotion.title}`
+    : "";
 
   const thumbnails = $("productThumbnails");
   thumbnails.innerHTML = "";

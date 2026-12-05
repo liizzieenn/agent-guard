@@ -1,0 +1,44 @@
+/* შესვლა, რეგისტრაცია, ანგარიში და შესული მომხმარებელი მარცხენა ზოლში.
+   ui/pages/login.py, ui/pages/account.py, ui/components/sidebar.py (_user) */
+
+/* cookie-ს ჩამწერი სკრიპტი (ui/components/frame.py): სრულდება, მაგრამ ადგილს არ იკავებს */
+.st-key-cookie_box { display: none; }
+
+/* ---- შესვლის გვერდი ---- */
+.ag-login-intro { padding: 2.2rem .4rem 0; }
+.ag-login-brand { display: flex; align-items: center; gap: .55rem; color: var(--ag-blue); font-weight: 700; }
+.ag-login-brand .ag-ico { width: 1.6rem; height: 1.6rem; }
+.ag-login-intro h1 { font-size: 2.1rem; line-height: 1.25; color: var(--ag-ink); margin: 1rem 0 .7rem; padding: 0; }
+.ag-login-intro p { color: var(--ag-muted); font-size: 1.02rem; line-height: 1.6; max-width: 30rem; }
+.ag-login-intro ul { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; gap: .65rem; }
+.ag-login-intro li { display: flex; align-items: center; gap: .6rem; color: var(--ag-text); }
+.ag-login-intro li .ag-ico { width: 1.15rem; height: 1.15rem; color: var(--ag-emerald); }
+.st-key-auth_card { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
+                    box-shadow: var(--ag-shadow); padding: 1rem 1.4rem 1.2rem; margin-top: 1.4rem; }
+
+/* ---- მარცხენა ზოლი: ვინ არის შესული ---- */
+.st-key-me { gap: .35rem; padding-bottom: .8rem; margin-bottom: .6rem; border-bottom: 1px solid var(--ag-border); }
+.st-key-me [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.ag-me { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.ag-me > div { min-width: 0; }
+.ag-me .n { font-weight: 700; color: var(--ag-ink); font-size: .92rem; }
+.ag-me .e { color: var(--ag-muted); font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-avatar.sm { width: 2rem; height: 2rem; flex: 0 0 auto; font-size: .9rem; }
+.st-key-logout button { border: 0; background: transparent; padding: 0 .1rem; min-height: 0; color: var(--ag-muted);
+                        box-shadow: none; }
+.st-key-logout button p { font-size: .82rem; }
+.st-key-logout button:hover { color: var(--ag-red); }
+
+/* ---- ანგარიში ---- */
+.ag-profile { display: flex; align-items: center; gap: 1rem; background: var(--ag-card); border: 1px solid var(--ag-border);
+              border-radius: var(--ag-radius); box-shadow: var(--ag-shadow); padding: 1.1rem 1.3rem; margin-bottom: .8rem; }
+.ag-profile .n { font-weight: 700; color: var(--ag-ink); font-size: 1.1rem; }
+.ag-profile .e { color: var(--ag-muted); font-size: .88rem; }
+.ag-note { color: var(--ag-muted); font-size: .9rem; margin-bottom: .7rem; }
+[class*="st-key-row_"], [class*="st-key-arow_"], [class*="st-key-srow_"] { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 12px;
+                         padding: .55rem .8rem; }
+[class*="st-key-row_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-arow_"] [data-testid="stMarkdownContainer"], [class*="st-key-srow_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.ag-row { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.ag-row b { color: var(--ag-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-row span { display: flex; align-items: center; gap: .5rem; font-size: .78rem; color: var(--ag-muted); }

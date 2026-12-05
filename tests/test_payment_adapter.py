@@ -408,3 +408,15 @@ def test_tbc_check_explains_failures():
     assert not ok and "API Key მუშაობს" in msg
     ok, msg = check("https://test-api.tbcbank.ge", "good", "c", "s", http=_tbc(400))
     assert not ok and "client_id/client_secret არასწორია" in msg
+
+
+def test_release_hold_frees_bank_preauth():
+    """მისამართის შეცვლა: მიზანი უქმდება, ბანკში დაბლოკილი თანხა თავისუფლდება, ჩამოჭრა აღარ შეიძლება."""
+    w = World()
+    intent = w.intent()
+    h = w.hold(intent).json()
+    r = w.pay.post(f"/holds/{intent['id']}/release")
+    assert r.status_code == 200 and r.json()["status"] == "released" and r.json()["hold_id"] == h["hold_id"]
+    [bank] = w.provider.payments.values()
+    assert bank["authorized"] == 0 and bank["status"] == "Returned"
+    assert err(w.pay.post("/holds/im_unknown/release")) == "HOLD_NOT_FOUND"

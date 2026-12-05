@@ -1,0 +1,65 @@
+"""გვერდი „მაღაზიები": სანდო მაღაზიების სია (ჩართვა/გამორთვა) და ახალი მაღაზიის დამატება (ui/stores.py).
+
+აგენტი მხოლოდ სანდო და აქტიურ (ინტეგრირებულ) მაღაზიებში ყიდულობს. მომხმარებლის დამატებული უცნობი საიტი
+ინტეგრაციამდე „მოლოდინშია". სტილი: styles/stores.css.
+"""
+import streamlit as st
+
+from ui import stores
+from ui.components.frame import frame
+from ui.components.header import page_header
+from ui.markup import esc, md, pill
+from ui.state import require_user
+
+FLASH = "stores_flash"
+
+
+def _toggle(user_id: str, store_id: str) -> None:
+    stores.set_trusted(user_id, store_id, bool(st.session_state[f"trust_{store_id}"]))
+
+
+def store_row(user_id: str, s: stores.Store) -> None:
+    status = (pill("აგენტი ყიდულობს", "ok") if s.status == "active" and s.trusted
+              else pill("ინტეგრაცია მოლოდინში", "warn") if s.status == "pending"
+              else pill("არ არის სანდო", "info"))
+    origin = "თქვენ დაამატეთ" if s.mine else "ინტეგრირებული მაღაზია"
+    with st.container(key=f"srow_{s.id}"):
+        text, trust, drop = st.columns([5, 1.6, 1.2], vertical_alignment="center")
+        text.markdown(f'<div class="ag-store"><b>{esc(s.name_ka)}</b><span><code>{esc(s.website)}</code>'
+                      f'{status}<em>{origin}</em></span></div>', unsafe_allow_html=True)
+        trust.toggle("სანდოა", value=s.trusted, key=f"trust_{s.id}", on_change=_toggle, args=(user_id, s.id))
+        if s.mine and drop.button("წაშლა", key=f"drop_{s.id}", icon=":material/delete:", width="stretch"):
+            stores.remove(user_id, s.id)
+            st.rerun()
+
+
+def add_form(user_id: str) -> None:
+    md('<div class="ag-section">მაღაზიის დამატება</div>')
+    with st.form("add_store", border=False):
+        name, site = st.columns(2)
+        name_ka = name.text_input("სახელი", key="store_name", placeholder="მაგ. ბავშვის მაღაზია")
+        website = site.text_input("საიტი", key="store_site", placeholder="მაგ. shop.ge")
+        if st.form_submit_button("დამატება", key="store_add", icon=":material/add:", type="primary"):
+            try:
+                s = stores.add(user_id, name_ka, website)
+            except stores.StoreError as exc:
+                st.error(str(exc))
+                return
+            st.session_state[FLASH] = (
+                f"„{s.name_ka}“ ჩვენთან უკვე ინტეგრირებულია და სანდოებში დაემატა: აგენტი მასშიც მოძებნის."
+                if s.status == "active" else
+                f"„{s.name_ka}“ დაემატა. ინტეგრაციამდე აგენტი იქ ვერ იყიდის: მაღაზიასთან კავშირი ჯერ არ გვაქვს.")
+            st.rerun()
+
+
+frame()
+me = require_user()
+page_header("store", "მაღაზიები",
+            "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
+if flash := st.session_state.pop(FLASH, None):
+    st.success(flash)
+md('<div class="ag-note">სანდო მაღაზიები ხელმოწერილ მიზანში იწერება. Firewall გადახდას დაბლოკავს, თუ კალათა '
+   'სხვა მაღაზიიდანაა. ცვლილება შემდეგ მიზანზე მოქმედებს, უკვე დადასტურებულს არ ცვლის.</div>')
+for row in stores.for_user(me.id):
+    store_row(me.id, row)
+add_form(me.id)

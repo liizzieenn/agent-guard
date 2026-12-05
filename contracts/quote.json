@@ -21,11 +21,17 @@
     },
     "city": "თბილისი"
   },
+  "discounts": [],
   "total": {
     "amount_minor": 26500,
     "currency": "GEL"
   },
   "delivery_eta": "2026-12-09T20:00:00Z",
   "expires_at": "2026-12-05T12:20:00Z",
+  "payment_methods": [
+    "card_prepaid",
+    "card_on_delivery",
+    "cash_on_delivery"
+  ],
   "quote_hash": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
 }

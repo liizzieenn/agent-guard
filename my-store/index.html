@@ -2,6 +2,7 @@
 <html lang="ka">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🛒%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ყველაფერი – ონლაინ მაღაზია</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
@@ -12,17 +13,21 @@
 <header class="site-header">
   <a class="logo" href="index.html">ყველა<span>ფერი</span></a>
   <input class="search" id="searchInput" type="search" placeholder="მოძებნე პროდუქტი…" aria-label="ძებნა">
+  <a class="header-link" id="adminLink" href="admin.html" hidden>ადმინი</a>
+  <a class="header-link member-link" id="memberLink" href="account.html#subscription" hidden>⭐ გამოწერა</a>
+  <a class="header-link" id="accountLink" href="account.html">შესვლა</a>
   <button class="cart-button" id="openCartButton" type="button">🛒 კალათა <span class="badge" id="cartCount">0</span></button>
 </header>
 
 <section class="hero">
   <h1>ყველაფერი, რაც გჭირდება, ერთ ადგილას</h1>
   <p>ტექნიკა, სახლი, ტანსაცმელი, საკვები და სხვა. შეუკვეთე ონლაინ, მიტანა თბილისში.</p>
+  <div class="promo-strip" id="promoStrip" hidden></div>
 </section>
 
 <nav class="categories" id="categoryList" aria-label="კატეგორიები"></nav>
-<main class="product-grid" id="productGrid"></main>
-<footer class="site-footer">© ყველაფერი · მიტანა თბილისში · ანგარიშსწორება მიტანისას</footer>
+<main class="product-grid" id="productGrid"><div class="empty">იტვირთება…</div></main>
+<footer class="site-footer">© ყველაფერი · მიტანა თბილისში · გადახდა კურიერთან ან ბარათით · <a href="account.html">ჩემი შეკვეთები</a></footer>
 
 <!-- პროდუქტის ფანჯარა -->
 <div class="modal" id="productModal" hidden>
@@ -34,8 +39,9 @@
       <h2 id="productTitle"></h2>
       <small class="muted" id="productCategory"></small>
       <p id="productDescription"></p>
+      <p class="promo-note" id="productPromotion" hidden></p>
       <div class="row">
-        <span class="price" id="productPrice"></span>
+        <span class="price-group" id="productPrice"></span>
         <button class="add-button" id="productAddButton" type="button">კალათაში დამატება</button>
       </div>
     </div>
@@ -54,8 +60,15 @@
   <section class="panel-view" id="cartView">
     <div class="panel-scroll" id="cartItems"></div>
     <div class="panel-footer" id="cartFooter">
-      <div class="total"><span>ჯამი</span><span id="cartTotal">0 ₾</span></div>
+      <div id="cartTotals"></div>
       <button class="primary-button" id="goToCheckoutButton" type="button">შეკვეთის გაფორმება →</button>
+    </div>
+  </section>
+
+  <section class="panel-view" id="authView" hidden>
+    <div class="panel-scroll">
+      <p class="muted">შეკვეთისთვის შედი ანგარიშზე ან დარეგისტრირდი, ასე შეკვეთებს და თანხის დაბრუნებას „ჩემს შეკვეთებში“ ნახავ.</p>
+      <div id="checkoutAuth"></div>
     </div>
   </section>
 
@@ -128,15 +141,26 @@
       </fieldset>
 
       <fieldset>
+        <legend>გადახდის ხერხი</legend>
+        <label class="choice">
+          <input type="radio" name="paymentMethod" value="cash" checked>
+          <span><b>💵 კურიერთან გადახდა</b><small class="muted">ნაღდით, როცა შეკვეთას მიიღებ</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="paymentMethod" value="card">
+          <span><b>💳 ბარათით ონლაინ</b><small class="muted">უსაფრთხოდ, TBC-ის გადახდის გვერდზე</small></span>
+        </label>
+      </fieldset>
+
+      <fieldset>
         <legend>შეკვეთა</legend>
         <div id="orderSummary"></div>
       </fieldset>
     </div>
     <div class="panel-footer">
-      <div class="total"><span>გადასახდელი</span><span id="checkoutTotal">0 ₾</span></div>
-      <p class="muted small">გადახდა მიტანისას, ნაღდით ან ბარათით.</p>
+      <div id="checkoutTotals"></div>
       <p class="form-error" id="formError" role="alert"></p>
-      <button class="primary-button" type="submit">შეკვეთის დადასტურება</button>
+      <button class="primary-button" id="placeOrderButton" type="submit">შეკვეთის დადასტურება</button>
     </div>
   </form>
 
@@ -166,8 +190,8 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/utils.js"></script>
-<script src="js/products.js"></script>
-<script src="js/orders.js"></script>
+<script src="js/api.js"></script>
+<script src="js/auth-forms.js"></script>
 <script src="js/cart.js"></script>
 <script src="js/catalog.js"></script>
 <script src="js/product-modal.js"></script>

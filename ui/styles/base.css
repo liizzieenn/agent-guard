@@ -1,0 +1,51 @@
+/* საფუძველი: ფერების ცვლადები, შრიფტები, გვერდის ფონი.
+   ყველა სხვა ფაილი მხოლოდ ამ ცვლადებს იყენებს — ფერის შესაცვლელად ეს ფაილი და .streamlit/config.toml. */
+
+:root {
+  /* ზედაპირები */
+  --ag-bg: #F8FAFC;
+  --ag-card: #FFFFFF;
+  --ag-border: #E2E8F0;
+  --ag-shadow: 0 4px 20px rgba(0, 0, 0, .04);
+  --ag-shadow-hover: 0 10px 28px rgba(2, 132, 199, .12);
+  --ag-radius: 14px;
+
+  /* ტექსტი */
+  --ag-ink: #0F172A;        /* სათაურები: Deep Trust Blue */
+  --ag-text: #1E293B;
+  --ag-muted: #64748B;
+
+  /* აქცენტები */
+  --ag-blue: #0284C7;       /* ინტერაქტიული ელემენტები */
+  --ag-blue-ink: #0369A1;
+  --ag-blue-soft: rgba(2, 132, 199, .08);
+  --ag-emerald: #10B981;    /* დადასტურებული შემოწმებები, აქტიური სერვისები */
+  --ag-emerald-ink: #047857;
+  --ag-emerald-soft: rgba(16, 185, 129, .10);
+  --ag-amber: #D97706;
+  --ag-amber-soft: rgba(217, 119, 6, .10);
+  --ag-red: #DC2626;
+  --ag-red-soft: rgba(220, 38, 38, .08);
+
+  /* შრიფტები (ფაილები: ui/static/fonts, რეგისტრაცია: .streamlit/config.toml) */
+  --ag-font: "Noto Sans Georgian", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ag-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace, "Noto Sans Georgian";
+}
+
+.stApp { background: var(--ag-bg); }
+.block-container { padding-top: 4.6rem; max-width: 1280px; }  /* ზემოთ მენიუს ადგილი */
+.stApp, .stApp button, .stApp input, .stApp textarea { font-family: var(--ag-font); }
+
+/* ტექნიკური მეტამონაცემები: ფასები, id-ები, რეჟიმები */
+.ag-mono, .ag-num, .stApp code { font-family: var(--ag-mono); }
+.ag-num { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stApp code { background: #F1F5F9; color: var(--ag-ink); border-radius: 6px; padding: .05rem .35rem; font-size: .82em; }
+
+.ag-muted { color: var(--ag-muted); font-size: .9rem; }
+
+/* სექციის პატარა სათაური (მანდატი, სერვისები) */
+.ag-h { font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+        color: var(--ag-muted); margin: .1rem 0 .55rem; }
+
+/* SVG ხატულა (ui/components/icons.py): ზომა ტექსტის მიხედვით, ფერი color-იდან */
+.ag-ico { width: 1.15em; height: 1.15em; flex: 0 0 auto; vertical-align: -.2em; }
