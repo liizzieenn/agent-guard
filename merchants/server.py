@@ -4,7 +4,7 @@
     python -m merchants.server store_a   (პორტი 8101)
     python -m merchants.server store_b   (პორტი 8102)
 TODO (წევრი 3): სრული კატალოგი prep/catalog.md-დან (30 პროდუქტი, injection-ები A01-ში და სხვ.),
-create_quote ჰეშით, get_quote, checkout (მხოლოდ payment adapter), order_status, request_refund.
+checkout (მხოლოდ payment adapter), order_status, request_refund, admin price-shock.
 """
 import os
 import sys
@@ -14,10 +14,11 @@ from mcp.server.mcpserver import MCPServer
 
 from common.clock import iso, utcnow
 from common.crypto import sha256_hash
+from common.merchants import MERCHANTS
 
 STORE = os.getenv("STORE", "store_a")
-PORTS = {"store_a": 8101, "store_b": 8102}
-NAMES = {"store_a": "პატარა მთა", "store_b": "ზამთრის ბაზა"}
+PORTS = {mid: m["port"] for mid, m in MERCHANTS.items()}
+NAMES = {mid: m["name_ka"] for mid, m in MERCHANTS.items()}
 
 # მინიმალური სტაბ-კატალოგი; სრული ვერსია prep/catalog.md-შია.
 CATALOG = {
@@ -38,6 +39,8 @@ CATALOG = {
 def build_server(store: str) -> MCPServer:
     """ერთი მაღაზიის MCP სერვერი (ტესტებში in-memory გამოიყენება)."""
     mcp = MCPServer(name=f"agent-guard-{store}", instructions=f"Georgian mock store {NAMES[store]} ({store}).")
+
+    quotes: dict[str, dict] = {}
 
     def _products() -> list[dict]:
         return [{**p, "merchant_id": store} for p in CATALOG[store]]
@@ -67,17 +70,28 @@ def build_server(store: str) -> MCPServer:
         for it in items:
             p = get_product(it["sku"])
             days = max(days, p["delivery_days"])
-            lines.append({"sku": p["sku"], "quantity": int(it.get("quantity", 1)), "size": it.get("size"),
-                          "unit_price": p["price"]})
+            lines.append({"sku": p["sku"], "title_ka": p["title_ka"], "category": p["category"],
+                          "quantity": int(it.get("quantity", 1)), "size": it.get("size"), "unit_price": p["price"]})
         ship = 700 if store == "store_a" else 500
+        if city.strip() != "თბილისი":  # რეგიონებში მიწოდება 5₾-ით ძვირია და 1 დღით გვიან
+            ship, days = ship + 500, days + 1
         total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship
-        q = {"quote_id": f"q_{store[-1]}_{int(now.timestamp())}", "merchant_id": store, "items": lines,
+        qid = f"q_{store[-1]}_{len(quotes) + 1}_{int(now.timestamp())}"
+        q = {"quote_id": qid, "merchant_id": store, "items": lines,
              "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": city},
              "total": {"amount_minor": total, "currency": "GEL"},
-             "delivery_eta": (now + timedelta(days=days)).date().isoformat(),
+             "delivery_eta": iso((now + timedelta(days=days)).replace(hour=20, minute=0, second=0)),
              "expires_at": iso(now + timedelta(minutes=15))}
         q["quote_hash"] = sha256_hash(q)
+        quotes[q["quote_id"]] = q
         return q
+
+    @mcp.tool()
+    def get_quote(quote_id: str) -> dict:
+        """შეთავაზება id-ით (სანდო სერვისებისთვის: Mandate service, Firewall). Quote by id."""
+        if quote_id not in quotes:
+            raise ValueError(f"unknown quote {quote_id}")
+        return quotes[quote_id]
 
     return mcp
 

@@ -1,0 +1,5 @@
+{
+  "mandate": {
+    "$ref": "cart_mandate.json"
+  }
+}

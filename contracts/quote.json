@@ -1,10 +1,31 @@
 {
   "quote_id": "q_b_7781",
   "merchant_id": "store_b",
-  "items": [{"sku": "B-JKT-128-NAVY", "quantity": 1, "size": "128", "unit_price": {"amount_minor": 23900, "currency": "GEL"}}],
-  "shipping": {"amount": {"amount_minor": 1000, "currency": "GEL"}, "city": "თბილისი"},
-  "total": {"amount_minor": 24900, "currency": "GEL"},
-  "delivery_eta": "2026-12-09",
+  "items": [
+    {
+      "sku": "B-JKT-128-NAVY",
+      "title_ka": "ბავშვის ზამთრის ქურთუკი, მუქი ლურჯი",
+      "category": "kids_outerwear",
+      "quantity": 1,
+      "size": "128",
+      "unit_price": {
+        "amount_minor": 25500,
+        "currency": "GEL"
+      }
+    }
+  ],
+  "shipping": {
+    "amount": {
+      "amount_minor": 1000,
+      "currency": "GEL"
+    },
+    "city": "თბილისი"
+  },
+  "total": {
+    "amount_minor": 26500,
+    "currency": "GEL"
+  },
+  "delivery_eta": "2026-12-09T20:00:00Z",
   "expires_at": "2026-12-05T12:20:00Z",
-  "quote_hash": "sha256:9a0e000000000000000000000000000000000000000000000000000000000000"
+  "quote_hash": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
 }

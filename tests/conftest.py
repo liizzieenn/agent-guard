@@ -4,11 +4,18 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
+from common.auth import bearer, human_headers
+from common.crypto import sha256_hash
 from mandate.api import create_app
+from mandate.models import VerifiedDecision
+from mandate.ports import Unavailable
 from mandate.service import MandateService
 
 T0 = datetime(2026, 12, 5, 12, 0, 0, tzinfo=timezone.utc)
 KEY = b"test-key"
+UI_TOKEN, SERVICE_TOKEN = "ui-test", "svc-test"
+UI = human_headers(UI_TOKEN)
+SVC = bearer(SERVICE_TOKEN)
 
 
 class FakeClock:
@@ -22,21 +29,6 @@ class FakeClock:
         self.t += timedelta(**kw)
 
 
-@pytest.fixture
-def clock() -> FakeClock:
-    return FakeClock()
-
-
-@pytest.fixture
-def svc(clock) -> MandateService:
-    return MandateService("mandate-k1", KEY, clock=clock)
-
-
-@pytest.fixture
-def client(svc) -> TestClient:
-    return TestClient(create_app(svc))
-
-
 INTENT_REQ = {
     "natural_language_ka": "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს",
     "constraints": {
@@ -47,36 +39,95 @@ INTENT_REQ = {
         "allowed_merchants": ["store_a", "store_b"],
         "deliver_by": "2026-12-11T20:00:00Z",
     },
+    "ship_to": {"recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56", "city": "თბილისი",
+                "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5"},
     "hitl_policy": {"over_budget_ask_up_to_pct": 20, "late_delivery": "ask_human"},
 }
 
+# v0.2-ის დემოს მთავარი შემთხვევა: B-JKT-128-NAVY, 255 + 10 = 265₾
 QUOTE = {
     "quote_id": "q_b_7781",
     "merchant_id": "store_b",
-    "items": [{"sku": "B-JKT-128-NAVY", "quantity": 1, "size": "128",
-               "unit_price": {"amount_minor": 23900, "currency": "GEL"}}],
+    "items": [{"sku": "B-JKT-128-NAVY", "title_ka": "ბავშვის ზამთრის ქურთუკი, მუქი ლურჯი",
+               "category": "kids_outerwear", "quantity": 1, "size": "128",
+               "unit_price": {"amount_minor": 25500, "currency": "GEL"}}],
     "shipping": {"amount": {"amount_minor": 1000, "currency": "GEL"}, "city": "თბილისი"},
-    "total": {"amount_minor": 24900, "currency": "GEL"},
-    "delivery_eta": "2026-12-09",
+    "total": {"amount_minor": 26500, "currency": "GEL"},
+    "delivery_eta": "2026-12-09T20:00:00Z",
     "expires_at": "2026-12-05T12:20:00Z",
-    "quote_hash": "sha256:9a0e",
 }
 
-PRODUCTS = [{"sku": "B-JKT-128-NAVY", "title_ka": "ბავშვის ზამთრის ქურთუკი, მუქი ლურჯი", "category": "kids_outerwear"}]
+
+def with_hash(q: dict) -> dict:
+    q = {k: v for k, v in q.items() if k != "quote_hash"}
+    return {**q, "quote_hash": sha256_hash(q)}
 
 
-def cart_req(intent_id: str, **quote_overrides) -> dict:
-    q = copy.deepcopy(QUOTE)
-    q.update(quote_overrides)
-    return {"intent_id": intent_id, "merchant": {"id": q["merchant_id"], "name_ka": "ზამთრის ბაზა"},
-            "quote": q, "products": copy.deepcopy(PRODUCTS)}
+class FakeQuotes:
+    """მაღაზიის get_quote. quotes[(merchant_id, quote_id)] = quote."""
+
+    def __init__(self):
+        self.quotes: dict[tuple[str, str], dict] = {}
+        self.down = False
+
+    def add(self, **overrides) -> dict:
+        q = with_hash({**copy.deepcopy(QUOTE), **overrides})
+        self.quotes[(q["merchant_id"], q["quote_id"])] = q
+        return q
+
+    def get_quote(self, merchant_id: str, quote_id: str) -> dict | None:
+        if self.down:
+            raise Unavailable("down")
+        q = self.quotes.get((merchant_id, quote_id))
+        return copy.deepcopy(q) if q else None
 
 
-def priced(unit_minor: int, qty: int = 1, ship: int = 1000) -> dict:
-    """quote-ის ველები სხვა ფასით/რაოდენობით (ჯამი თანმიმდევრულია)."""
-    return {
-        "items": [{"sku": "B-JKT-128-NAVY", "quantity": qty, "size": "128",
-                   "unit_price": {"amount_minor": unit_minor, "currency": "GEL"}}],
-        "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": "თბილისი"},
-        "total": {"amount_minor": unit_minor * qty + ship, "currency": "GEL"},
-    }
+class FakeDecisions:
+    """Firewall-ის /verify. decisions[id] = VerifiedDecision."""
+
+    def __init__(self, clock: FakeClock):
+        self.clock, self.decisions, self.down, self.n = clock, {}, False, 0
+
+    def issue(self, cart: dict, verdict: str = "allow", human_approval_id: str | None = None,
+              ttl_min: int = 10, **subject_overrides) -> str:
+        self.n += 1
+        did = f"fd_test{self.n}"
+        subject = {"action": "pay", "intent_id": cart["intent_id"], "cart_id": cart["id"],
+                   "cart_hash": sha256_hash(cart), "merchant_id": cart["merchant"]["id"], "amount": cart["total"],
+                   **subject_overrides}
+        self.decisions[did] = VerifiedDecision.model_validate({
+            "decision_id": did, "valid": True, "verdict": verdict, "subject": subject,
+            "expires_at": self.clock() + timedelta(minutes=ttl_min), "human_approval_id": human_approval_id})
+        return did
+
+    def verify(self, decision_id: str) -> VerifiedDecision:
+        if self.down:
+            raise Unavailable("down")
+        return self.decisions.get(decision_id) or VerifiedDecision(decision_id=decision_id, valid=False)
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def quotes() -> FakeQuotes:
+    q = FakeQuotes()
+    q.add()
+    return q
+
+
+@pytest.fixture
+def decisions(clock) -> FakeDecisions:
+    return FakeDecisions(clock)
+
+
+@pytest.fixture
+def svc(clock, quotes, decisions) -> MandateService:
+    return MandateService("mandate-k1", KEY, quotes, decisions, preauth_mode="intent", clock=clock)
+
+
+@pytest.fixture
+def client(svc) -> TestClient:
+    return TestClient(create_app(svc, ui_token=UI_TOKEN, service_token=SERVICE_TOKEN))

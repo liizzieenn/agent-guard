@@ -1,0 +1,30 @@
+{
+  "decision_id": "fd_01JEXMB70000000000000000",
+  "verdict": "allow",
+  "based_on": "fd_01JEXMAZ0000000000000000",
+  "subject": {
+    "action": "pay",
+    "intent_id": "im_01JEXK3Z0000000000000000",
+    "cart_id": "cm_01JEXM9Q0000000000000000",
+    "cart_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "merchant_id": "store_b",
+    "amount": {
+      "amount_minor": 26500,
+      "currency": "GEL"
+    }
+  },
+  "human_approval": {
+    "id": "ha_01JEXMB60000000000000000",
+    "choice": "approve",
+    "at": "2026-12-05T12:07:12Z"
+  },
+  "single_use": true,
+  "policy_version": "2026-12-05.2",
+  "issued_at": "2026-12-05T12:07:12Z",
+  "expires_at": "2026-12-05T12:17:12Z",
+  "signature": {
+    "alg": "HS256",
+    "kid": "fw-k1",
+    "value": "BASE64URL_HMAC"
+  }
+}

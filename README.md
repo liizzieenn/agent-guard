@@ -25,45 +25,55 @@ Audit log :8004 (audit/)  hash-chain
 
 | საქაღალდე | რა არის | სტატუსი |
 |---|---|---|
-| `mandate/` | Intent/Cart/Payment მანდატები, ხელმოწერა, ჯაჭვის შემოწმება | ✅ მზადაა, ტესტებით |
+| `mandate/` | Intent/Cart/Payment მანდატები, ხელმოწერა, ჯაჭვის შემოწმება | ✅ v0.2, ტესტებით |
 | `common/` | კანონიკური JSON, HMAC, ID-ები, შეცდომის ფორმა | ✅ |
-| `contracts/` | კომპონენტებს შორის JSON მაგალითები (ერთადერთი წყარო) | ✅ v0.1 |
-| `firewall/` | Agent Firewall (inspect / decide / HITL) | 🚧 სტაბი |
-| `merchants/` | ორი mock ქართული მაღაზია MCP-ზე | 🚧 სტაბი |
-| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | 🚧 სტაბი |
+| `contracts/` | კომპონენტებს შორის JSON მაგალითები (ერთადერთი წყარო) | ✅ v0.2 (Mandate-ის ნაწილი), დანარჩენი v0.1 |
+| `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2: injection დეტექტორი და წესები (ლიზი), ტესტებით |
+| `merchants/` | ორი mock ქართული მაღაზია MCP-ზე | 🚧 სტაბი (+ `get_quote`) |
+| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
-| `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.1, ტესტებით |
-| `ui/` | Streamlit UI: ჩატი, დასტურის ბარათები, Firewall-ის ჟურნალი | ✅ v0.1, ტესტით |
+| `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
+| `ui/` | Streamlit UI: ნაბიჯები, დასტურის ბარათები, Firewall-ის გაფრთხილებები, timeline | ✅ v0.2, ტესტებით |
 
-## მანდატები (mandate/)
+## მანდატები (mandate/) — v0.2
 
-AP2-ის იდეაზე დაფუძნებული სამი დოკუმენტი, თითოეული HMAC-SHA256-ით ხელმოწერილი
-(ხელმოწერა კანონიკურ JSON-ზე, `signature` ველის გარეშე):
+AP2-ის იდეაზე დაფუძნებული სამი დოკუმენტი, თითოეული HMAC-SHA256-ით ხელმოწერილი. ჰეში და ხელმოწერა
+კანონიკურ JSON-ზეა **`signature` და `state` ველების გარეშე**: ხელმოწერილი ნაწილი არ იცვლება,
+ცვალებადი სტატუსი `state`-შია.
 
-1. **Intent** — მომხმარებლის მიზანი და შეზღუდვები (კატეგორია, ლიმიტი, მაღაზიები, ვადა). ხელს ვაწერთ
-   მხოლოდ მომხმარებლის დასტურის შემდეგ.
-2. **Cart** — კონკრეტული კალათა მაღაზიის შეთავაზებიდან. იქმნება მხოლოდ Intent-ის ფარგლებში;
-   `cart.intent_hash = sha256(intent)`. ლიმიტის ≤20%-ით გადაჭარბება ან დაგვიანებული მიწოდება → `needs_human`.
-3. **Payment** — გადახდის ნებართვა ხელმოწერილ კალათაზე, Firewall-ის გადაწყვეტილების ID-ით;
-   `payment.cart_hash = sha256(cart)`, ვადა 12 წუთი.
+1. **Intent** — მომხმარებლის მიზანი და შეზღუდვები. ხელს ვაწერთ მხოლოდ მომხმარებლის დასტურის შემდეგ.
+   `PREAUTH_MODE=intent`-ში ამის შემდეგ adapter ბარათზე hold-ს აკეთებს (`max_total × 1.2`) და Intent
+   აქტიურდება: `pending_user → awaiting_funds → active → consumed`.
+2. **Cart** — აგენტი გადასცემს მხოლოდ `quote_id`-ს; Mandate service quote-ს თვითონ იღებს მაღაზიიდან
+   (`get_quote`) და ამოწმებს **მხოლოდ სტრუქტურას** (Intent აქტიურია, quote არსებობს, ვადა, hash, ჯამი).
+   ბიუჯეტს, კატეგორიას, რაოდენობასა და ვადას მხოლოდ Firewall ამოწმებს. `cart.intent_hash = sha256(intent)`.
+3. **Payment** — იქმნება მხოლოდ Firewall-ის ხელმოწერილი `allow`-ით (`/firewall/verify`), რომლის `subject`
+   (კალათა, hash, თანხა, მაღაზია) ამ კალათას ემთხვევა და ჯერ გამოყენებული არ არის. ვადა 12 წუთი.
 
-დამატებითი დაცვა: ერთ Intent-ზე ერთი გადახდა, ერთ Cart-ზე ერთი Payment mandate, გაუქმება (revoke)
-ნებისმიერ დროს, ნებისმიერი ველის შეცვლა ხელმოწერას ამსხვრევს.
+დამატებითი დაცვა: ერთ Cart-ზე ერთი Payment, ერთ Intent-ზე ერთდროულად ერთი გადახდა, Intent იხარჯება
+მხოლოდ რეალური გადახდის შემდეგ (decline-ზე სხვა კალათა შეიძლება), Firewall-ის ან მაღაზიის ჩავარდნისას
+fail-closed, ადამიანის და სერვისის ქმედებები ცალკე ტოკენებით (`UI_TOKEN`, `SERVICE_TOKEN`).
 
-| მეთოდი | გზა | აღწერა |
-|---|---|---|
-| POST | `/mandates/intents` | მიზნის შეთავაზება (`pending_user`) |
-| POST | `/mandates/intents/{id}/approve` | მომხმარებლის დასტური → ხელმოწერა |
-| POST | `/mandates/intents/{id}/revoke` | გაუქმება |
-| POST | `/mandates/carts` | კალათა quote-იდან → `signed` / `needs_human` / `rejected` |
-| POST | `/mandates/carts/{id}/human` | `{"choice": "approve" \| "reject"}` |
-| POST | `/mandates/payments` | Payment mandate |
-| POST | `/mandates/verify` | ერთი მანდატის ან ჯაჭვის შემოწმება |
-| GET | `/mandates/{id}` | მანდატი და მისი მდგომარეობა |
+| მეთოდი | გზა | ვინ | აღწერა |
+|---|---|---|---|
+| POST | `/mandates/intents` | აგენტი | მიზნის შეთავაზება (`pending_user`) |
+| POST | `/mandates/intents/{id}/approve` | UI | დასტური → ხელმოწერა → `awaiting_funds` / `active` |
+| POST | `/mandates/intents/{id}/funding` | adapter | hold: `held` → `active`, `failed` → `funding_failed` |
+| POST | `/mandates/carts` | აგენტი | `{intent_id, merchant_id, quote_id}` → `signed` / `rejected` + `reasons[]` |
+| POST | `/mandates/payments` | adapter | `{cart_id, decision_id}` → Payment მანდატი |
+| POST | `/mandates/payments/{id}/outcome` | adapter | `captured` / `failed` / `expired` |
+| POST | `/mandates/verify` | Firewall, adapter | `{mandate}` → `{valid, chain_ok, status, reasons[]}` |
+| POST | `/mandates/{id}/revoke` | UI | Intent → `revoked`, Cart → `abandoned` |
+| GET | `/mandates/{id}` | ყველა | მანდატი `state`-ის ჩათვლით |
 
-შეცდომის კოდები ემთხვევა Firewall-ის წესებს: `MANDATE_SIGNATURE_INVALID`, `MANDATE_EXPIRED`,
-`CHAIN_MISMATCH`, `MERCHANT_NOT_ALLOWED`, `CATEGORY_NOT_ALLOWED`, `QUANTITY_EXCEEDED`, `OVER_BUDGET`,
-`DELIVERY_LATE`, `DUPLICATE_PAYMENT` და სხვ.
+მიწოდების მისამართი (`ship_to`: მიმღები, ტელეფონი, ქალაქი, მისამართი) Intent-ის სავალდებულო და ხელმოწერილი
+ნაწილია: ადამიანი მას მიზანთან ერთად ადასტურებს. კალათაში ის Intent-იდან გადადის, quote კი იმავე ქალაქზე
+უნდა იყოს გაცემული.
+
+კალათის უარყოფის მიზეზები: `INTENT_NOT_ACTIVE`, `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED`, `QUOTE_HASH_MISMATCH`,
+`MERCHANT_MISMATCH`, `QUOTE_TOTAL_MISMATCH`, `QUOTE_INVALID`, `SHIP_CITY_MISMATCH`. გადახდის: `DECISION_INVALID`,
+`DECISION_NOT_ALLOW`, `DECISION_SUBJECT_MISMATCH`, `DECISION_ALREADY_USED`, `DECISION_EXPIRED`,
+`CART_NOT_SIGNED`, `INTENT_NOT_ACTIVE`, `DUPLICATE_PAYMENT`, `PAYMENT_IN_PROGRESS`, `FIREWALL_UNAVAILABLE`.
 
 ## გაშვება
 

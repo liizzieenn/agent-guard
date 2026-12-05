@@ -1,0 +1,65 @@
+"""აგენტის ჟურნალი (Session.events) → მოკლე ქართული ხაზები UI-ის „რა ხდება შიგნით" პანელისთვის."""
+from dataclasses import dataclass
+from typing import Literal
+
+from ui.format import PAYMENT_STATUS_KA, day, gel, store
+
+Tone = Literal["info", "ok", "warn", "block"]
+
+
+@dataclass
+class Line:
+    icon: str
+    text: str
+    tone: Tone = "info"
+
+
+def _tool(e: dict) -> Line | None:
+    name, a, out = e["name"], e.get("input", {}), e.get("output")
+    if e.get("error"):
+        msg = out.get("error", "") if isinstance(out, dict) else str(out)
+        return Line("⛔", f"{name}: {msg}", "block")
+    if name == "propose_intent":
+        return Line("📝", "მიზანი შედგა და ელოდება თქვენს დასტურს")
+    if name == "search_products":
+        n = len(out) if isinstance(out, list) else 0
+        return Line("🔎", f"ძებნა მაღაზიაში „{store(a.get('merchant_id', ''))}“: {n} პროდუქტი")
+    if name == "get_product":
+        return Line("📄", f"პროდუქტის დეტალები: {a.get('sku')}")
+    if name == "create_quote" and isinstance(out, dict):
+        return Line("🧾", f"შეთავაზება „{store(out.get('merchant_id', ''))}“-დან: {gel(out.get('total'))}, "
+                         f"მიწოდება {day(out.get('delivery_eta'))}")
+    if name == "request_cart_mandate" and isinstance(out, dict):
+        if out.get("status") == "signed":
+            return Line("✍️", "კალათის მანდატი ხელმოწერილია (ფასი მაღაზიიდან, არა აგენტისგან)", "ok")
+        codes = ", ".join(r.get("code", "") for r in out.get("reasons", []))
+        return Line("⛔", f"კალათა უარყოფილია: {codes}", "block")
+    if name == "request_payment" and isinstance(out, dict):
+        st = out.get("status", "")
+        tone: Tone = "ok" if st == "captured" else "warn" if st == "requires_human" else "block"
+        return Line("💸", f"გადახდა: {PAYMENT_STATUS_KA.get(st, st)}", tone)
+    return None
+
+
+def describe(e: dict) -> Line | None:
+    kind = e.get("kind")
+    if kind == "tool":
+        return _tool(e)
+    if kind == "firewall_blocked":
+        why = e.get("explanation_ka") or "საეჭვო ინსტრუქცია პროდუქტის ტექსტში"
+        return Line("🛡️", f"Firewall-მა დაბლოკა {e.get('sku')} („{store(e.get('merchant_id', ''))}“): {why}", "block")
+    if kind == "intent_approved":
+        return Line("✅", "თქვენ დაადასტურეთ მიზანი, მანდატი ხელმოწერილია", "ok")
+    if kind == "intent_rejected":
+        return Line("✋", "თქვენ მიზანი არ დაადასტურეთ", "warn")
+    if kind == "hold":
+        hold = e.get("hold", {})
+        return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")
+    if kind == "payment_human":
+        return Line("🙋", "თქვენ დაადასტურეთ გადახდა" if e.get("approve") else "თქვენ უარყავით გადახდა",
+                    "ok" if e.get("approve") else "warn")
+    return None
+
+
+def lines(events: list[dict]) -> list[Line]:
+    return [x for x in (describe(e) for e in events) if x is not None]

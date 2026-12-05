@@ -1,0 +1,5 @@
+{
+  "decision": {
+    "$ref": "firewall_human_decision_response.json"
+  }
+}
