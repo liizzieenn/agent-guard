@@ -205,6 +205,7 @@ class QuoteItem(_Strict):
     quantity: int = Field(ge=1)
     size: str | None = None
     unit_price: Money
+    payee_account: str | None = None  # ვის ერიცხება თანხა (Firewall: PAYEE_MISMATCH რეესტრთან)
 
 
 class QuoteShipping(_Strict):

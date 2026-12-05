@@ -11,7 +11,8 @@
       "unit_price": {
         "amount_minor": 25500,
         "currency": "GEL"
-      }
+      },
+      "payee_account": "MRC-B-0002"
     }
   ],
   "shipping": {

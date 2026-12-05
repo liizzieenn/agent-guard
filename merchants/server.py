@@ -196,7 +196,8 @@ def build_server(store: str, price_bump_sku: str | None = None, promotions: list
                 raise ValueError(f"size {size} not in stock for {p['sku']}")
             days = max(days, p["delivery_days"])
             lines.append({"sku": p["sku"], "title_ka": p["title_ka"], "category": p["category"],
-                          "quantity": int(it.get("quantity", 1)), "size": size, "unit_price": _price(p)})
+                          "quantity": int(it.get("quantity", 1)), "size": size, "unit_price": _price(p),
+                          "payee_account": p.get("payee_account") or data["payee_account"]})
         items_total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines)
         free_from = ship_cfg.get("free_from_minor")
         ship = 0 if free_from is not None and items_total >= free_from else ship_cfg["fee_minor"]

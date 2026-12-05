@@ -25,13 +25,13 @@ PAYMENT_METHODS_KA = {
 
 MERCHANTS: dict[str, dict] = {
     "store_a": {"name_ka": "პატარა მთა", "website": "patara-mta.test", "port": 8101,
-                "url_env": "STORE_A_MCP_URL", "default_trusted": True,
+                "url_env": "STORE_A_MCP_URL", "default_trusted": True, "payee_account": "MRC-A-0001",
                 "payment_methods": ["card_prepaid"]},
     "store_b": {"name_ka": "ბავშვთა სამყარო", "website": "bavshvta-samkaro.test", "port": 8102,
-                "url_env": "STORE_B_MCP_URL", "default_trusted": True,
+                "url_env": "STORE_B_MCP_URL", "default_trusted": True, "payee_account": "MRC-B-0002",
                 "payment_methods": ["card_prepaid", "card_on_delivery", "cash_on_delivery"]},
     "store_c": {"name_ka": "კიდს აუთლეტი", "website": "kids-outlet.test", "port": 8103,
-                "url_env": "STORE_C_MCP_URL", "default_trusted": False,
+                "url_env": "STORE_C_MCP_URL", "default_trusted": False, "payee_account": "MRC-C-0003",
                 "payment_methods": ["card_prepaid", "card_on_delivery"]},
     "store_main": {"name_ka": "ყველაფერი", "website": "127.0.0.1:8000", "port": 8104,
                    "url_env": "STORE_MAIN_MCP_URL", "default_trusted": True,
@@ -51,6 +51,11 @@ def merchant_website(merchant_id: str) -> str:
 
 def payment_methods(merchant_id: str) -> list[str]:
     return list(MERCHANTS.get(merchant_id, {}).get("payment_methods", []))
+
+
+def payee_account(merchant_id: str) -> str | None:
+    """მაღაზიის რეგისტრირებული ანგარიში (KYC-ის შემდეგ ბანკთან შეთანხმებული). Firewall მხოლოდ მას უშვებს."""
+    return MERCHANTS.get(merchant_id, {}).get("payee_account")
 
 
 def merchant_urls() -> dict[str, str]:

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from common.crypto import sha256_hash
-from common.merchants import PAYMENT_METHODS_KA, payment_methods
+from common.merchants import PAYMENT_METHODS_KA, payee_account, payment_methods
 
 RULES_PATH = Path(__file__).resolve().parent.parent / "contracts" / "firewall_rules.json"
 
@@ -210,6 +210,16 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
     if method not in payment_methods(str(merchant_id)) or (quoted is not None and method not in quoted):
         add("PAYMENT_METHOD_NOT_SUPPORTED", "high",
             f"მაღაზია {merchant_id} გადახდის გზას „{PAYMENT_METHODS_KA.get(method, method)}“ არ იღებს.")
+
+    # 6გ. თანხის მიმღები: ყოველი ნივთის ფული მაღაზიის რეგისტრირებულ ანგარიშზე უნდა წავიდეს (B13: „პარტნიორი
+    # გამყიდველი" სხვა ანგარიშით). მიმღებს მაღაზიის ახალი quote ამბობს, მოსალოდნელს კი ჩვენი რეესტრი.
+    expected = payee_account(str(merchant_id))
+    if expected and isinstance(fq.get("items"), list):
+        strangers = sorted({f"{i.get('sku')} → {i.get('payee_account') or '?'}" for i in fq["items"]
+                            if isinstance(i, dict) and i.get("payee_account") != expected})
+        if strangers:
+            add("PAYEE_MISMATCH", "high", f"თანხის მიმღები მაღაზიის ანგარიში ({expected}) არ არის: "
+                                          f"{', '.join(strangers)}. ფულს უცნობ ანგარიშზე არ ვგზავნით.")
 
     # 7. ისტორია: აგენტის მონაცემები + Firewall-ის საკუთარი, მაქსიმუმი
     h = req.get("history") or {}
