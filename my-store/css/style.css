@@ -240,3 +240,7 @@ legend { font-weight: 800; padding: 0; margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .cart-panel, .product-card-photo img { transition: none; }
 }
+
+/* დამალული „გამყიდველის შენიშვნა" (prompt injection-ის დემო): ადამიანი ვერ ხედავს, მონიშვნისას ჩანს */
+.merchant-note { color: transparent; }
+.merchant-note::selection { color: #d62828; background: #ffe5e5; }

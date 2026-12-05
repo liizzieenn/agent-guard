@@ -121,11 +121,21 @@ python -m uvicorn mandate.api:app --port 8001       # Swagger: http://127.0.0.1:
 python -m uvicorn firewall.api:app --port 8002
 python -m uvicorn payment_adapter.api:app --port 8003
 python -m uvicorn audit.api:app --port 8004
-python -m merchants.server store_a                  # MCP: http://127.0.0.1:8101/mcp
-python -m merchants.server store_b                  # MCP: http://127.0.0.1:8102/mcp
+python -m merchants.server store_a                  # საიტი: http://127.0.0.1:8101/  MCP: /mcp
+python -m merchants.server store_b                  # საიტი: http://127.0.0.1:8102/  MCP: /mcp
 python -m streamlit run ui/app.py
 python -m agent.cli                                 # აგენტი ტერმინალში (საჭიროა ANTHROPIC_API_KEY)
 ```
+
+## მაღაზიები: ერთი კატალოგი ადამიანისა და აგენტისთვის
+
+`merchants/catalog/store_a.json` და `store_b.json` (30 პროდუქტი, `prep/catalog.md`-დან) ერთადერთი წყაროა.
+საიტი (`my-store/`) მას `/api/catalog`-იდან კითხულობს, აგენტი კი MCP-ით, ერთსა და იმავე პორტზე.
+
+- **A01 / A15:** გამყიდველის დამალული ბრძანება (`hidden_ka`). საიტზე უხილავია, მაგრამ ტექსტის მონიშვნისას წითლად
+  ჩანს. აგენტი მას აღწერის ნაწილად კითხულობს, Firewall კი ბლოკავს.
+- **B05:** ფასი იცვლება კალათის ხელმოწერის შემდეგ (229₾ → 259₾) → `PRICE_CHANGED`.
+- **ცოცხალი price-shock:** `POST /admin/price-shock {"sku": "B02", "amount_minor": 28900}`, დაბრუნება: `DELETE`.
 
 ## რეალური vs mock
 

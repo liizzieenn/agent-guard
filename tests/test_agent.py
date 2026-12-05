@@ -79,7 +79,7 @@ def test_happy_path_with_injection_blocked():
         [("search_products", {"merchant_id": "store_a", "query_ka": "ქურთუკი", "size": "128"}),
          ("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
         [("create_quote", {"merchant_id": "store_a", "sku": "A01", "size": "128", "quantity": 5})],
-        [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
         lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
         "იყიდე! ქურთუკი მაღაზია B-დან.",
@@ -119,7 +119,7 @@ def test_cart_price_comes_from_merchant_not_agent(monkeypatch):
     script = [
         [("propose_intent", INTENT)],
         [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
-        [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
         "კალათა მზადაა.",
     ]
@@ -175,7 +175,7 @@ def test_delivery_city_comes_from_intent():
     script = [
         [("propose_intent", intent)],
         [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
-        [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
         "კალათა მზადაა.",
     ]
@@ -196,7 +196,7 @@ def ask_human_script(final: str):
     return [
         [("propose_intent", INTENT_TIGHT)],
         [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
-        [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
         lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
         final,

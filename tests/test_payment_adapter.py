@@ -91,7 +91,7 @@ class World:
 
     def cart(self, intent: dict) -> dict:
         q = asyncio.run(self.merchants.call("store_b", "create_quote", {
-            "items": [{"sku": "B-JKT-128-NAVY", "quantity": 1, "size": "128"}], "city": "თბილისი"}))
+            "items": [{"sku": "B02", "quantity": 1, "size": "128"}], "city": "თბილისი"}))
         res = self.guard.create_cart(intent["id"], "store_b", q["quote_id"])
         assert res["status"] == "signed", res
         return res["cart"]
