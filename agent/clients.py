@@ -79,6 +79,9 @@ class Guard:
     def get_mandate(self, mandate_id: str) -> dict:
         return _json(self.mandate.get(f"/mandates/{mandate_id}"))
 
+    def verify_mandate(self, doc: dict) -> dict:  # UI-ის „ჩემი მანდატები": ხელმოწერა, ვადა, სტატუსი
+        return _json(self.mandate.post("/mandates/verify", json={"mandate": doc}))
+
     def create_cart(self, intent_id: str, merchant_id: str, quote_id: str) -> dict:
         return _json(self.mandate.post("/mandates/carts", json={
             "intent_id": intent_id, "merchant_id": merchant_id, "quote_id": quote_id}))

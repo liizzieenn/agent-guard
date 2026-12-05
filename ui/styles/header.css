@@ -1,0 +1,38 @@
+/* გვერდის თავი: სათაური ხატულით (ყველა გვერდზე) და 5 ნაბიჯის ზოლი („აგენტი"). ui/components/header.py */
+
+/* ---- სათაური ---- */
+.ag-hero { display: flex; align-items: center; gap: 1rem; margin: .2rem 0 1.2rem; }
+.ag-shield { flex: 0 0 auto; width: 3.1rem; height: 3.1rem; border-radius: 14px; display: grid; place-items: center;
+             background: linear-gradient(135deg, #0284C7 0%, #0EA5E9 45%, #10B981 100%);
+             box-shadow: 0 8px 22px rgba(2, 132, 199, .28), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.ag-shield { color: #fff; }
+.ag-shield .ag-ico { width: 1.7rem; height: 1.7rem; }
+.ag-brand { font-size: 2.15rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: var(--ag-ink); }
+.ag-sub { color: var(--ag-muted); font-size: 1rem; margin-top: .25rem; max-width: 52rem; }
+
+/* ---- 5 ნაბიჯის ზოლი ---- */
+.ag-steps { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; margin: 0 0 1.4rem;
+            padding: .8rem 1.1rem; background: var(--ag-card); border: 1px solid var(--ag-border);
+            border-radius: var(--ag-radius); box-shadow: var(--ag-shadow); }
+.ag-step { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: #94A3B8; white-space: nowrap;
+           transition: color .3s ease; }
+.ag-step .dot { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center;
+                font: 700 .78rem/1 var(--ag-mono); background: #F1F5F9; color: #94A3B8; border: 2px solid var(--ag-border);
+                transition: all .3s ease; }
+/* დასრულებული: emerald */
+.ag-step.done { color: var(--ag-emerald-ink); }
+.ag-step.done .dot { background: var(--ag-emerald); border-color: var(--ag-emerald); color: #fff; }
+/* მიმდინარე: blue + რბილი პულსი */
+.ag-step.now { color: var(--ag-ink); font-weight: 700; }
+.ag-step.now .dot { background: #fff; border-color: var(--ag-blue); color: var(--ag-blue);
+                    animation: ag-pulse 2s ease-in-out infinite; }
+@keyframes ag-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(2, 132, 199, .14); }
+  50% { box-shadow: 0 0 0 7px rgba(2, 132, 199, .06); }
+}
+/* დამაკავშირებელი ხაზები */
+.ag-bar { flex: 1 1 1.4rem; min-width: 1.4rem; height: 3px; border-radius: 3px; background: var(--ag-border);
+          position: relative; overflow: hidden; }
+.ag-bar::after { content: ""; position: absolute; inset: 0; width: 0; border-radius: 3px;
+                 background: linear-gradient(90deg, var(--ag-emerald), #34D399); transition: width .5s ease; }
+.ag-bar.done::after { width: 100%; }

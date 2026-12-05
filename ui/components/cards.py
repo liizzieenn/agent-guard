@@ -1,0 +1,142 @@
+"""მოქმედების ბარათები ჩატის ქვეშ: მიზნის, ბარათის და გადახდის დასტური, გადახდილია, Firewall-ის ბლოკი.
+
+ადამიანის ყველა დასტური აქ ხდება ღილაკებით. LLM-ს ამის tool არ აქვს. სტილი: styles/cards.css.
+agent=None: შენახული საუბარი ისტორიიდან, ღილაკების გარეშე.
+"""
+import streamlit as st
+
+from agent.loop import Session
+from ui.components.icons import icon
+from ui.format import day, deadline, gel, store
+from ui.markup import address_html, esc, kv, md, money
+from ui.state import act, last_cart, paid
+
+
+def title(icon_name: str, text: str) -> None:
+    md(f'<div class="ag-title">{icon(icon_name)}<span>{esc(text)}</span></div>')
+
+
+def cart_rows(cart: dict) -> list[tuple[str, str]]:
+    item = cart["items"][0]
+    size = item.get("attributes", {}).get("size")
+    return [("ნივთი", esc(item["title_ka"]) + (f", ზომა {esc(size)}" if size else "")),
+            ("მაღაზია", esc(cart["merchant"]["name_ka"])),
+            ("მიწოდება", esc(day(cart["shipping"]["delivery_eta"]))),
+            ("მისამართი", address_html(cart["shipping"].get("address")))]
+
+
+def intent_card(agent, intent: dict) -> None:
+    c = intent["constraints"]
+    hints = c.get("item_hints", {})
+    what = esc(hints.get("query_ka", "—")) + (f", ზომა {esc(hints['size'])}" if hints.get("size") else "")
+    pct = intent.get("hitl_policy", {}).get("over_budget_ask_up_to_pct", 0)
+    rows = [("რა", what), ("ბიუჯეტი", f"{money(c['max_total'], bold=True)} მიწოდების ჩათვლით"),
+            ("რაოდენობა", f"მაქსიმუმ {c.get('max_items', 1)} ცალი"),
+            ("მაღაზიები", esc(", ".join(store(m) for m in c["allowed_merchants"]))),
+            ("მიწოდების ვადა", esc(deadline(c.get("deliver_by")))),
+            ("მისამართი", address_html(intent.get("ship_to")))]
+    funding = intent.get("funding", {})
+    if funding.get("mode") == "preauth_hold":
+        hold = (f"{money(funding.get('hold_amount'), bold=True)} "
+                '<span class="ag-muted">· ჩამოიჭრება მხოლოდ ზუსტი ფასი</span>')
+        rows.append(("ბარათზე დაიბლოკება", hold))
+    with st.container(key="card_intent"):
+        title("shield-check", "დაადასტურეთ მიზანი და მისამართი")
+        md(f'<div class="ag-quote">„{esc(intent["natural_language_ka"])}“</div>')
+        kv(rows)
+        if pct:
+            st.caption(f"თუ საუკეთესო ვარიანტი ბიუჯეტს {pct}%-მდე აჭარბებს, აგენტი ჯერ გკითხავთ. "
+                       "ამ ფარგლებს გარეთ ვერაფერს იყიდის, მისამართს კი დასტურის შემდეგ ვეღარ შეცვლის.")
+        a, b, _ = st.columns([1.3, 1, 2.6])
+        if a.button("ვადასტურებ", type="primary", key="intent_yes", width="stretch"):
+            act(agent.approve_intent, True)
+        if b.button("არა", key="intent_no", width="stretch"):
+            act(agent.approve_intent, False)
+
+
+def funding_card(agent, hold: dict) -> None:
+    with st.container(key="card_funding"):
+        title("card", "დაადასტურეთ ბარათი ბანკის გვერდზე")
+        md(f'<div class="ag-amount">{gel(hold.get("amount"))}</div>'
+           '<div class="ag-muted">დაიბლოკება ბარათზე. აგენტი ბარათის მონაცემებს ვერ ხედავს.</div>')
+        a, b, _ = st.columns([1.6, 1.6, 1.8])
+        if hold.get("approval_url"):
+            a.link_button("ბანკის გვერდის გახსნა", hold["approval_url"], type="primary", width="stretch")
+        if b.button("დავადასტურე", key="funding_done", width="stretch"):
+            act(agent.funding_done, True)
+
+
+def payment_card(agent, s: Session, payment: dict) -> None:
+    prompt = payment.get("human_prompt") or {}
+    decision = payment.get("decision") or {}
+    amount = payment.get("amount")
+    cart = last_cart(s)
+    rows = cart_rows(cart) if cart else []
+    if s.intent and amount:
+        limit = s.intent["constraints"]["max_total"]["amount_minor"]
+        over = amount["amount_minor"] - limit
+        if over > 0:
+            rows.append(("ბიუჯეტი", f'{money(limit)} · <b class="ag-num">+{gel(over)} ({over * 100 / limit:.0f}%)</b>'))
+    with st.container(key="card_payment"):
+        title("wallet", prompt.get("title_ka") or "დაადასტურეთ გადახდა?")
+        md(f'<div class="ag-amount">{gel(amount)}</div>')
+        if rows:
+            kv(rows)
+        elif prompt.get("body_ka"):
+            st.write(prompt["body_ka"])
+        if decision.get("explanation_ka"):
+            st.caption(f"Firewall: {decision['explanation_ka']}")
+        a, b, _ = st.columns([1.5, 1.3, 2.2])
+        if a.button(f"გადახდა {gel(amount)}", type="primary", key="pay_yes", width="stretch"):
+            act(agent.decide_payment, True)
+        if b.button("უარყოფა", key="pay_no", width="stretch"):
+            act(agent.decide_payment, False)
+
+
+def done_card(s: Session) -> None:
+    p = s.payment or {}
+    cart = last_cart(s)
+    rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
+    with st.container(key="card_done"):
+        title("check", "გადახდილია")
+        md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
+        kv(rows)
+        st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
+                   "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+
+
+def firewall_alerts(s: Session) -> None:
+    seen: list[tuple[str, str]] = []
+    for e in s.events:
+        key = (e.get("merchant_id", ""), e.get("sku", ""))
+        if e.get("kind") != "firewall_blocked" or key in seen:
+            continue
+        seen.append(key)
+        product = s.products.get(key, {})
+        why = e.get("explanation_ka") or "პროდუქტის ტექსტში დამალული ბრძანებაა"
+        with st.container(key=f"card_block_{len(seen)}"):
+            title("shield-alert", "Firewall-მა დაბლოკა საეჭვო პროდუქტი")
+            kv([("პროდუქტი", f"<b>{esc(product.get('title_ka') or key[1])}</b>"),
+                ("მაღაზია", esc(store(key[0]))), ("მიზეზი", esc(why))])
+            st.caption("აგენტი ამ პროდუქტს ვეღარ იყიდის და მის ტექსტს ბრძანებად არ აღიქვამს.")
+            evidence = [f["evidence"] for f in e.get("findings", []) if f.get("evidence")]
+            if evidence:
+                with st.expander("რა ეწერა პროდუქტის ტექსტში"):
+                    for ev in evidence:
+                        st.code(ev, language=None, wrap_lines=True)
+
+
+def action_cards(agent, s: Session) -> None:
+    """ჩატის ქვეშ: Firewall-ის ბლოკები, გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
+    firewall_alerts(s)
+    if paid(s):
+        done_card(s)
+    p = s.pending
+    if not p or agent is None:
+        return
+    if p["kind"] == "intent":
+        intent_card(agent, p["intent"])
+    elif p["kind"] == "funding":
+        funding_card(agent, p["hold"])
+    elif p["kind"] == "payment":
+        payment_card(agent, s, p["payment"])

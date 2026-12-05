@@ -4,10 +4,13 @@
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
-from agent.loop import ShoppingAgent
+from agent.loop import Session, ShoppingAgent
 from tests.test_agent import INTENT, INTENT_TIGHT, FakeLLM, build_system
+from ui import history
+from ui.components.mandate import verdict
 from ui.format import address, day, deadline, gel, tbilisi_time
 from ui.timeline import lines
 
@@ -16,6 +19,12 @@ ASK_ADDRESS = "სად მოგიტანოთ? მითხარით �
 ADDRESS = "ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5"
 # ვადა დღეიდან 6 დღეში: მაღაზიის მიწოდება (3 დღე) ყოველთვის ეტევა, ტესტი თარიღზე არ არის მიბმული
 DELIVER_BY = (date.today() + timedelta(days=6)).isoformat()
+
+
+@pytest.fixture(autouse=True)
+def db(tmp_path, monkeypatch):
+    """ყოველ ტესტს თავისი ცარიელი ბაზა: ნამდვილ data/agent_guard.db-ს არ ვეხებით."""
+    monkeypatch.setenv("AGENT_GUARD_DB", str(tmp_path / "test.db"))
 
 
 def script(final: str, intent: dict) -> list:
@@ -47,7 +56,9 @@ def start(at: AppTest) -> AppTest:
 
 
 def page(at: AppTest) -> str:
-    return "\n".join(m.value for m in at.markdown) + "\n" + "\n".join(m.value for m in at.caption)
+    """გვერდის ტექსტი (markdown + caption), CSS-ის <style> ბლოკის გარეშე."""
+    texts = [m.value for m in at.markdown if not m.value.startswith("<style>")]
+    return "\n".join(texts) + "\n" + "\n".join(m.value for m in at.caption)
 
 
 def keys(at: AppTest) -> set:
@@ -81,7 +92,7 @@ def test_full_flow_with_ask_human():
     text = page(at)
     assert "დაადასტურეთ 244₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
     assert "+14₾ (6%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
-    assert "ბარათზე დაიბლოკა 276₾" in text
+    assert "ბარათზე დაიბლოკა" in text and "276₾" in text
     assert "Firewall-მა დაბლოკა" in text  # store_a-ს injection, ნამდვილი დეტექტორით
     assert any(e.label == "რა ეწერა პროდუქტის ტექსტში" for e in at.expander)
 
@@ -123,6 +134,82 @@ def test_new_conversation_resets():
     at.button(key="example").click().run()
     at.button(key="new_chat").click().run()
     assert "example" in keys(at) and not at.chat_message
+
+
+# ---------- ისტორია და მანდატები (SQLite) ----------
+
+def paid_chat() -> AppTest:
+    """სრული ყიდვა (allow) → საუბარი და მანდატები ბაზაშია."""
+    at = app_with("ნაყიდია.")
+    start(at)
+    at.button(key="intent_yes").click().run()
+    assert "გადახდილია" in page(at)
+    return at
+
+
+def test_history_saves_and_reopens_chat():
+    at = paid_chat()
+    chat_id = at.session_state["chat_id"]
+    [row] = history.list_chats()
+    assert row.id == chat_id and row.status == "paid" and row.title.startswith("შვილს ზამთრის ქურთუკი")
+
+    at.button(key="new_chat").click().run()  # ახალი საუბარი: ძველი სიაში რჩება
+    assert not at.chat_message and f"chat_{chat_id}" in keys(at)
+
+    at.button(key=f"chat_{chat_id}").click().run()  # ძველის გახსნა: მხოლოდ სანახავად
+    text = page(at)
+    assert "შენახული საუბარი" in text and "გადახდილია" in text and "ord_" in text
+    assert at.chat_message[-1].markdown[0].value == "ნაყიდია."
+    assert not at.chat_input and "intent_yes" not in keys(at)
+
+    at.button(key="back_live").click().run()
+    assert "example" in keys(at) and "შენახული საუბარი" not in page(at)
+
+
+def test_mandates_page_lists_confirmed_and_verifies():
+    at = paid_chat()
+    at.switch_page("pages/mandates.py").run()
+    assert not at.exception
+    text = page(at)
+    assert "ჩემი მანდატები" in text and "ხელმოწერა შემოწმებულია" in text
+    assert "250₾" in text and "244₾" in text and "ბავშვთა სამყარო" in text and "ნინო ბერიძე" in text
+
+    [rec] = history.confirmed_mandates()
+    assert rec.intent["approved_by"] and rec.carts and rec.payment["status"] == "captured"
+    at.button(key=f"open_{rec.chat_id}_0").click().run()  # „საუბრის გახსნა" → „აგენტი"
+    assert "example" not in keys(at) and at.chat_message
+
+
+def test_unconfirmed_intent_is_not_a_mandate():
+    at = app_with("კარგი.")
+    start(at)  # მიზანი შედგა, მაგრამ არ დაგვიდასტურებია
+    assert history.list_chats()[0].status == "waiting"
+    assert history.confirmed_mandates() == []
+    at.switch_page("pages/mandates.py").run()
+    assert "ჯერ დადასტურებული მანდატი არ გაქვთ" in page(at)
+
+
+@pytest.mark.parametrize("path, title", [("pages/security.py", "უსაფრთხოება"), ("pages/about.py", "ჩვენ შესახებ")])
+def test_static_pages(path, title):
+    at = app_with("x")
+    at.switch_page(path).run()
+    assert not at.exception and title in page(at) and "new_chat" in keys(at)
+
+
+def test_session_roundtrip_and_status():
+    s = Session(trace_id="tr_1", products={("store_a", "A01"): {"title_ka": "ქურთუკი"}}, blocked={("store_a", "A01")},
+                events=[{"kind": "intent_rejected"}])
+    back = history.load_session(history.dump_session(s))
+    assert back.products == s.products and back.blocked == s.blocked and back.trace_id == "tr_1"
+    assert history.chat_status(back) == "cancelled"
+    assert history.title_of([("user", "  ძალიან   " + "გრძელი " * 20)]).endswith("…")
+
+
+def test_verdict_labels():
+    assert verdict(None) == ("შემოწმება ვერ მოხერხდა", "info")
+    assert verdict({"valid": True, "reasons": []})[1] == "ok"
+    assert verdict({"valid": False, "reasons": [{"code": "MANDATE_SIGNATURE_INVALID"}]})[1] == "block"
+    assert verdict({"valid": False, "reasons": [{"code": "MANDATE_UNKNOWN"}]}) == ("ხელმოწერა სწორია · არქივი", "ok")
 
 
 # ---------- ფორმატირება და ჟურნალი ----------

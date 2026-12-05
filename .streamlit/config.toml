@@ -1,12 +1,55 @@
 # Streamlit-ის თემა და პარამეტრები (გაშვება პროექტის საქაღალდიდან)
+# ფერები დაწვრილებით: ui/styles/base.css (CSS ცვლადები). აქ მხოლოდ Streamlit-ის საკუთარი ელემენტებისთვის.
+
+[server]
+# ui/static/ → /app/static/ (შრიფტები ლოკალურად, ინტერნეტის გარეშეც მუშაობს)
+enableStaticServing = true
+
 [theme]
 base = "light"
-primaryColor = "#0F766E"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F6F8"
+primaryColor = "#0284C7"            # Trust Blue: ღილაკები, ბმულები, აქტიური ელემენტები
+backgroundColor = "#F8FAFC"         # cool-gray ფონი
+secondaryBackgroundColor = "#F1F5F9"
 textColor = "#0F172A"
 borderColor = "#E2E8F0"
-baseRadius = "0.6rem"
+baseRadius = "0.75rem"
+font = "Noto Sans Georgian, sans-serif"
+headingFont = "Noto Sans Georgian, sans-serif"
+codeFont = "JetBrains Mono, monospace"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+
+# Noto Sans Georgian (variable 100–900) და JetBrains Mono (400–700), OFL ლიცენზია: ui/static/fonts/OFL-*.txt
+[[theme.fontFaces]]
+family = "Noto Sans Georgian"
+url = "app/static/fonts/NotoSansGeorgian-georgian.woff2"
+weight = "100 900"
+unicodeRange = "U+0589, U+10A0-10FF, U+1C90-1CBA, U+1CBD-1CBF, U+205A, U+2D00-2D2F, U+2E31"
+
+[[theme.fontFaces]]
+family = "Noto Sans Georgian"
+url = "app/static/fonts/NotoSansGeorgian-latin.woff2"
+weight = "100 900"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "Noto Sans Georgian"
+url = "app/static/fonts/NotoSansGeorgian-latin-ext.woff2"
+weight = "100 900"
+unicodeRange = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
+
+[[theme.fontFaces]]
+family = "JetBrains Mono"
+url = "app/static/fonts/JetBrainsMono-latin.woff2"
+weight = "400 700"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "JetBrains Mono"
+url = "app/static/fonts/JetBrainsMono-latin-ext.woff2"
+weight = "400 700"
+unicodeRange = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
 
 [client]
 toolbarMode = "minimal"
