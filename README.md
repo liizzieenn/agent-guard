@@ -28,7 +28,7 @@ Audit log :8004 (audit/)  hash-chain
 | `mandate/` | Intent/Cart/Payment მანდატები, ხელმოწერა, ჯაჭვის შემოწმება | ✅ მზადაა, ტესტებით |
 | `common/` | კანონიკური JSON, HMAC, ID-ები, შეცდომის ფორმა | ✅ |
 | `contracts/` | კომპონენტებს შორის JSON მაგალითები (ერთადერთი წყარო) | ✅ v0.1 |
-| `firewall/` | Agent Firewall (inspect / decide / HITL) | 🚧 სტაბი |
+| `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2, ტესტებით |
 | `merchants/` | ორი mock ქართული მაღაზია MCP-ზე | 🚧 სტაბი |
 | `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | 🚧 სტაბი |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
