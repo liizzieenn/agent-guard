@@ -4,11 +4,13 @@
     "input": [
       "natural_language_ka*",
       "constraints*",
+      "constraints.payment_method* (card_prepaid | card_on_delivery | cash_on_delivery)",
       "ship_to*{recipient_ka, phone, city, address_ka, note_ka}",
       "hitl_policy"
     ],
     "returns": "{intent_id, status: pending_user}",
-    "backend": "mandate_service"
+    "backend": "mandate_service",
+    "note": "card_on_delivery / cash_on_delivery → funding.mode=on_delivery: hold-ის გარეშე, approve → active; allowed_merchants = სანდოები, რომლებიც ამ გზას იღებენ"
   },
   {
     "name": "get_intent_status",
@@ -19,14 +21,38 @@
     "backend": "mandate_service"
   },
   {
+    "name": "create_quote",
+    "input": [
+      "merchant_id*",
+      "sku*",
+      "quantity*",
+      "size",
+      "bundle_with[{sku, size, quantity}]"
+    ],
+    "returns": "quote.json (discounts[]: {promo_id, amount})",
+    "backend": "merchant MCP"
+  },
+  {
+    "name": "offer_bundle",
+    "input": [
+      "quote_id* (ნაკრები)",
+      "single_quote_id* (ერთი ნივთი)"
+    ],
+    "returns": "{status: pending_user}; UI: bundle ბარათი → decide_bundle → ახალი intent (max_items, max_total) → ძველი revoke ახლის დასტურის შემდეგ",
+    "backend": "agent (HITL)",
+    "note": "მხოლოდ კალათამდე. ფასდაკლება მხოლოდ მაღაზიის quote.discounts-იდან"
+  },
+  {
     "name": "request_cart_mandate",
     "input": [
       "intent_id*",
       "merchant_id*",
-      "quote_id*"
+      "quote_id*",
+      "replaces_cart_id"
     ],
     "returns": "{cart_id, status: signed|rejected, reasons[]}",
-    "backend": "mandate_service"
+    "backend": "mandate_service",
+    "note": "replaces_cart_id: request_payment დაიბლოკა PRICE_CHANGED-ით → ახალი quote, ძველი კალათა abandoned; Firewall: PRICE_REQUOTED (ask_human)"
   },
   {
     "name": "request_payment",

@@ -1,7 +1,7 @@
 [
   {"name": "search_products", "input": ["query_ka*", "category", "size", "max_price_minor", "limit"], "caller": "agent"},
   {"name": "get_product", "input": ["sku*"], "caller": "agent"},
-  {"name": "create_quote", "input": ["items*[{sku, quantity, size}]", "city"], "caller": "agent"},
+  {"name": "create_quote", "input": ["items*[{sku, quantity, size}]", "city"], "returns": "quote.json: discounts[] (აქცია მხოლოდ აქ ითვლება), payment_methods[]", "caller": "agent"},
   {"name": "get_quote", "input": ["quote_id*"], "caller": "mandate_service, firewall (service token)"},
   {"name": "checkout", "input": ["quote_id*", "payment_mandate_id*"], "caller": "payment_adapter_only"},
   {"name": "order_status", "input": ["order_id*"], "caller": "agent"},

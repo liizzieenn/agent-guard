@@ -125,7 +125,8 @@ def test_discover_lists_untrusted_and_intent_uses_trusted():
     run(a.send(s, "ქურთუკი მინდა"))
     found = s.events[0]["output"]
     assert [x["merchant_id"] for x in found["trusted"]] == ["store_a", "store_b"]
-    assert found["other"] == [{"merchant_id": "store_c", "name_ka": "კიდს აუთლეტი", "website": "kids-outlet.test"}]
+    assert found["other"] == [{"merchant_id": "store_c", "name_ka": "კიდს აუთლეტი", "website": "kids-outlet.test",
+                                   "payment_methods": ["card_prepaid", "card_on_delivery"]}]
     run(a.send(s, "ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას 12"))
     assert s.intent and s.intent["constraints"]["allowed_merchants"] == ["store_a", "store_b"]
 

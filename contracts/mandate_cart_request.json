@@ -1,5 +1,6 @@
 {
   "intent_id": "im_01JEXK3Z0000000000000000",
   "merchant_id": "store_b",
-  "quote_id": "q_b_7781"
+  "quote_id": "q_b_7781",
+  "replaces_cart_id": null
 }

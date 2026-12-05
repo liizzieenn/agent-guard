@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from agent.loop import Session
 from ui import db
+from ui.format import ORDER_DONE
 
 
 @dataclass
@@ -61,7 +62,8 @@ def dump_session(s: Session) -> dict:
     return {"user_id": s.user_id, "llm": json.loads(json.dumps(s.messages, default=_plain)), "trace_id": s.trace_id, "intent": s.intent, "quotes": s.quotes, "carts": s.carts,
             "payment": s.payment, "pending": s.pending, "events": s.events,
             "products": [[m, sku, p] for (m, sku), p in s.products.items()],
-            "blocked": [list(k) for k in s.blocked], "chosen_address": s.chosen_address, "ui_note": s.ui_note}
+            "blocked": [list(k) for k in s.blocked], "chosen_address": s.chosen_address, "ui_note": s.ui_note,
+            "bundle": s.bundle}
 
 
 def load_session(d: dict) -> Session:
@@ -70,12 +72,12 @@ def load_session(d: dict) -> Session:
                    events=d.get("events", []),
                    products={(m, sku): p for m, sku, p in d.get("products", [])},
                    blocked={(m, sku) for m, sku in d.get("blocked", [])},
-                   chosen_address=d.get("chosen_address"), ui_note=d.get("ui_note"))
+                   chosen_address=d.get("chosen_address"), ui_note=d.get("ui_note"), bundle=d.get("bundle"))
 
 
 def chat_status(s: Session) -> str:
     """paid | waiting | cancelled | open"""
-    if s.payment and s.payment.get("status") == "captured":
+    if s.payment and s.payment.get("status") in ORDER_DONE:
         return "paid"
     if s.pending:
         return "waiting"

@@ -7,6 +7,8 @@ v0.2-ისაა, რომ Mandate service-მა, Firewall-მა და ა�
                                        ask_human: requires_human, ელოდება /resume-ს
   POST /payments/{id}/resume {decision_id} → Firewall /verify (based_on, subject) → capture ან rejected_by_human
   GET  /payments/{id}
+  გადახდა კურიერთან (intent.funding.mode = on_delivery): TBC არ მონაწილეობს. Firewall-ის allow-ით იქმნება Payment
+  მანდატი და შეკვეთა სტატუსით pay_on_delivery (თანხას კურიერი იღებს).
 
 TODO (წევრი 3): TBC sandbox (TBC_MODE=sandbox), mock checkout გვერდი სატესტო ღილაკებით, /simulate,
 callback (body მხოლოდ {PaymentId} → ყოველთვის GET status), merchant checkout, refund-ები,
@@ -53,6 +55,14 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         except ServiceError as exc:  # Mandate service-მა Payment მანდატზე უარი თქვა → არ ვიხდით
             p.update(status="blocked", decision={"decision_id": decision["decision_id"], "verdict": "block",
                                                  "explanation_ka": exc.message_ka, "code": exc.code})
+            return public(p)
+        if pm["funding"]["mode"] == "on_delivery":  # კურიერთან: TBC არ მონაწილეობს, შეკვეთა Firewall-ის allow-ით
+            call(mandate, "POST", f"/mandates/payments/{pm['id']}/outcome", headers=svc_headers,
+                 json={"status": "pay_on_delivery"})
+            p.update(status="pay_on_delivery", payment_mandate_id=pm["id"], order_id=new_id("ord"),
+                     decision={"decision_id": decision["decision_id"], "verdict": "allow",
+                               "explanation_ka": decision.get("explanation_ka") or "შეკვეთა დაშვებულია."},
+                     provider={"mode": "on_delivery", "pay_id": None, "hold_id": None})
             return public(p)
         # mock: ბანკი მაშინვე ადასტურებს. sandbox-ში აქ იქნება /completion და GET status.
         call(mandate, "POST", f"/mandates/payments/{pm['id']}/outcome", headers=svc_headers,
@@ -112,7 +122,8 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                                                  "explanation_ka": "Firewall არ პასუხობს, გადახდა შეჩერებულია."})
             return public(p)
         p["decision"] = {"decision_id": d["decision_id"], "verdict": d["verdict"],
-                         "explanation_ka": d.get("explanation_ka", "")}
+                         "explanation_ka": d.get("explanation_ka", ""),
+                         "reason_codes": [r.get("code") for r in d.get("reasons") or []]}
         if d["verdict"] == "block":
             p["status"] = "blocked"
             return public(p)

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from common.crypto import sha256_hash
+from common.merchants import PAYMENT_METHODS_KA, payment_methods
 
 RULES_PATH = Path(__file__).resolve().parent.parent / "contracts" / "firewall_rules.json"
 
@@ -149,13 +150,22 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
     if not isinstance(total, int) or not isinstance(limit, int):
         add("OVER_BUDGET", "high", "ჯამი ან ლიმიტი აკლია.")
     else:
-        computed = sum(int(i["unit_price"]["amount_minor"]) * int(i.get("quantity") or 0)
-                       for i in items if isinstance(i.get("unit_price"), dict)) \
+        gross = sum(int(i["unit_price"]["amount_minor"]) * int(i.get("quantity") or 0)
+                    for i in items if isinstance(i.get("unit_price"), dict)) \
             + int(((cart.get("shipping") or {}).get("amount") or {}).get("amount_minor") or 0)
-        if computed != total:
-            add("TOTAL_MISMATCH", "high", f"ჯამი არ ემთხვევა: ნივთები+მიწოდება {gel(computed)}, კალათაში {gel(total)}.")
+        # აქციის ფასდაკლება (მაღაზიის quote-იდან, კალათაში ხელმოწერილი): უარყოფითი ან ჯამზე დიდი → TOTAL_MISMATCH
+        discounts = [d for d in cart.get("discounts") or [] if isinstance(d, dict)]
+        off = [(d.get("amount") or {}).get("amount_minor") for d in discounts]
+        bad_off = any(not isinstance(x, int) or x < 0 for x in off)
+        computed = gross - sum(x for x in off if isinstance(x, int))
+        if bad_off or computed < 0:
+            add("TOTAL_MISMATCH", "high", "ფასდაკლების ხაზი არასწორია.")
+        elif computed != total:
+            what = "ნივთები+მიწოდება−ფასდაკლება" if discounts else "ნივთები+მიწოდება"
+            add("TOTAL_MISMATCH", "high", f"ჯამი არ ემთხვევა: {what} {gel(computed)}, კალათაში {gel(total)}.")
         currencies = {currency, (c.get("max_total") or {}).get("currency")}
         currencies |= {(i.get("unit_price") or {}).get("currency") for i in items}
+        currencies |= {(d.get("amount") or {}).get("currency") for d in discounts}
         if len(currencies) != 1:
             add("CURRENCY_MISMATCH", "high", "ვალუტები ერთმანეთს არ ემთხვევა.")
         if total > limit:
@@ -183,6 +193,23 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
         add("PRICE_CHANGED", "high", f"შეთავაზება შეიცვალა ({cart_quote_id} → {fq.get('quote_id')}).")
     elif isinstance(total, int) and fresh_total != total:
         add("PRICE_CHANGED", "high", f"ფასი შეიცვალა: კალათაში {gel(total)}, ახლა {gel(fresh_total)}.")
+
+    # 6ა. ხელახალი შეთავაზება ფასის ცვლილების შემდეგ: ახალი ფასი ადამიანმა უნდა დაადასტუროს
+    if cart.get("replaces_cart_id"):
+        old = req.get("replaced_cart") or {}
+        old_total = (old.get("total") or {}).get("amount_minor")
+        if old.get("type") != "cart_mandate" or old.get("intent_id") != intent.get("id") \
+                or old.get("id") != cart["replaces_cart_id"] or not isinstance(old_total, int):
+            add("CHAIN_MISMATCH", "high", "ჩანაცვლებული კალათა ვერ მოიძებნა ან სხვა მიზანს ეკუთვნის.")
+        elif isinstance(total, int) and old_total != total:
+            add("PRICE_REQUOTED", "medium", f"ფასი შეიცვალა: {gel(old_total)} → {gel(total)}.")
+
+    # 6ბ. გადახდის გზა: მანდატში ხელმოწერილი გზა მაღაზიამ უნდა მიიღოს (რეესტრი და მაღაზიის ახალი quote)
+    method = c.get("payment_method") or "card_prepaid"
+    quoted = fq.get("payment_methods") if isinstance(fq.get("payment_methods"), list) else None
+    if method not in payment_methods(str(merchant_id)) or (quoted is not None and method not in quoted):
+        add("PAYMENT_METHOD_NOT_SUPPORTED", "high",
+            f"მაღაზია {merchant_id} გადახდის გზას „{PAYMENT_METHODS_KA.get(method, method)}“ არ იღებს.")
 
     # 7. ისტორია: აგენტის მონაცემები + Firewall-ის საკუთარი, მაქსიმუმი
     h = req.get("history") or {}
@@ -259,10 +286,13 @@ def explanation_ka(ev: Evaluation) -> str:
 
 def human_prompt(cart: dict, merchant_name_ka: str) -> dict:
     total = (cart.get("total") or {}).get("amount_minor", 0)
-    item = (cart.get("items") or [{}])[0]
+    items = cart.get("items") or [{}]
+    item = items[0]
     parts = [item.get("title_ka", "პროდუქტი")]
     if (item.get("attributes") or {}).get("size"):
         parts.append(f"{item['attributes']['size']} ზომა")
+    if len(items) > 1:
+        parts.append(f"+ {len(items) - 1} ნივთი")
     parts.append(merchant_name_ka)
     eta = _eta(cart)
     if eta:

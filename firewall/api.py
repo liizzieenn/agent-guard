@@ -66,6 +66,7 @@ class Loaded:
     cart: dict | None = None
     verify_errors: list[dict] = field(default_factory=list)
     fresh_quote: dict | None = None
+    replaced_cart: dict | None = None  # cart.replaces_cart_id-ის კალათა (ფასის ცვლილება → PRICE_REQUOTED)
 
 
 class DocSource(Protocol):
@@ -108,7 +109,8 @@ class MandateDocSource:
                                           (cart.get("quote") or {}).get("quote_id", ""))
         except Unavailable:
             fresh = None
-        return Loaded(intent=intent, cart=cart, verify_errors=errors, fresh_quote=fresh)
+        replaced = self._get(str(cart["replaces_cart_id"])) if cart.get("replaces_cart_id") else None
+        return Loaded(intent=intent, cart=cart, verify_errors=errors, fresh_quote=fresh, replaced_cart=replaced)
 
 
 def default_source() -> MandateDocSource:
@@ -280,7 +282,8 @@ def create_app(*, source: DocSource | None = None, clock: Clock = utcnow,
         intent, cart = loaded.intent, loaded.cart
         unavailable = [e for e in loaded.verify_errors if e.get("code") == "VERIFIER_UNAVAILABLE"]
         body = {"action": req.action, "intent_mandate": intent, "cart_mandate": cart,
-                "fresh_quote": loaded.fresh_quote, "refund_request": req.refund_request}
+                "fresh_quote": loaded.fresh_quote, "replaced_cart": loaded.replaced_cart,
+                "refund_request": req.refund_request}
         trace_id = req.trace_id or (cart or {}).get("trace_id")
         with st.lock:
             ctx = _context(req, loaded, now)

@@ -10,7 +10,7 @@ from agent.loop import Session
 from ui import stores
 from ui.components.address import address_card, can_change, change_panel
 from ui.components.icons import icon
-from ui.format import day, deadline, gel, store
+from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
 from ui.state import act, last_cart, paid, require_user
 
@@ -19,11 +19,19 @@ def title(icon_name: str, text: str) -> None:
     md(f'<div class="ag-title">{icon(icon_name)}<span>{esc(text)}</span></div>')
 
 
+def _item_text(item: dict) -> str:
+    size = item.get("attributes", {}).get("size") or item.get("size")
+    qty = f" × {item['quantity']}" if item.get("quantity", 1) > 1 else ""
+    return esc(item["title_ka"]) + (f", ზომა {esc(size)}" if size else "") + qty
+
+
 def cart_rows(cart: dict) -> list[tuple[str, str]]:
-    item = cart["items"][0]
-    size = item.get("attributes", {}).get("size")
-    return [("ნივთი", esc(item["title_ka"]) + (f", ზომა {esc(size)}" if size else "")),
-            ("მაღაზია", esc(cart["merchant"]["name_ka"])),
+    """კალათის ხაზები: ყველა ნივთი, აქციის ფასდაკლება (მაღაზიის quote-იდან), მაღაზია, მიწოდება, მისამართი."""
+    items = cart["items"]
+    rows = [("ნივთი" if len(items) == 1 else f"ნივთი {n}", _item_text(item)) for n, item in enumerate(items, 1)]
+    rows += [("ფასდაკლება", f'{esc(d["title_ka"])} · <b class="ag-num">−{gel(d["amount"])}</b>')
+             for d in cart.get("discounts") or []]
+    return rows + [("მაღაზია", esc(cart["merchant"]["name_ka"])),
             ("მიწოდება", esc(day(cart["shipping"]["delivery_eta"]))),
             ("მისამართი", address_html(cart["shipping"].get("address")))]
 
@@ -46,6 +54,25 @@ def store_card(agent, p: dict) -> None:
             act(agent.decide_store, False)
 
 
+def bundle_card(agent, p: dict) -> None:
+    """აქციის ნაკრები: აგენტი თავისით არაფერს ამატებს, მეორე ნივთს მხოლოდ ეს ღილაკი წყვეტს."""
+    q = p["quote"]
+    rows = [("აქცია", f"<b>{esc(p['title_ka'])}</b>")]
+    rows += [("დაემატება", _item_text(i)) for i in p.get("extra_items", [])]
+    rows += [("ერთი ნივთი", money(p["single_total"])),
+             ("ნაკრებით", f'{money(q["total"], bold=True)} · დაზოგავთ <b class="ag-num">{gel(p["saved"])}</b>')]
+    with st.container(key="card_bundle"):
+        title("tag", "ნაკრები ფასდაკლებით")
+        kv(rows)
+        st.caption("ფასდაკლება მაღაზიის ოფიციალური შეთავაზებიდანაა. თუ დაეთანხმებით, მიზანი განახლდება "
+                   "(მეტი ნივთი და ახალი ბიუჯეტი) და ახალ მიზანს ბარათზე დაადასტურებთ.")
+        a, b, _ = st.columns([2, 2, 1])
+        if a.button("დიახ, ნაკრები", type="primary", key="bundle_yes", width="stretch"):
+            act(agent.decide_bundle, True)
+        if b.button("არა, მხოლოდ ერთი", key="bundle_no", width="stretch"):
+            act(agent.decide_bundle, False)
+
+
 def intent_card(agent, intent: dict) -> None:
     c = intent["constraints"]
     hints = c.get("item_hints", {})
@@ -55,12 +82,15 @@ def intent_card(agent, intent: dict) -> None:
             ("რაოდენობა", f"მაქსიმუმ {c.get('max_items', 1)} ცალი"),
             ("მაღაზიები", esc(", ".join(store(m) for m in c["allowed_merchants"]))),
             ("მიწოდების ვადა", esc(deadline(c.get("deliver_by")))),
-            ("მისამართი", address_html(intent.get("ship_to")))]
+            ("მისამართი", address_html(intent.get("ship_to"))),
+            ("გადახდა", esc(payment_method(c.get("payment_method"))))]
     funding = intent.get("funding", {})
     if funding.get("mode") == "preauth_hold":
         hold = (f"{money(funding.get('hold_amount'), bold=True)} "
                 '<span class="ag-muted">· ჩამოიჭრება მხოლოდ ზუსტი ფასი</span>')
         rows.append(("ბარათზე დაიბლოკება", hold))
+    elif funding.get("mode") == "on_delivery":
+        rows.append(("ბარათზე დაიბლოკება", '<span class="ag-muted">არაფერი · თანხას კურიერი მიიღებს</span>'))
     with st.container(key="card_intent"):
         title("shield-check", "დაადასტურეთ მიზანი და მისამართი")
         md(f'<div class="ag-quote">„{esc(intent["natural_language_ka"])}“</div>')
@@ -91,8 +121,11 @@ def payment_card(agent, s: Session, payment: dict) -> None:
     prompt = payment.get("human_prompt") or {}
     decision = payment.get("decision") or {}
     amount = payment.get("amount")
-    cart = last_cart(s)
+    cart = s.carts.get(payment.get("cart_id", "")) or last_cart(s)
     rows = cart_rows(cart) if cart else []
+    old = s.carts.get((cart or {}).get("replaces_cart_id") or "")
+    if old and old.get("total") != cart.get("total"):  # ფასი შეიცვალა: ძველი ჯამი ძველ კალათაშია
+        rows.insert(0, ("ფასი შეიცვალა", f'{money(old["total"])} → <b class="ag-num">{gel(cart["total"])}</b>'))
     if s.intent and amount:
         limit = s.intent["constraints"]["max_total"]["amount_minor"]
         over = amount["amount_minor"] - limit
@@ -116,14 +149,22 @@ def payment_card(agent, s: Session, payment: dict) -> None:
 
 def done_card(s: Session) -> None:
     p = s.payment or {}
-    cart = last_cart(s)
+    cart = s.carts.get(p.get("cart_id", "")) or last_cart(s)
     rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
+    on_delivery = p.get("status") == "pay_on_delivery"
+    method = ((s.intent or {}).get("constraints") or {}).get("payment_method")
+    if on_delivery:
+        rows.append(("გადახდა", esc(payment_method(method))))
     with st.container(key="card_done"):
-        title("check", "გადახდილია")
+        title("check", "შეკვეთილია, გადახდა კურიერთან" if on_delivery else "გადახდილია")
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
-        st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
-                   "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+        if on_delivery:
+            st.caption("ბარათიდან არაფერი ჩამოჭრილა. თანხას კურიერი მიიღებს მიწოდებისას. "
+                       "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+        else:
+            st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
+                       "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
 
 
 def firewall_alerts(s: Session) -> None:
@@ -167,5 +208,7 @@ def action_cards(agent, s: Session) -> None:
         funding_card(agent, p["hold"])
     elif p["kind"] == "payment":
         payment_card(agent, s, p["payment"])
+    elif p["kind"] == "bundle":
+        bundle_card(agent, p)
     if can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
         change_panel(agent, s)

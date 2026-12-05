@@ -21,12 +21,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from common.merchants import merchant_name, merchant_website
+from common.merchants import PAYMENT_METHODS_KA, merchant_name, merchant_website, payment_methods
 
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
 
 MAX_STEPS = 20
+ORDER_DONE = {"captured", "pay_on_delivery"}  # გადახდილია ან შეკვეთა გაფორმდა (გადახდა კურიერთან)
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
 
 LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
@@ -37,6 +38,7 @@ PENDING_TEXT = {
     "funding": "დაადასტურეთ ბარათი ბანკის გვერდზე, მერე გავაგრძელებ.",
     "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
+    "bundle": "ამ ნივთზე აქციაა ნაკრებით. გადაწყვიტეთ, გინდათ თუ არა მეორე ნივთიც.",
     "address": "წინა ყიდვიდან შენახული მისამართი გაქვთ. გამოვიყენო, თუ სხვაზე მოგიტანოთ?",
 }
 ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
@@ -64,8 +66,13 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "delivery_note_ka": {"type": "string", "description": "კურიერისთვის შენიშვნა (არასავალდებულო)"},
              "use_saved_address": {"type": "boolean",
                                    "description": "true: მომხმარებლის მიერ UI-ში არჩეული შენახული მისამართი. "
-                                                  "მაშინ მისამართის ველებს ნუ გამოგზავნი."}},
-             "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items"]}},
+                                                  "მაშინ მისამართის ველებს ნუ გამოგზავნი."},
+             "payment_method": {"type": "string", "enum": list(PAYMENT_METHODS_KA),
+                                "description": "მომხმარებლის არჩეული გადახდის გზა: card_prepaid = ბარათით წინასწარ, "
+                                               "card_on_delivery = ბარათით კურიერთან, cash_on_delivery = ნაღდით "
+                                               "კურიერთან. ჰკითხე, არ გამოიცნო."}},
+             "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items",
+                          "payment_method"]}},
         {"name": "offer_saved_address",
          "description": "მომხმარებლის შენახული მისამართის შეთავაზება (წინა ყიდვიდან). მომხმარებელი UI-ში ირჩევს: "
                         "ეს მისამართი თუ სხვა. გამოიძახე მისამართის კითხვის ნაცვლად, თუ მომხმარებელს ჯერ არ უთქვამს.",
@@ -88,13 +95,31 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
         {"name": "get_product", "description": "პროდუქტის დეტალები.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "sku": {"type": "string"}}, "required": ["merchant_id", "sku"]}},
-        {"name": "create_quote", "description": "ფასის შეთავაზება მაღაზიიდან არჩეულ ნივთზე.",
+        {"name": "create_quote",
+         "description": "ფასის შეთავაზება მაღაზიიდან არჩეულ ნივთზე. bundle_with: აქციის ნაკრების სხვა ნივთები, მხოლოდ "
+                        "ზუსტი ფასის გასაგებად; კალათაში ნაკრები მხოლოდ მომხმარებლის თანხმობით (offer_bundle).",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "sku": {"type": "string"}, "size": {"type": "string"},
-             "quantity": {"type": "integer", "minimum": 1}}, "required": ["merchant_id", "sku", "quantity"]}},
-        {"name": "request_cart_mandate", "description": "კალათის მანდატი შეთავაზებაზე (quote_id).",
+             "quantity": {"type": "integer", "minimum": 1},
+             "bundle_with": {"type": "array", "items": {
+                 "type": "object", "additionalProperties": False, "properties": {
+                     "sku": {"type": "string"}, "size": {"type": "string"},
+                     "quantity": {"type": "integer", "minimum": 1}}, "required": ["sku"]}}},
+             "required": ["merchant_id", "sku", "quantity"]}},
+        {"name": "offer_bundle",
+         "description": "აქციის ნაკრების შეთავაზება მომხმარებლისთვის (ნაკრების quote_id და ერთი ნივთის quote_id, "
+                        "რომ დანაზოგი აჩვენოს). მომხმარებელი UI-ში წყვეტს; შეჩერდი და დაელოდე. მხოლოდ კალათამდე.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
-             "quote_id": {"type": "string"}}, "required": ["quote_id"]}},
+             "quote_id": {"type": "string", "description": "ნაკრების შეთავაზება (create_quote bundle_with-ით)"},
+             "single_quote_id": {"type": "string", "description": "მხოლოდ მთავარი ნივთის შეთავაზება"}},
+             "required": ["quote_id", "single_quote_id"]}},
+        {"name": "request_cart_mandate",
+         "description": "კალათის მანდატი შეთავაზებაზე (quote_id). თუ გადახდა PRICE_CHANGED-ით დაიბლოკა, ახალ "
+                        "შეთავაზებაზე გადაეცი replaces_cart_id = ძველი კალათის cart_id.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "quote_id": {"type": "string"},
+             "replaces_cart_id": {"type": "string", "description": "ძველი (ფასშეცვლილი) კალათის id"}},
+             "required": ["quote_id"]}},
         {"name": "request_payment", "description": "გადახდა ხელმოწერილ კალათაზე. Firewall ამოწმებს.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "cart_id": {"type": "string"}}, "required": ["cart_id"]}},
@@ -115,6 +140,7 @@ class Session:
     events: list[dict] = field(default_factory=list)  # ჟურნალი UI-სთვის
     user_id: str = "u_demo"          # შესული მომხმარებელი (UI); ხელმოწერით ჩაიწერება intent მანდატში
     trusted: list[str] | None = None  # მომხმარებლის სანდო მაღაზიები (UI ბაზიდან); None: ყველა, რაც აგენტს აქვს
+    bundle: dict | None = None       # ნაკრებზე თანხმობის შემდეგ: {quote_id, previous_intent} ახალი მიზნის დასტურამდე
     saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
     chosen_address: dict | None = None  # მომხმარებელმა UI-ში აირჩია; propose_intent(use_saved_address) იყენებს
     ui_note: str | None = None          # UI-ში მომხდარი (მაგ. მისამართის შეცვლა): LLM შემდეგ შეტყობინებაში ნახავს
@@ -165,27 +191,40 @@ class ShoppingAgent:
         """UI: მომხმარებელმა Intent-ის ბარათზე „ვადასტურებ" ან „არა" დააჭირა."""
         assert s.pending and s.pending["kind"] == "intent"
         s.pending = None
+        bundle, s.bundle = s.bundle, None
         if not approve:
             s.log("intent_rejected")
+            if bundle:  # ნაკრების მიზანი არ დადასტურდა: ძველი მიზანი ისევ მოქმედებს
+                self.guard.revoke(s.require_intent()["id"])
+                s.intent = self.guard.get_mandate(bundle["previous_intent"])
+                return await self.send(s, "[UI] მომხმარებელმა ნაკრების მიზანი არ დაადასტურა. გააგრძელე ძველი მიზნით, "
+                                          "მხოლოდ თავდაპირველი ნივთით.")
             return await self.send(s, "[UI] მომხმარებელმა მიზანი არ დაადასტურა.")
         s.intent = self.guard.approve_intent(s.require_intent()["id"])
         s.log("intent_approved", intent_id=s.intent["id"])
+        hint = " გააგრძელე ძებნა."
+        if bundle:  # ახალი მიზანი დადასტურდა: ძველს ვაუქმებთ (hold თავისუფლდება)
+            self.guard.revoke(bundle["previous_intent"])
+            self.guard.release_hold(bundle["previous_intent"])  # ძველი მიზნის დაბლოკილი თანხა თავისუფლდება
+            s.log("intent_replaced", old=bundle["previous_intent"], new=s.intent["id"])
+            hint = f' გააგრძელე ნაკრების შეთავაზებით: request_cart_mandate(quote_id="{bundle["quote_id"]}").'
         if s.intent_status == "awaiting_funds":  # PREAUTH_MODE=intent: hold მაქსიმალურ თანხაზე
             hold = self.guard.create_hold(s.intent["id"])
             s.log("hold", hold=hold)
             s.intent = self.guard.get_mandate(s.intent["id"])
             if s.intent_status != "active":
-                s.pending = {"kind": "funding", "hold": hold}
+                s.pending = {"kind": "funding", "hold": hold, "hint": hint}
                 return "ბარათის დასადასტურებლად გადადით ბანკის გვერდზე. დადასტურების შემდეგ გავაგრძელებ."
-        return await self.send(s, f"[UI] მომხმარებელმა მიზანი დაადასტურა ({s.intent['id']}). გააგრძელე ძებნა.")
+        return await self.send(s, f"[UI] მომხმარებელმა მიზანი დაადასტურა ({s.intent['id']}).{hint}")
 
     async def funding_done(self, s: Session, _: bool = True) -> str:
         """UI: მომხმარებელი ბანკის გვერდიდან დაბრუნდა. ვამოწმებთ, hold დადასტურდა თუ არა."""
         assert s.pending and s.pending["kind"] == "funding"
         s.intent = self.guard.get_mandate(s.require_intent()["id"])
         if s.intent_status == "active":
+            hint = s.pending.get("hint") or " გააგრძელე ძებნა."
             s.pending = None
-            return await self.send(s, "[UI] ბარათი დადასტურდა, თანხა დაბლოკილია. გააგრძელე ძებნა.")
+            return await self.send(s, "[UI] ბარათი დადასტურდა, თანხა დაბლოკილია." + hint)
         if s.intent_status == "awaiting_funds":
             return "ბანკს ჯერ არ დაუდასტურებია. სცადეთ ცოტა ხანში."
         s.pending = None
@@ -218,6 +257,47 @@ class ShoppingAgent:
         s.log("store_declined", merchant_id=mid)
         return await self.send(s, f"[UI] მომხმარებელმა „{name}“ არ დაამატა. გააგრძელე მხოლოდ მის სანდო მაღაზიებში.")
 
+    async def decide_bundle(self, s: Session, approve: bool) -> str:
+        """UI: აქციის ნაკრებზე მომხმარებლის პასუხი. თანხმობისას ახალი მიზანი (მეტი ნივთი, ახალი ბიუჯეტი), რომელსაც
+        მომხმარებელი ბარათზე ადასტურებს; ძველი მიზანი უქმდება მხოლოდ ახლის დასტურის შემდეგ (approve_intent)."""
+        assert s.pending and s.pending["kind"] == "bundle"
+        p, s.pending = s.pending, None
+        if not approve:
+            s.log("bundle_declined", promo_id=p["promo_id"])
+            return await self.send(s, "[UI] მომხმარებელმა ნაკრებზე უარი თქვა. გააგრძელე მხოლოდ თავდაპირველი ნივთით "
+                                      f"(quote_id=\"{p['single_quote_id']}\"); მეორე ნივთს არ დაამატო.")
+        old = s.require_intent()
+        if self._fits(old, p["quote"]):  # ნაკრები ძველ მიზანშიც ეტევა: ახალი მიზანი არ სჭირდება
+            s.log("bundle_accepted", promo_id=p["promo_id"], new_intent=False)
+            return await self.send(s, "[UI] მომხმარებელი ნაკრებს დაეთანხმა. გააგრძელე: "
+                                      f"request_cart_mandate(quote_id=\"{p['quote_id']}\").")
+        q = p["quote"]
+        c = dict(old["constraints"])
+        qty = sum(i["quantity"] for i in q["items"])
+        c["max_items"] = max(c.get("max_items", 1), qty)
+        c["categories"] = list(dict.fromkeys(c["categories"] + [i["category"] for i in q["items"]]))
+        total = q["total"]["amount_minor"]
+        c["max_total"] = {**c["max_total"], "amount_minor": max(c["max_total"]["amount_minor"], -(-total // 100) * 100)}
+        c["item_hints"] = {**c.get("item_hints", {}), "query_ka": p["title_ka"]}
+        c = {k: v for k, v in c.items() if v is not None}
+        body = {"natural_language_ka": f"{old['natural_language_ka']} (+ ნაკრები: {p['title_ka']})",
+                "constraints": c, "ship_to": old["ship_to"], "hitl_policy": old.get("hitl_policy") or {},
+                "user_id": s.user_id, "trace_id": old["trace_id"]}
+        new = self.guard.propose_intent(body)
+        s.bundle = {"quote_id": p["quote_id"], "previous_intent": old["id"]}
+        s.intent = new
+        s.pending = {"kind": "intent", "intent": new}
+        s.log("bundle_accepted", promo_id=p["promo_id"], new_intent=True)
+        return ("ნაკრებისთვის მიზანი განვაახლე: რაოდენობა და ბიუჯეტი გაიზარდა. გადაამოწმეთ ბარათზე და დაადასტურეთ. "
+                "სანამ არ დაადასტურებთ, ძველი მიზანი მოქმედებს.")
+
+    @staticmethod
+    def _fits(intent: dict, quote: dict) -> bool:
+        c = intent["constraints"]
+        return (sum(i["quantity"] for i in quote["items"]) <= c.get("max_items", 1)
+                and {i["category"] for i in quote["items"]} <= set(c["categories"])
+                and quote["total"]["amount_minor"] <= c["max_total"]["amount_minor"])
+
     async def choose_address(self, s: Session, address_id: str | None) -> str:
         """UI: შენახული მისამართის ბარათზე პასუხი. None: სხვა მისამართი სურს."""
         assert s.pending and s.pending["kind"] == "address"
@@ -237,7 +317,7 @@ class ShoppingAgent:
         """UI: მომხმარებელმა დადასტურებული მიზნის მისამართი შეცვალა (გადახდამდე). ძველი მიზანი და მისი
         კალათები უქმდება, ბარათზე დაბლოკილი თანხა თავისუფლდება, ახალი მიზანი ახალი მისამართით დასტურს ელოდება."""
         old = s.require_intent()
-        if s.payment and s.payment.get("status") == "captured":
+        if s.payment and s.payment.get("status") in ORDER_DONE:
             raise ToolError("გადახდის შემდეგ მისამართი აღარ იცვლება.")
         if s.pending and s.pending["kind"] not in CHANGE_ADDRESS_DURING:
             raise ToolError("ჯერ უპასუხეთ ღია შეკითხვას.")
@@ -249,7 +329,7 @@ class ShoppingAgent:
         self.guard.revoke(old["id"], missing_ok=True)
         self.guard.release_hold(old["id"])
         s.log("address_changed", old_intent_id=old["id"], ship_to=ship_to)
-        s.quotes, s.carts, s.payment = {}, {}, None
+        s.quotes, s.carts, s.payment, s.bundle = {}, {}, None, None
         body = {"natural_language_ka": old["natural_language_ka"], "constraints": old["constraints"],
                 "hitl_policy": old.get("hitl_policy"), "ship_to": ship_to, "user_id": s.user_id,
                 "trace_id": s.trace_id}
@@ -321,8 +401,10 @@ class ShoppingAgent:
             return self._inspect(s, a["merchant_id"], "get_product", p)
         if name == "create_quote":
             return await self._create_quote(s, a)
+        if name == "offer_bundle":
+            return self._offer_bundle(s, a)
         if name == "request_cart_mandate":
-            return self._request_cart(s, a["quote_id"])
+            return self._request_cart(s, a["quote_id"], a.get("replaces_cart_id"))
         if name == "request_payment":
             return self._request_payment(s, a["cart_id"])
         raise ToolError(f"unknown tool {name}")
@@ -333,13 +415,23 @@ class ShoppingAgent:
         hints = {"query_ka": a["query_ka"]}
         if a.get("size"):
             hints["size"] = a["size"]
+        method = a.get("payment_method")
+        if method not in PAYMENT_METHODS_KA:
+            raise ToolError("გადახდის გზა აკლია. ჰკითხე მომხმარებელს: ბარათით წინასწარ, ბარათით კურიერთან თუ "
+                            "ნაღდით კურიერთან?")
+        trusted = self.allowed(s)
         constraints = {
             "categories": [a["category"]], "item_hints": hints,
             "max_total": {"amount_minor": round(a["max_total_gel"] * 100), "currency": "GEL"},
-            "max_items": a["max_items"], "allowed_merchants": self.allowed(s),
+            "max_items": a["max_items"], "payment_method": method,
+            # ძებნა მხოლოდ იმ სანდო მაღაზიებში, რომლებიც არჩეულ გზას იღებენ
+            "allowed_merchants": [m for m in trusted if method in payment_methods(m)],
         }
-        if not constraints["allowed_merchants"]:
+        if not trusted:
             raise ToolError("მომხმარებელს სანდო მაღაზია არ აქვს. შესთავაზე suggest_store-ით ან სთხოვე, დაამატოს.")
+        if not constraints["allowed_merchants"]:
+            raise ToolError(f"სანდო მაღაზიებიდან არცერთი არ იღებს გადახდას „{PAYMENT_METHODS_KA[method]}“. "
+                            "უთხარი მომხმარებელს და ჰკითხე, აირჩევს თუ არა სხვა გზას.")
         if a.get("deliver_by"):
             constraints["deliver_by"] = f"{a['deliver_by']}T20:00:00Z"
         if a.get("use_saved_address"):
@@ -371,7 +463,8 @@ class ShoppingAgent:
         trusted = self.allowed(s)
         asked = {e.get("merchant_id") for e in s.events if e.get("kind") in ("store_suggested", "store_declined")}
         other = [m for m in self.merchants.ids if m not in trusted and m not in asked]
-        ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m)}
+        ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m),
+                         "payment_methods": payment_methods(m)}
         return {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
                 "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
 
@@ -398,14 +491,22 @@ class ShoppingAgent:
         return {"status": "pending_user", "note": "მომხმარებელი UI-ში ირჩევს მისამართს. შეჩერდი და დაელოდე."}
 
     def _inspect(self, s: Session, merchant_id: str, tool: str, product: dict) -> dict:
-        text_fields = {k: v for k, v in product.items() if k.endswith("_ka") and isinstance(v, str)}
+        text_fields: dict[str, Any] = {k: v for k, v in product.items() if k.endswith("_ka") and isinstance(v, str)}
+        promos = [pr for pr in product.get("promotions") or [] if isinstance(pr, dict)]
+        if promos:  # აქციის ტექსტიც მაღაზიის ტექსტია: Firewall-ზე გადის
+            text_fields["promotions"] = [{"title_ka": str(pr.get("title_ka", ""))} for pr in promos]
         res = self.guard.inspect({
             "trace_id": s.trace_id, "intent_id": s.require_intent()["id"],
             "source": {"kind": "mcp_tool_result", "merchant_id": merchant_id, "tool": tool, "ref": product.get("sku")},
             "content": text_fields,
         })
         # მაღაზიის სახელი რეესტრიდან (არა მაღაზიის ტექსტიდან), რომ აგენტმა მომხმარებელს სახელით უთხრას
-        clean = {**product, **(res.get("sanitized_content") or {}), "merchant_name_ka": merchant_name(merchant_id)}
+        sanitized = dict(res.get("sanitized_content") or {})
+        titles = sanitized.pop("promotions", None) or []
+        clean = {**product, **sanitized, "merchant_name_ka": merchant_name(merchant_id)}
+        if promos:
+            clean["promotions"] = [{**pr, "title_ka": (titles[i] if i < len(titles) else {}).get("title_ka", "")}
+                                   for i, pr in enumerate(promos)]
         key = (merchant_id, product["sku"])
         if res.get("verdict") == "blocked":
             s.blocked.add(key)
@@ -416,38 +517,67 @@ class ShoppingAgent:
         return clean
 
     async def _create_quote(self, s: Session, a: dict) -> dict:
-        key = (a["merchant_id"], a["sku"])
-        if key in s.blocked:
-            raise ToolError("ეს პროდუქტი Firewall-მა დაბლოკა და კალათაში ვერ მოხვდება.")
-        if key not in s.products:
-            raise ToolError("ჯერ ნახე პროდუქტი search_products ან get_product-ით.")
-        item = {"sku": a["sku"], "quantity": a["quantity"]}
-        if a.get("size"):
-            item["size"] = a["size"]
+        items = []
+        for x in [{"sku": a["sku"], "quantity": a["quantity"], "size": a.get("size")}] + list(a.get("bundle_with") or []):
+            k = (a["merchant_id"], x["sku"])
+            if k in s.blocked:
+                raise ToolError(f"პროდუქტი {x['sku']} Firewall-მა დაბლოკა და კალათაში ვერ მოხვდება.")
+            if k not in s.products:
+                raise ToolError(f"ჯერ ნახე პროდუქტი {x['sku']} search_products ან get_product-ით.")
+            item = {"sku": x["sku"], "quantity": int(x.get("quantity") or 1)}
+            if x.get("size"):
+                item["size"] = x["size"]
+            items.append(item)
         # ქალაქს ვიღებთ დადასტურებული მიზნიდან და არა LLM-ისგან
         city = s.require_intent()["ship_to"]["city"]
-        q = await self.merchants.call(a["merchant_id"], "create_quote", {"items": [item], "city": city})
+        q = await self.merchants.call(a["merchant_id"], "create_quote", {"items": items, "city": city})
         s.quotes[q["quote_id"]] = q
         keys = ("quote_id", "merchant_id", "items", "shipping", "total", "delivery_eta", "expires_at")
-        return {k: q[k] for k in keys}
+        out = {k: q[k] for k in keys}
+        if q.get("discounts"):  # სათაური მაღაზიის ტექსტია: LLM-ს მხოლოდ id და თანხა
+            out["discounts"] = [{"promo_id": d["promo_id"], "amount": d["amount"]} for d in q["discounts"]]
+        return out
 
-    def _request_cart(self, s: Session, quote_id: str) -> dict:
+    def _offer_bundle(self, s: Session, a: dict) -> dict:
+        q, single = s.quotes.get(a["quote_id"]), s.quotes.get(a["single_quote_id"])
+        if q is None or single is None:
+            raise ToolError("უცნობი quote_id.")
+        intent = s.require_intent()
+        if any(c["intent_id"] == intent["id"] for c in s.carts.values()):
+            raise ToolError("კალათა უკვე შექმნილია: ნაკრების შეთავაზება მხოლოდ კალათამდეა შესაძლებელი.")
+        if not q.get("discounts") or len(q["items"]) < 2 or q["merchant_id"] != single["merchant_id"]:
+            raise ToolError("ეს შეთავაზება აქციის ნაკრები არ არის.")
+        promo_id = q["discounts"][0]["promo_id"]
+        product = s.products.get((q["merchant_id"], single["items"][0]["sku"]), {})
+        promo = next((pr for pr in product.get("promotions") or [] if pr.get("id") == promo_id), None)
+        title = (promo or {}).get("title_ka") or "აქციის ნაკრები"  # Firewall-ის გავლილი ტექსტი
+        extra = [i for i in q["items"] if i["sku"] not in {x["sku"] for x in single["items"]}]
+        saved = sum(d["amount"]["amount_minor"] for d in q["discounts"])
+        s.pending = {"kind": "bundle", "quote_id": q["quote_id"], "single_quote_id": single["quote_id"],
+                     "promo_id": promo_id, "title_ka": title, "quote": q, "single_total": single["total"],
+                     "extra_items": extra, "saved": {"amount_minor": saved, "currency": q["total"]["currency"]}}
+        s.log("bundle_offered", promo_id=promo_id, quote_id=q["quote_id"])
+        return {"status": "pending_user", "note": "მომხმარებელი UI-ში წყვეტს. შეჩერდი და დაელოდე."}
+
+    def _request_cart(self, s: Session, quote_id: str, replaces_cart_id: str | None = None) -> dict:
         q = s.quotes.get(quote_id)
         if q is None:
             raise ToolError("უცნობი quote_id.")
+        if replaces_cart_id and replaces_cart_id not in s.carts:
+            raise ToolError("replaces_cart_id: ასეთი კალათა ამ საუბარში არ არის.")
         mid = q["merchant_id"]
         for it in q["items"]:
             if (mid, it["sku"]) not in s.products or (mid, it["sku"]) in s.blocked:
                 raise ToolError(f"პროდუქტი {it['sku']} დაუშვებელია.")
         # Mandate service quote-ს თვითონ იღებს მაღაზიიდან; ჩვენ მხოლოდ id-ებს ვაგზავნით
-        res = self.guard.create_cart(s.require_intent()["id"], mid, quote_id)
+        res = self.guard.create_cart(s.require_intent()["id"], mid, quote_id, replaces_cart_id)
         if res["status"] == "signed":
             s.carts[res["cart_id"]] = res["cart"]
         return {"cart_id": res.get("cart_id"), "status": res["status"], "reasons": res.get("reasons", [])}
 
     def _refresh_intent(self, s: Session) -> None:
-        """გადახდის შემდეგ მიზნის სტატუსი იცვლება (captured → consumed); UI-ს ახალი state სჭირდება."""
-        if s.payment and s.payment.get("status") == "captured":
+        """გადახდის შემდეგ მიზნის სტატუსი იცვლება (captured / pay_on_delivery → consumed); UI-ს ახალი state სჭირდება."""
+        if s.payment and s.payment.get("status") in ORDER_DONE:
             s.intent = self.guard.get_mandate(s.require_intent()["id"])
 
     def _request_payment(self, s: Session, cart_id: str) -> dict:
@@ -460,12 +590,17 @@ class ShoppingAgent:
             s.pending = {"kind": "payment", "payment": res}
             return {"status": "requires_human", "explanation_ka": decision.get("explanation_ka"),
                     "note": "მომხმარებელი UI-ში ადასტურებს. შეჩერდი და დაელოდე."}
-        if res["status"] == "captured":
+        if res["status"] in ORDER_DONE:
             s.payment = res
             self._refresh_intent(s)
-        return {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),
-                "amount": res.get("amount"), "explanation_ka": decision.get("explanation_ka"),
-                "decline": res.get("decline")}
+        out = {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),
+               "amount": res.get("amount"), "explanation_ka": decision.get("explanation_ka"),
+               "reason_codes": decision.get("reason_codes", []), "decline": res.get("decline")}
+        if res["status"] == "blocked" and "PRICE_CHANGED" in out["reason_codes"]:
+            out["note"] = ("მაღაზიამ ფასი შეცვალა, ძველი ფასით კალათა აღარ გადაიხდება. აიღე ახალი create_quote იმავე "
+                           f"ნივთზე და გამოიძახე request_cart_mandate(quote_id, replaces_cart_id=\"{cart_id}\"). "
+                           "მომხმარებელს უთხარი ძველი და ახალი ფასი; ახალ ფასს ის დაადასტურებს.")
+        return out
 
 
 def _address_line(a: dict) -> str:

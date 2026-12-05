@@ -21,6 +21,7 @@ from agent.loop import Session
 from common import config
 from common.merchants import MERCHANTS, merchant_urls
 from ui import addresses, auth, history, stores
+from ui.format import ORDER_DONE
 
 COOKIE = "ag_session"
 
@@ -232,4 +233,4 @@ def last_cart(s: Session) -> dict | None:
 
 
 def paid(s: Session) -> bool:
-    return bool(s.payment and s.payment.get("status") == "captured")
+    return bool(s.payment and s.payment.get("status") in ORDER_DONE)
