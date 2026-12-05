@@ -1,14 +1,66 @@
-// პროდუქტების სია და კატეგორიები
-var cat="ყველა",term="";
-function cats(){var l=["ყველა"];PRODUCTS.forEach(function(p){if(l.indexOf(p.c)<0)l.push(p.c)});
-  $("cats").innerHTML="";l.forEach(function(c){var b=document.createElement("button");b.textContent=c;b.setAttribute("aria-pressed",c===cat);
-  b.onclick=function(){cat=c;cats();grid()};$("cats").appendChild(b)})}
-function grid(){var g=$("grid");g.innerHTML="";
-  var l=PRODUCTS.filter(function(p){return(cat==="ყველა"||p.c===cat)&&p.n.toLowerCase().indexOf(term)>=0});
-  if(!l.length){g.innerHTML='<div class="empty">ვერაფერი მოიძებნა. სცადე სხვა სიტყვა ან კატეგორია.</div>';return}
-  l.forEach(function(p){var d=document.createElement("article");d.className="p";
-    d.innerHTML='<div class="pic"></div><div class="b"><h3><button class="lnk"></button></h3><small></small><div class="row"><span class="price"></span><button class="add">დამატება</button></div></div>';
-    d.querySelector(".pic").appendChild(img(p.imgs[0],p.n));
-    d.querySelector(".lnk").textContent=p.n;d.querySelector("small").textContent=p.c;d.querySelector(".price").textContent=p.p+" ₾";
-    d.querySelector(".add").onclick=function(){cart[p.id]=(cart[p.id]||0)+1;save();draw();open_()};
-    d.querySelector(".pic").onclick=d.querySelector(".lnk").onclick=function(){show(p)};g.appendChild(d)})}
+// კატეგორიები, ძებნა და პროდუქტების ბადე
+
+const ALL_CATEGORIES = "ყველა";
+let activeCategory = ALL_CATEGORIES;
+let searchTerm = "";
+
+function renderCategories() {
+  const categories = [ALL_CATEGORIES, ...new Set(PRODUCTS.map((product) => product.category))];
+  const nav = $("categoryList");
+  nav.innerHTML = "";
+  categories.forEach((category) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = category;
+    button.setAttribute("aria-pressed", category === activeCategory);
+    button.onclick = () => {
+      activeCategory = category;
+      renderCategories();
+      renderProducts();
+    };
+    nav.appendChild(button);
+  });
+}
+
+function matchesFilters(product) {
+  const inCategory = activeCategory === ALL_CATEGORIES || product.category === activeCategory;
+  const text = (product.name + " " + product.category).toLowerCase();
+  return inCategory && text.includes(searchTerm);
+}
+
+function renderProducts() {
+  const grid = $("productGrid");
+  const products = PRODUCTS.filter(matchesFilters);
+  grid.innerHTML = "";
+
+  if (!products.length) {
+    grid.innerHTML = '<div class="empty">ვერაფერი მოიძებნა. სცადე სხვა სიტყვა ან კატეგორია.</div>';
+    return;
+  }
+
+  products.forEach((product) => {
+    const card = document.createElement("article");
+    card.className = "product-card";
+    card.innerHTML = `
+      <div class="product-card-photo"></div>
+      <div class="product-card-body">
+        <h3><button type="button" class="link-button"></button></h3>
+        <small class="muted"></small>
+        <div class="row">
+          <span class="price"></span>
+          <button type="button" class="add-button">დამატება</button>
+        </div>
+      </div>`;
+    card.querySelector(".product-card-photo").appendChild(createImage(product.images[0], product.name));
+    card.querySelector(".link-button").textContent = product.name;
+    card.querySelector("small").textContent = product.category;
+    card.querySelector(".price").textContent = formatPrice(product.price);
+    card.querySelector(".add-button").onclick = () => {
+      addToCart(product.id);
+      openCart();
+    };
+    card.querySelector(".product-card-photo").onclick = () => openProductModal(product);
+    card.querySelector(".link-button").onclick = () => openProductModal(product);
+    grid.appendChild(card);
+  });
+}
