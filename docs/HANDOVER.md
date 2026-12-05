@@ -1,18 +1,18 @@
 # Agent Guard: session summary (handover)
 
-Hackathon: GAIA, 5–6 Dec 2026. Repo: https://github.com/liizzieenn/agent-guard, branch **`mandate-v0.2`**. Latest commit: `f102f65`.
+Hackathon: GAIA, 5–6 Dec 2026. Repo: https://github.com/liizzieenn/agent-guard, branch **`mandate-v0.2`**. Latest commit: `d74bf4d`.
 Speak with the user (Otar) in **Georgian**.
 
 ## Team rules (must follow)
-- Commit and push **only when Otar says so** ("ატვირთე"), and **only to `mandate-v0.2`**. Never touch `main` or `magazia`, and never merge with main.
+- Commit and push **only when Otar says so** ("ატვირთე"), and **only to `mandate-v0.2`**. Never push to `main` or `magazia`.
 - `.env` (contains ANTHROPIC_API_KEY) must never be committed or printed. `data/` is gitignored.
 - Before a new feature: send a short plan (which files, what changes) and wait for OK. Otar sends feedback in batches.
 - Split code cleanly across files for the other developers, and always say which folder and file a change is in.
 - Claude never types passwords (no real or test account logins in the browser).
-- Lizi's (`claude/project-thread-*`) and Anri's (`magazia`) work is merged into `mandate-v0.2` with a merge commit.
+- Lizi's (`claude/project-thread-*`, then `main`) and Anri's (`magazia`) work is merged into `mandate-v0.2` with merge commits. Merging `main` into `mandate-v0.2` was approved once; ask Otar before doing it again.
 
 ## Team
-- **Otar:** UI, auth, stores, addresses, store integration; refund is next.
+- **Otar:** UI, auth, stores, addresses, store integration, refund (done).
 - **Lizi:** Firewall injection detector; price change re-confirmation, payment method, promotions (done, merged).
 - **Anri:** `my-store/` ("ყველაფერი"), a separate real online store, plus payment adapter v0.2 (TBC sandbox and refunds).
 
@@ -49,18 +49,24 @@ Speak with the user (Otar) in **Georgian**.
    - `on_delivery`;
    - `/holds/{id}/release`;
    - `reason_codes`;
-   - store checkout.
+   - store checkout;
+   - store refund.
+7. **Lizi's `main`** (merged, commit `4e3bb7f`): Firewall A15/B13, Solana devnet rail (`PAYMENT_MODE=solana`, needs `solders`), catalog, refund tool, landing page.
+8. **Refund in "ყველაფერი"** (commit `d74bf4d`, `payment_adapter/store_checkout.py` `refund()`, called from `/refunds` in `payment_adapter/api.py` after the Firewall allows)
+   - Before shipping (`awaiting_payment`, `new`, `confirmed`): the order is cancelled and the full amount returns to the card at once (status `refunded`). Partial refund is refused (`REFUND_PARTIAL_BEFORE_DELIVERY`).
+   - After delivery (within 14 days): a refund request goes to the store for all unrefunded items (status `refund_requested`). The store admin approves; the delivery fee is not refunded. Partial refund is refused (`REFUND_PARTIAL_NOT_SUPPORTED`).
+   - While the order is on its way: `REFUND_NOT_YET`. Over-refund is blocked by the Firewall (`REFUND_OVER_CAPTURED`).
+   - The agent passes the store session (`checkout={"account":...}`); the UI shows "დაბრუნება მოთხოვნილია".
 
 ## Running and checks
 - `scripts/run_all.sh` (Windows: `run_all.ps1`) starts everything, including my-store and the connector.
-- Tests: `pytest` gives 308 passed; `cd my-store && pytest` gives 35 passed. `pyright` is clean on the new code.
+- Tests: `pytest` gives 345 passed; `cd my-store && pytest` gives 35 passed. `pyright` is clean on the new code.
 - Old ruff warnings in Lizi's and Anri's files were left as they are.
 
 ## Next
-1. **Refund** (Otar's item). Anri's adapter has `POST /refunds` (Firewall `decide(action=refund)`), and the store has `/api/orders/{id}/refund-requests` and admin approval.
-   - Start with a plan for Otar and wait for his OK.
-2. Possible extras (from the feature list Otar gave earlier):
-   - personal preferences (size, brands, budget);
-   - a store comparison card;
-   - a firewall rule for fake discounts;
-   - a browser extension (search only).
+- Nothing is in progress. Possible extras (from the feature list Otar gave earlier); each needs a plan and Otar's OK first:
+  - personal preferences (size, brands, budget);
+  - a store comparison card;
+  - a firewall rule for fake discounts;
+  - a browser extension (search only).
+- Before a live demo, restart `scripts/run_all.sh` (running services may have old code).
