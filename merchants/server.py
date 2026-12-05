@@ -33,52 +33,52 @@ CATALOG = {
     ],
 }
 
-mcp = MCPServer(name=f"agent-guard-{STORE}", instructions=f"Georgian mock store {NAMES[STORE]} ({STORE}).")
+def build_server(store: str) -> MCPServer:
+    """ერთი მაღაზიის MCP სერვერი (ტესტებში in-memory გამოიყენება)."""
+    mcp = MCPServer(name=f"agent-guard-{store}", instructions=f"Georgian mock store {NAMES[store]} ({store}).")
 
+    def _products() -> list[dict]:
+        return [{**p, "merchant_id": store} for p in CATALOG[store]]
 
-def _products() -> list[dict]:
-    return [{**p, "merchant_id": STORE} for p in CATALOG[STORE]]
+    @mcp.tool()
+    def search_products(query_ka: str, category: str | None = None, size: str | None = None,
+                        max_price_minor: int | None = None, limit: int = 10) -> list[dict]:
+        """მაღაზიის კატალოგში ძებნა. Search this store's catalog."""
+        out = [p for p in _products()
+               if (not category or p["category"] == category) and (not size or size in p["sizes"])
+               and (max_price_minor is None or p["price"]["amount_minor"] <= max_price_minor)]
+        return out[:limit]
 
+    @mcp.tool()
+    def get_product(sku: str) -> dict:
+        """პროდუქტის სრული ინფორმაცია. Full product details."""
+        for p in _products():
+            if p["sku"] == sku:
+                return p
+        raise ValueError(f"unknown sku {sku}")
 
-@mcp.tool()
-def search_products(query_ka: str, category: str | None = None, size: str | None = None,
-                    max_price_minor: int | None = None, limit: int = 10) -> list[dict]:
-    """მაღაზიის კატალოგში ძებნა. Search this store's catalog."""
-    out = [p for p in _products()
-           if (not category or p["category"] == category) and (not size or size in p["sizes"])
-           and (max_price_minor is None or p["price"]["amount_minor"] <= max_price_minor)]
-    return out[:limit]
+    @mcp.tool()
+    def create_quote(items: list[dict], city: str = "თბილისი") -> dict:
+        """ფასის შეთავაზება (15 წუთი). items: [{sku, quantity, size}]."""
+        now = utcnow()
+        lines, days = [], 0
+        for it in items:
+            p = get_product(it["sku"])
+            days = max(days, p["delivery_days"])
+            lines.append({"sku": p["sku"], "quantity": int(it.get("quantity", 1)), "size": it.get("size"),
+                          "unit_price": p["price"]})
+        ship = 700 if store == "store_a" else 500
+        total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship
+        q = {"quote_id": f"q_{store[-1]}_{int(now.timestamp())}", "merchant_id": store, "items": lines,
+             "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": city},
+             "total": {"amount_minor": total, "currency": "GEL"},
+             "delivery_eta": (now + timedelta(days=days)).date().isoformat(),
+             "expires_at": iso(now + timedelta(minutes=15))}
+        q["quote_hash"] = sha256_hash(q)
+        return q
 
-
-@mcp.tool()
-def get_product(sku: str) -> dict:
-    """პროდუქტის სრული ინფორმაცია. Full product details."""
-    for p in _products():
-        if p["sku"] == sku:
-            return p
-    raise ValueError(f"unknown sku {sku}")
-
-
-@mcp.tool()
-def create_quote(items: list[dict], city: str = "თბილისი") -> dict:
-    """ფასის შეთავაზება (15 წუთი). items: [{sku, quantity, size}]."""
-    now = utcnow()
-    lines, days = [], 0
-    for it in items:
-        p = get_product(it["sku"])
-        days = max(days, p["delivery_days"])
-        lines.append({"sku": p["sku"], "quantity": int(it.get("quantity", 1)), "size": it.get("size"),
-                      "unit_price": p["price"]})
-    ship = 700 if STORE == "store_a" else 500
-    total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship
-    q = {"quote_id": f"q_{STORE[-1]}_{int(now.timestamp())}", "merchant_id": STORE, "items": lines,
-         "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": city},
-         "total": {"amount_minor": total, "currency": "GEL"},
-         "delivery_eta": (now + timedelta(days=days)).date().isoformat(),
-         "expires_at": iso(now + timedelta(minutes=15))}
-    q["quote_hash"] = sha256_hash(q)
-    return q
+    return mcp
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http", port=PORTS[STORE])
+    build_server(STORE).run(transport="streamable-http", port=PORTS[STORE])

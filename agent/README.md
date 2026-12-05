@@ -1,7 +1,15 @@
-# agent/ — Shopping Agent (ლიზი)
+# agent/ — Shopping Agent
 
-შემდეგი ნაბიჯი. გეგმა:
-- `agent/loop.py`: საკუთარი tool-use ციკლი Claude API-ზე (ფრეიმვორკების გარეშე), ქართული system prompt.
-- `agent/mcp_client.py`: MCP კლიენტი ორივე მაღაზიისთვის (STORE_A_MCP_URL, STORE_B_MCP_URL).
-- `agent/guard_tools.py`: propose_intent / request_cart_mandate / request_payment (contracts/mcp_tools_agent_guard.json).
-- ყოველი მაღაზიის tool-ის პასუხი ჯერ `POST /firewall/inspect`-ზე გადის; აგენტი მხოლოდ sanitized_content-ს ხედავს.
+საკუთარი tool-use ციკლი Claude Messages API-ზე (`claude-opus-5-5`), ფრეიმვორკის გარეშე.
+
+- `loop.py` — `ShoppingAgent` და `Session`. Tools: `propose_intent`, `search_products`, `get_product`,
+  `create_quote`, `request_cart_mandate`, `request_payment`.
+- `clients.py` — MCP კლიენტი მაღაზიებისთვის და HTTP კლიენტი Mandate/Firewall/Payment-ისთვის.
+- `prompts.py` — ქართული system prompt.
+- `cli.py` — ტერმინალიდან ცდა: `python -m agent.cli` (საჭიროა `ANTHROPIC_API_KEY` და გაშვებული სერვისები).
+
+დაცვის ფენები აგენტში:
+1. მაღაზიის ყოველი პასუხი → `POST /firewall/inspect`; LLM ხედავს მხოლოდ sanitized ტექსტს, დაბლოკილი SKU კალათაში ვერ ხვდება.
+2. ფასს LLM ვერ წერს: quote მაღაზიიდან მოდის და `quote_id`-ით იხსნება; კალათას Mandate service ხელს აწერს intent-ის ფარგლებში.
+3. დასტურამდე (intent) ძებნაც კი იბლოკება; `needs_human` / `ask_human` ციკლს აჩერებს და UI-ს გადასცემს (`Session.pending`).
+4. Claude-ის refusal-ზე ჩართულია server-side fallback (`fallbacks="default"`).

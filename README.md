@@ -32,7 +32,8 @@ Audit log :8004 (audit/)  hash-chain
 | `merchants/` | ორი mock ქართული მაღაზია MCP-ზე | 🚧 სტაბი |
 | `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | 🚧 სტაბი |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
-| `agent/`, `ui/` | აგენტი (Claude tool-use ციკლი, ფრეიმვორკის გარეშე) და Streamlit UI | 🚧 |
+| `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.1, ტესტებით |
+| `ui/` | Streamlit UI | 🚧 |
 
 ## მანდატები (mandate/)
 
