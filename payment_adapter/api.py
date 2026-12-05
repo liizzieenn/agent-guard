@@ -1,4 +1,4 @@
-"""Payment adapter v0.2 (პორტი 8003). TBC_MODE=mock (ნაგულისხმევი) | sandbox; PAYMENT_MODE=solana (devnet).
+"""Payment adapter v0.2 (პორტი 8003). TBC_MODE=mock (ნაგულისხმევი) | sandbox; PAYMENT_MODE=solana (devnet) | flitt.
 რეალური ფული და mainnet აკრძალულია.
 
 გაშვება: uvicorn payment_adapter.api:app --port 8003
@@ -20,8 +20,9 @@ PREAUTH_MODE=cart: hold არ არის; გადახდისას ი�
 GET /payments/{id}, GET /holds/{intent_id}   სტატუსი (არასაბოლოოზე პროვაიდერს ეკითხება)
 POST /holds/{intent_id}/release   გაუქმებული მიზანი (მაგ. მისამართის შეცვლა): დაბლოკილი თანხა თავისუფლდება
 POST /tbc/callback            body-ს არ ვენდობით: მხოლოდ PaymentId → GET status პროვაიდერთან
+POST /flitt/callback          იგივე Flitt-ისთვის (order_id → status/order_id)
 POST /refunds                 Firewall decide(action=refund) + /verify → პროვაიდერის cancel
-GET /pay/return               TBC-დან დაბრუნების გვერდი
+GET|POST /pay/return          TBC-დან / Flitt-დან დაბრუნების გვერდი
 
 შედეგები: Mandate-ს (/outcome), Firewall-ს (ხელმოწერილი /firewall/payment-events) და Audit-ს.
 """
@@ -45,7 +46,8 @@ from common.http import HttpClient
 from common.ids import new_id
 from common.merchants import MERCHANTS, merchant_checkout, site_url
 
-from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, SolanaDevnetProvider, TbcSandboxProvider
+from .providers import (STATUS_MAP, FlittSandboxProvider, MockProvider, Provider, ProviderError, SolanaDevnetProvider,
+                        TbcSandboxProvider)
 from .store_checkout import CheckoutError, StoreCheckout, last4
 
 AuditSink = Callable[[dict], None]
@@ -56,6 +58,7 @@ DECLINES_KA = {
                                      "სცადეთ სხვა ბარათი ან ავირჩიო უფრო იაფი ვარიანტი?"),
     "decline_suspected_fraud": ("ბანკმა გადახდა საეჭვოდ მიიჩნია და შეაჩერა.", "დაუკავშირდით თქვენს ბანკს."),
     "decline_chain_error": ("Solana devnet-მა ტრანზაქცია უარყო.", "სცადეთ თავიდან ცოტა ხანში."),
+    "flitt_1097": ("ბარათის გამცემმა ბანკმა გადახდა უარყო.", "სცადეთ სხვა ბარათი."),
 }
 
 
@@ -75,6 +78,8 @@ def default_provider() -> Provider:
             return MockProvider()
     if mode == "mock":
         return MockProvider()
+    if mode == "flitt":  # Flitt-ის საჯარო სატესტო მერჩანტი: გასაღებები არ სჭირდება
+        return FlittSandboxProvider()
     if mode == "sandbox":
         try:
             return TbcSandboxProvider(config.env("TBC_BASE_URL", "https://test-api.tbcbank.ge").strip().rstrip("/"),
@@ -84,7 +89,7 @@ def default_provider() -> Provider:
             print(f"[payment_adapter] TBC_MODE=sandbox ვერ ჩაირთო ({exc}). ვიყენებ mock-ს. "
                   "შეამოწმე: python -m payment_adapter.tbc_check", file=sys.stderr)
             return MockProvider()
-    raise RuntimeError(f"TBC_MODE must be mock or sandbox (or PAYMENT_MODE=solana), got {mode!r}")
+    raise RuntimeError(f"TBC_MODE must be mock or sandbox (or PAYMENT_MODE=solana|flitt), got {mode!r}")
 
 
 def http_audit(base_url: str, timeout: float = 1.0) -> AuditSink:
@@ -267,7 +272,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         try:
             res = prov.create(merchant_payment_id=hold_id, total_minor=amount["amount_minor"],
                               subtotal_minor=amount["amount_minor"], shipping_minor=0, currency=amount["currency"],
-                              return_url=f"{base}/pay/return?hold_id={hold_id}", callback_url=f"{base}/tbc/callback",
+                              return_url=f"{base}/pay/return?hold_id={hold_id}", callback_url=f"{base}{getattr(prov, 'callback_path', '/tbc/callback')}",
                               expiration_minutes=30)
         except ProviderError as exc:
             raise ServiceError("PROVIDER_UNAVAILABLE", "ბანკთან კავშირი ვერ დამყარდა", str(exc), status=503) from None
@@ -437,7 +442,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                                   subtotal_minor=sub, shipping_minor=pm["amount"]["amount_minor"] - sub,
                                   currency=pm["amount"]["currency"],
                                   return_url=f"{base}/pay/return?payment_id={p['payment_id']}",
-                                  callback_url=f"{base}/tbc/callback", expiration_minutes=12)
+                                  callback_url=f"{base}{getattr(prov, 'callback_path', '/tbc/callback')}", expiration_minutes=12)
                 p["provider"]["pay_id"], p["approval_url"] = res["pay_id"], res.get("approval_url")
                 prepare_capture(res["pay_id"], pm)
                 p["status"] = "pending_customer"
@@ -534,6 +539,11 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             refresh_payment(payments[ref[1]], bg)
         return {"ok": True}
 
+    @app.post("/flitt/callback")
+    def flitt_callback(body: dict, bg: BackgroundTasks) -> dict:
+        # Flitt სრულ შეკვეთას აგზავნის; არ ვენდობით, ვიღებთ მხოლოდ order_id-ს და სტატუსს Flitt-ს ვეკითხებით
+        return tbc_callback(CallbackBody(PaymentId=str(body.get("order_id") or "")), bg)
+
     @app.post("/admin/demo/decline")
     def demo_decline(body: dict) -> dict:
         """დემოს პანელი (მხოლოდ TBC_MODE=mock): ბანკი შემდეგ ჩამოჭრას (completion) უარყოფს. {"result_code": null} აუქმებს."""
@@ -543,8 +553,8 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         prov.force_next_decline(code)
         return {"ok": True, "next_decline": code}
 
-    @app.get("/pay/return", response_class=HTMLResponse)
-    def pay_return() -> str:
+    @app.api_route("/pay/return", methods=["GET", "POST"], response_class=HTMLResponse)
+    def pay_return() -> str:  # Flitt response_url-ზე POST-ით აბრუნებს
         return ("<!doctype html><meta charset='utf-8'><title>Agent Guard</title>"
                 "<p style='font-family:sans-serif'>ბანკის გვერდი დასრულდა. შეგიძლიათ დახუროთ ეს ფანჯარა "
                 "და დაბრუნდეთ Agent Guard-ში.</p>")

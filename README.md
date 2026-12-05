@@ -32,7 +32,7 @@ Audit log :8004 (audit/)  hash-chain ── chain head anchored on Solana devnet
 | `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2: injection დეტექტორი და წესები (ლიზი), ტესტებით |
 | `merchants/` | სამი mock მაღაზია MCP-ზე + `my_store.py`: connector ნამდვილ მაღაზიასთან | ✅ ტესტებით |
 | `my-store/` | „ყველაფერი" (ანრი): ცალკე ონლაინ მაღაზია, ანგარიშები, ადმინი, აქციები, გამოწერა, mock ბანკი | ✅ თავისი ტესტებით |
-| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox`; Solana devnet rail `PAYMENT_MODE=solana` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
+| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox`; Flitt სატესტო მერჩანტი `PAYMENT_MODE=flitt`; Solana devnet rail `PAYMENT_MODE=solana` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
 | `audit/` | hash-chain audit log, ჯაჭვის თავის anchoring Solana devnet-ზე, `/audit/verify` | ✅ ტესტებით (ჟურნალი მეხსიერებაში) |
 | `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
 | `landing/` | ქართული landing გვერდი (სტატიკური HTML/CSS, პორტი 8080), ღილაკი „სცადე დემო" → UI | ✅ |
@@ -233,6 +233,7 @@ Python x402 SVM client is new and unverified.
 |---|---|
 | მაღაზიები | „ყველაფერი“ ნამდვილი, ცალკე მომუშავე მაღაზიაა (ანრი); დანარჩენი სამი mock (MCP — რეალური პროტოკოლი) |
 | გადახდა | `TBC_MODE=mock` ნაგულისხმევად; `sandbox` TBC-ის სატესტო გარემოსთვის (მხოლოდ `test-api.tbcbank.ge`, ნამდვილი API კოდშივე დაბლოკილია; არასრული კონფიგით ავტომატურად mock). გასაღების შემოწმება გადახდის გარეშე: `python -m payment_adapter.tbc_check` |
+| Flitt | `PAYMENT_MODE=flitt`: ნამდვილი Flitt sandbox (TBC-ის რეკომენდაცია e-commerce-ისთვის), საჯარო სატესტო მერჩანტი 1549901, გასაღებების გარეშე. hold → ჩამოჭრა → დაბრუნება, callback `/flitt/callback`. სხვა merchant_id კოდშივე აკრძალულია. სატესტო ბარათები: `4444555511116666` წარმატება, `4444111155556666` უარი (ვადა/CVV ნებისმიერი) |
 | Solana | `PAYMENT_MODE=solana`: ნამდვილი devnet ტრანზაქციები (SOL, დემოს კურსით), ტესტებში სიმულირებული RPC |
 | LLM | რეალური (Claude API) |
 | მანდატები, Firewall, audit | რეალური ლოგიკა |

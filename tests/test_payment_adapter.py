@@ -4,6 +4,7 @@
 """
 import asyncio
 import copy
+import hashlib
 import json
 from typing import cast
 
@@ -420,3 +421,74 @@ def test_release_hold_frees_bank_preauth():
     [bank] = w.provider.payments.values()
     assert bank["authorized"] == 0 and bank["status"] == "Returned"
     assert err(w.pay.post("/holds/im_unknown/release")) == "HOLD_NOT_FOUND"
+
+
+# --- Flitt სატესტო მერჩანტი (MockTransport) ---
+
+def _flitt_status(order_status, capture_status=None, capture_amount=None, reversal=0, code=""):
+    info = json.dumps({"capture_status": capture_status, "capture_amount": capture_amount})
+    return {"response": {"response_status": "success", "order_status": order_status, "response_code": code,
+                         "reversal_amount": str(reversal), "additional_info": info}}
+
+
+def test_flitt_signature_matches_docs_example():
+    from payment_adapter.providers import flitt_signature
+    params = {"server_callback_url": "http://myshop/callback/", "order_id": "TestOrder2", "currency": "GEL",
+              "merchant_id": 1549901, "order_desc": "Test payment", "amount": 1000}
+    # docs.flitt.com/api/building-signature-ის სტრიქონი (იქვე მოყვანილი hash ამ სტრიქონს არ ემთხვევა;
+    # ცოცხალი API ჩვენს ხელმოწერას იღებს)
+    expected = hashlib.sha1(b"test|1000|GEL|1549901|Test payment|TestOrder2|http://myshop/callback/").hexdigest()
+    assert flitt_signature("test", params) == expected
+
+
+def test_flitt_refuses_non_test_merchant():
+    from payment_adapter.providers import FlittSandboxProvider
+    with pytest.raises(ValueError):
+        FlittSandboxProvider(merchant_id=1234567)
+
+
+def test_flitt_provider_flow():
+    from payment_adapter.providers import FlittSandboxProvider, flitt_signature
+    state = {"order": "created", "capture": None, "captured": None, "reversal": 0}
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)["request"]
+        assert body["merchant_id"] == 1549901 and body["signature"] == flitt_signature("test", body)
+        seen.append(req.url.path)
+        if req.url.path == "/api/checkout/url":
+            assert body["preauth"] == "Y" and body["amount"] == 30000
+            assert body["server_callback_url"] == "http://x/flitt/callback"
+            return httpx.Response(200, json={"response": {"response_status": "success",
+                                                          "checkout_url": "https://pay.flitt.com/c?token=t"}})
+        if req.url.path == "/api/capture/order_id":
+            state.update(capture="captured", captured=body["amount"] / 100)
+            return httpx.Response(200, json={"response": {"response_status": "success", "capture_status": "captured"}})
+        if req.url.path == "/api/reverse/order_id":
+            state["reversal"] += body["amount"]
+            return httpx.Response(200, json={"response": {"response_status": "success", "reverse_status": "approved"}})
+        return httpx.Response(200, json=_flitt_status(state["order"], state["capture"], state["captured"],
+                                                      state["reversal"]))
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://pay.flitt.com")
+    p = FlittSandboxProvider(http=http)
+    res = p.create(merchant_payment_id="hd_1", total_minor=30000, subtotal_minor=30000, shipping_minor=0,
+                   currency="GEL", return_url="http://x/pay/return", callback_url="http://x/flitt/callback",
+                   expiration_minutes=30)
+    assert res["pay_id"].startswith("ag-hd_1-") and res["approval_url"] == "https://pay.flitt.com/c?token=t"
+    assert p.get_status(res["pay_id"])["status"] == "Created"
+    state.update(order="approved", capture="hold", captured=0.0)  # მომხმარებელმა ბარათით დაადასტურა
+    assert p.get_status(res["pay_id"])["status"] == "WaitingConfirm"
+    assert p.complete(res["pay_id"], 24900)["status"] == "Succeeded"
+    assert p.cancel(res["pay_id"], 10000)["status"] == "PartialReturned"
+    assert p.cancel(res["pay_id"], 14900)["status"] == "Returned"
+
+
+def test_flitt_status_mapping():
+    from payment_adapter.providers import FlittSandboxProvider
+    m = FlittSandboxProvider._map
+    assert m(_flitt_status("processing", code=1097)["response"]) == {"status": "Failed", "result_code": "flitt_1097"}
+    assert m(_flitt_status("declined")["response"])["status"] == "Failed"
+    assert m(_flitt_status("reversed", "hold", 0.0, 30000)["response"])["status"] == "Returned"  # hold გათავისუფლდა
+    assert m(_flitt_status("expired")["response"])["status"] == "Expired"
+    assert m(_flitt_status("processing")["response"])["status"] == "Processing"
