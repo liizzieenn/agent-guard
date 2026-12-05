@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from agent.loop import Session, ShoppingAgent
 from tests.test_agent import INTENT, INTENT_TIGHT, FakeLLM, build_system
-from ui import auth, history
+from ui import auth, history, personal_data
 from ui.components.mandate import verdict
 from ui.format import address, day, deadline, gel, tbilisi_time
 from ui.timeline import lines
@@ -273,13 +273,87 @@ def test_reload_restores_login_and_unfinished_chat(monkeypatch):
     assert "intent_yes" in keys(again) and again.chat_message
 
 
-def test_guest_is_sent_to_login():
+def test_guest_gets_content_landing_and_separate_auth_page():
     at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["agent"] = None
     at.run()
-    assert "login_submit" in keys(at) and "new_chat" not in keys(at)
+    assert "login_submit" not in keys(at) and "new_chat" not in keys(at)
+    assert {"landing_demo_toggle", "landing_demo_replay"} <= keys(at)
+    assert "დემო საუბრია სიმულირებული" in page(at) and "AI ყიდულობს შენს წესებში." in page(at)
+    assert any("სცადე" in item.value for item in at.markdown)
+    assert any(link.label == "Agent Guard" for link in at.page_link)
+
+    at.switch_page("pages/security.py").run()
+    assert "რით გიცავთ" in page(at)
+    assert any(link.label == "Agent Guard" for link in at.page_link)
+    at.switch_page("pages/about.py").run()
+    assert "გუნდი" in page(at)
+    assert any(link.label == "Agent Guard" for link in at.page_link)
+
+    at.switch_page("pages/login.py").run()
+    assert "login_submit" in keys(at) and "landing_demo_toggle" not in keys(at)
+    assert "შესვლა ან რეგისტრაცია" in page(at)
+    assert any(link.label == "Agent Guard" for link in at.page_link)
+
     at.switch_page("pages/mandates.py").run()  # დახურული გვერდი პირდაპირი ბმულითაც
     assert "login_submit" in keys(at) and "ჩემი მანდატები" not in page(at)
+
+
+def test_subscription_plans_page_explains_sandbox_status_and_removes_user_record():
+    user = auth.register("ნინო", "plans@example.ge", "საიდუმლო-123")
+    plan = personal_data.save_subscription_record(
+        user.id, "membership", "უფასო მიწოდების გეგმა", "", 9.99, "monthly",
+    )
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.session_state["agent"] = None
+    at.session_state["user"] = user
+    at.run()
+    at.switch_page("pages/subscriptions.py").run()
+
+    assert not at.exception
+    assert any("ავტომატური შეკვეთა ან გადახდა არ შესრულდება" in item.value for item in at.warning)
+    assert plan.name_ka in page(at)
+    assert f"remove_plan_{plan.id}" in keys(at)
+    at.button(key=f"remove_plan_{plan.id}").click().run()
+    assert personal_data.subscription_records(user.id) == []
+
+
+def test_guest_landing_demo_animates_conversation_without_agent():
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.session_state["agent"] = None
+    at.run()
+    text = page(at)
+    assert all(part in text for part in (
+        "ჩემი სტანდარტული ყავა", "ჩემი ჩვეულებრივი ყავა",
+        "არაბიკა, 250 გ", "პროდუქტის პრეფერენციები აგენტს შეუძლია დაიმახსოვროს",
+        "ერთი დასტური ძებნამდე", "დემო საუბრია სიმულირებული",
+        "Agent Guard-ში ინახება", "თანხას არ ჩამოჭრის",
+    ))
+    assert {"landing_scenario_coffee", "landing_scenario_clothing",
+            "landing_scenario_subscription"} <= keys(at)
+    assert at.session_state["agent"] is None
+
+    at.button(key="landing_scenario_clothing").click().run()
+    assert at.session_state["landing_demo_scenario"] == "clothing"
+    assert "ქურთუკი 239₾" in page(at) and "ცალკე არჩევანის გარეშე" in page(at)
+    assert at.session_state["agent"] is None
+
+    at.button(key="landing_scenario_subscription").click().run()
+    assert at.session_state["landing_demo_scenario"] == "subscription"
+    text = page(at)
+    assert "ყავის ყოველთვიური მიწოდება და მიტანის წევრობა" in text
+    assert "ყავა 20₾ თვეში, წევრობა 9.99₾ თვეში" in text
+    assert "გეგმები შენახულია" in text and "მაღაზიაში არც გამოწერა გააქტიურებულა" in text
+    assert "მომხმარებლის მაგალითია და არა მაღაზიის შეთავაზება" in text
+    assert at.session_state["agent"] is None
+
+    at.button(key="landing_demo_toggle").click().run()
+    assert not at.exception and at.session_state["landing_demo_playing"] is False
+    assert "ag-landing-demo is-paused" in page(at)
+
+    at.button(key="landing_demo_replay").click().run()
+    assert at.session_state["landing_demo_playing"] is True
+    assert at.session_state["landing_demo_run"] == 3
 
 
 # ---------- დემოს პანელი ----------

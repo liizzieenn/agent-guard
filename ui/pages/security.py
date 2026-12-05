@@ -3,7 +3,7 @@
 ყოველი პუნქტი კოდში არსებულ მექანიზმს აღწერს (ფრჩხილებში: სად არის). ახალი დაცვა → ახალი ხაზი FEATURES-ში.
 """
 from ui.components.frame import frame
-from ui.components.header import page_header
+from ui.components.header import home_link, page_header
 from ui.components.icons import icon
 from ui.markup import esc, md
 
@@ -36,6 +36,7 @@ FLOW = [("თქვენ", "ადასტურებთ მიზანს")
         ("Firewall", "ამოწმებს ყოველ ნაბიჯს"), ("TBC", "იხდის ზუსტ ფასს")]
 
 frame(public=True)
+home_link()
 page_header("shield", "უსაფრთხოება",
             "აგენტი თქვენი სახელით იხდის, ამიტომ ყოველი ნაბიჯი შეზღუდული და შემოწმებულია.")
 

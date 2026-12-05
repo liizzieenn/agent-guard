@@ -6,9 +6,9 @@
 ეს ფაილი მხოლოდ სესია და ზედა მენიუა. გვერდები: ui/pages/, თითოეული იწყება frame()-ით
 (სტილები + შესვლის შემოწმება + მარცხენა ზოლი, ui/components/frame.py).
 
-ყველა გვერდი ყოველთვის რეგისტრირებულია, მენიუში კი მხოლოდ ის ჩანს, რაც ახლა გამოსადეგია:
-სტუმარს „შესვლა", შესულს „აგენტი", „ჩემი მანდატები", „მაღაზიები", „ანგარიში". ასე შესვლა/გასვლისას გვერდის
-გადართვა (st.switch_page) ყოველთვის მუშაობს და „გვერდი ვერ მოიძებნა" არ ჩნდება.
+ყველა გვერდი ყოველთვის რეგისტრირებულია. სტუმრის საწყისი გვერდია landing, შესვლა ცალკე გვერდზეა;
+შესულს აპის გვერდები ზედა მენიუში ეჩვენება. ასე შესვლა/გასვლისას გვერდის გადართვა
+(st.switch_page) ყოველთვის მუშაობს და „გვერდი ვერ მოიძებნა" არ ჩნდება.
 """
 import os
 import sys
@@ -23,17 +23,25 @@ from ui.state import current_user, init_state
 def main() -> None:
     st.set_page_config(page_title="Agent Guard", page_icon="🛡️", layout="wide")
     init_state()
-    member = "visible" if current_user() else "hidden"
-    guest = "hidden" if current_user() else "visible"
+    signed_in = current_user() is not None
+    member = "visible" if signed_in else "hidden"
+    guest = "hidden" if signed_in else "visible"
     page = st.navigation([
-        st.Page("pages/agent.py", title="აგენტი", icon=":material/smart_toy:", default=True, visibility=member),
+        st.Page("pages/landing.py", title="მთავარი", default=not signed_in, visibility=guest),
+        st.Page("pages/agent.py", title="აგენტი", icon=":material/smart_toy:",
+                default=signed_in, visibility=member),
         st.Page("pages/mandates.py", title="ჩემი მანდატები", icon=":material/verified:", visibility=member),
         st.Page("pages/stores.py", title="მაღაზიები", icon=":material/storefront:", visibility=member),
+        st.Page("pages/payment_methods.py", title="გადახდის მეთოდები",
+                icon=":material/credit_card:", visibility=member),
+        st.Page("pages/subscriptions.py", title="ჩემი გამოწერები",
+                icon=":material/event_repeat:", visibility=member),
         st.Page("pages/security.py", title="უსაფრთხოება", icon=":material/shield_lock:"),
         st.Page("pages/about.py", title="ჩვენ შესახებ", icon=":material/groups:"),
         st.Page("pages/account.py", title="ანგარიში", icon=":material/account_circle:", visibility=member),
-        st.Page("pages/login.py", title="შესვლა", icon=":material/login:", visibility=guest),
-    ], position="top")
+        st.Page("pages/login.py", title="შესვლა", icon=":material/login:",
+                visibility=guest),
+    ], position="top" if signed_in else "hidden")
     page.run()
 
 

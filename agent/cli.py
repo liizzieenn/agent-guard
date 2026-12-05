@@ -13,7 +13,7 @@ from common.config import env
 from common.merchants import MERCHANTS, merchant_urls
 
 from .clients import Guard, Merchants
-from .loop import Session, ShoppingAgent
+from .loop import Session, ShoppingAgent, UserData
 
 NO_KEY_KA = """
 ❌ Claude API-ის გასაღები ვერ ვიპოვე, ამიტომ აგენტი ვერ ჩაირთვება.
@@ -49,12 +49,12 @@ def has_credentials() -> bool:
     return any(d.is_dir() and any(d.iterdir()) for d in dirs)
 
 
-def build_agent() -> ShoppingAgent:
+def build_agent(user_data: UserData | None = None) -> ShoppingAgent:
     guard = Guard(httpx.Client(base_url=env("MANDATE_URL", "http://127.0.0.1:8001")),
                   httpx.Client(base_url=env("FIREWALL_URL", "http://127.0.0.1:8002")),
                   httpx.Client(base_url=env("PAYMENT_URL", "http://127.0.0.1:8003")))
     merchants = Merchants(merchant_urls(), names={mid: m["name_ka"] for mid, m in MERCHANTS.items()})
-    return ShoppingAgent(guard, merchants)
+    return ShoppingAgent(guard, merchants, user_data=user_data)
 
 
 async def main() -> None:

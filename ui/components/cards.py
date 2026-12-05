@@ -7,7 +7,7 @@ agent=None: შენახული საუბარი ისტორიი
 import streamlit as st
 
 from agent.loop import Session
-from ui import stores
+from ui import payment_methods, stores
 from ui.components.address import address_card, can_change, change_panel
 from ui.components.card_form import card_form
 from ui.components.icons import icon
@@ -87,6 +87,10 @@ def intent_card(agent, intent: dict) -> None:
             ("მიწოდების ვადა", esc(deadline(c.get("deliver_by")))),
             ("მისამართი", address_html(intent.get("ship_to"))),
             ("გადახდა", esc(payment_method(c.get("payment_method"))))]
+    if c.get("payment_method") == "card_prepaid":
+        linked = payment_methods.default_for_user(require_user().id)
+        card_label = f"{linked.label} · დემო" if linked else "სატესტო ბარათს გადახდისას აირჩევთ"
+        rows.append(("ბარათი", esc(card_label)))
     funding = intent.get("funding", {})
     if funding.get("mode") == "preauth_hold":
         hold = (f"{money(funding.get('hold_amount'), bold=True)} "
@@ -137,6 +141,10 @@ def payment_card(agent, s: Session, payment: dict) -> None:
         over = amount["amount_minor"] - limit
         if over > 0:
             rows.append(("ბიუჯეტი", f'{money(limit)} · <b class="ag-num">+{gel(over)} ({over * 100 / limit:.0f}%)</b>'))
+        if s.intent["constraints"].get("payment_method") == "card_prepaid":
+            linked = payment_methods.default_for_user(require_user().id)
+            card_label = f"{linked.label} · დემო" if linked else "სატესტო ბარათს შემდეგ ეტაპზე აირჩევთ"
+            rows.append(("ბარათი", esc(card_label)))
     with st.container(key="card_payment"):
         title("wallet", prompt.get("title_ka") or "დაადასტურეთ გადახდა?")
         md(f'<div class="ag-amount">{gel(amount)}</div>')
@@ -179,6 +187,12 @@ def done_card(agent, s: Session) -> None:
         title("check", heading)
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
+        if s.invoice_html and p.get("order_id") and s.invoice_order_id == p["order_id"]:
+            st.download_button("ინვოისის ჩამოტვირთვა", data=s.invoice_html.encode("utf-8"),
+                               file_name=f"agent-guard-order-{p['order_id']}-invoice.html",
+                               mime="text/html", key=f"download_invoice_{p['order_id']}",
+                               icon=":material/download:")
+            st.caption("ინვოისი შეიცავს პირად მონაცემებს; ჩამოტვირთეთ მხოლოდ თქვენს მოწყობილობაზე.")
         if on_delivery:
             st.caption("ბარათიდან არაფერი ჩამოჭრილა. თანხას კურიერი მიიღებს მიწოდებისას. "
                        "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")

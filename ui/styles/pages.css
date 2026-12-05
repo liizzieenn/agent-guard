@@ -49,3 +49,7 @@
 .ag-chips { display: flex; flex-wrap: wrap; gap: .45rem; }
 .ag-chips span { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 999px;
                  padding: .3rem .8rem; font-size: .86rem; color: var(--ag-text); }
+[class*="st-key-plan_"], [class*="st-key-preference_"] {
+    margin-bottom: .7rem; padding: .9rem 1rem; border: 1px solid var(--ag-border);
+    border-radius: var(--ag-radius); background: var(--ag-card); box-shadow: var(--ag-shadow);
+}

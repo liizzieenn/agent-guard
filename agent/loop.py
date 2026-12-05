@@ -20,9 +20,10 @@
 """
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from common.merchants import (
     PAYMENT_METHODS_KA,
@@ -43,6 +44,15 @@ ORDER_DONE = {"captured", "pay_on_delivery"}  # გადახდილია �
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
 
 LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
+
+
+class UserData(Protocol):
+    def context(self, user_id: str) -> dict: ...
+    def remember_preference(self, user_id: str, topic: str, details_ka: str) -> dict: ...
+    def forget_preference(self, user_id: str, topic: str) -> bool: ...
+    def save_subscription_plan(self, user_id: str, kind: str, name_ka: str, product_ka: str,
+                               price_gel: float | None, interval: str, details_ka: str = "") -> dict: ...
+    def remove_subscription_plan(self, user_id: str, record_id: str) -> bool: ...
 
 # LLM ზოგჯერ მხოლოდ tool-ს იძახებს ტექსტის გარეშე: ჩატი ცარიელი რომ არ დარჩეს
 PENDING_TEXT = {
@@ -144,6 +154,40 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
                                                         "not_as_described", "changed_mind"]},
              "amount_gel": {"type": "number", "description": "ნაწილობრივი დაბრუნებისთვის; სრულისთვის გამოტოვე"}},
              "required": ["reason_code"]}},
+        {"name": "get_personal_context",
+         "description": "მომხმარებლის ამ ანგარიშზე შენახული პროდუქტის პრეფერენციები და გამოწერის ჩანაწერები. "
+                        "გამოიძახე, როცა წინა/ჩვეულებრივ არჩევანს ან შენახულ გამოწერას ახსენებს.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
+        {"name": "remember_preference",
+         "description": "პროდუქტის პრეფერენციის დამახსოვრება მხოლოდ მაშინ, როცა მომხმარებელმა პირდაპირ ითხოვა "
+                        "დამახსოვრება. არასოდეს შეინახო მისამართი, ტელეფონი ან ბარათის მონაცემები.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "topic": {"type": "string", "description": "პროდუქტის კატეგორია, მაგ. coffee"},
+             "details_ka": {"type": "string", "description": "მხოლოდ პროდუქტის არჩევანი და ბიუჯეტი"}},
+             "required": ["topic", "details_ka"]}},
+        {"name": "forget_preference",
+         "description": "მომხმარებლის მიერ პირდაპირ მოთხოვნილი პრეფერენციის წაშლა.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "topic": {"type": "string"}}, "required": ["topic"]}},
+        {"name": "save_subscription_plan",
+         "description": "მომხმარებლის მიერ დადასტურებული წევრობის ან პერიოდული პროდუქტის გეგმის შენახვა Agent Guard-ში. "
+                        "ეს არ ყიდულობს, არ ააქტიურებს მაღაზიაში და თანხას არ ჩამოჭრის.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "kind": {"type": "string", "enum": ["membership", "product"]},
+             "name_ka": {"type": "string"},
+             "product_ka": {"type": "string"},
+             "price_gel": {"type": "number"},
+             "interval": {"type": "string", "enum": ["weekly", "monthly", "quarterly", "yearly", "custom"]},
+             "details_ka": {"type": "string"}},
+             "required": ["kind", "name_ka", "interval"]}},
+        {"name": "remove_subscription_plan",
+         "description": "Agent Guard-ში შენახული გეგმის ჩანაწერის წაშლა; მაღაზიაში გამოწერას არ აუქმებს.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "record_id": {"type": "string"}}, "required": ["record_id"]}},
+        {"name": "get_invoice",
+         "description": "ამ საუბარში დასრულებული „ყველაფერი“ მაღაზიის შეკვეთის HTML ინვოისის ჩამოტვირთვის მომზადება. "
+                        "ინვოისის HTML შენ არ გეჩვენება; UI-ში ჩამოტვირთვის ღილაკი გამოჩნდება.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
     ]
 
 
@@ -168,6 +212,8 @@ class Session:
     # საიდუმლოები: მხოლოდ მეხსიერებაში, არ ინახება (ui/history.py) და LLM-ს არ ეჩვენება
     store_accounts: dict[str, str] = field(default_factory=dict, repr=False)  # merchant_id → მაღაზიის სესია
     card: dict | None = field(default=None, repr=False)  # {number, expiry, cvc, holder}; გადახდის შემდეგ იშლება
+    invoice_html: str | None = field(default=None, repr=False)  # დროებითია; history.dump_session-ში არ იწერება
+    invoice_order_id: int | None = field(default=None, repr=False)  # რომელი შეკვეთისაა invoice_html
 
     def log(self, kind: str, **data) -> None:
         self.events.append({"kind": kind, **data})
@@ -197,10 +243,12 @@ def default_llm() -> LLM:
 
 class ShoppingAgent:
     def __init__(self, guard: Guard, merchants: Merchants, llm: LLM | None = None,
-                 today: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 today: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 user_data: UserData | None = None):
         self.guard, self.merchants = guard, merchants
         self.llm = llm or default_llm()
         self.today = today
+        self.user_data = user_data
         self.tools = _tools(merchants.ids)
 
     # ---------- საჯარო API (UI) ----------
@@ -438,6 +486,11 @@ class ShoppingAgent:
             return self._propose_intent(s, a)
         if name == "request_refund":  # მიზანი უკვე „consumed"-ია, ამიტომ active-ის შემოწმებამდე
             return self._request_refund(s, a)
+        if name in {"get_personal_context", "remember_preference", "forget_preference",
+                    "save_subscription_plan", "remove_subscription_plan"}:
+            return self._personal_data_tool(s, name, a)
+        if name == "get_invoice":
+            return await self._get_invoice(s)
         if name == "discover_stores":
             return self._discover(s)
         if name == "offer_saved_address":
@@ -467,6 +520,48 @@ class ShoppingAgent:
         if name == "request_payment":
             return self._request_payment(s, a["cart_id"])
         raise ToolError(f"unknown tool {name}")
+
+    def _personal_data_tool(self, s: Session, name: str, a: dict) -> Any:
+        if self.user_data is None or s.user_id == "u_demo":
+            raise ToolError("პირადი მეხსიერება და გეგმები ხელმისაწვდომია მხოლოდ შესული ანგარიშისთვის.")
+        try:
+            if name == "get_personal_context":
+                return self.user_data.context(s.user_id)
+            if name == "remember_preference":
+                return self.user_data.remember_preference(s.user_id, a["topic"], a["details_ka"])
+            if name == "forget_preference":
+                if not self.user_data.forget_preference(s.user_id, a["topic"]):
+                    raise ToolError("ასეთი შენახული პრეფერენცია ვერ ვიპოვე.")
+                return {"status": "deleted"}
+            if name == "save_subscription_plan":
+                return {"status": "saved_only", "plan": self.user_data.save_subscription_plan(
+                    s.user_id, a["kind"], a["name_ka"], a.get("product_ka", ""),
+                    a.get("price_gel"), a["interval"], a.get("details_ka", ""))}
+            if name == "remove_subscription_plan":
+                if not self.user_data.remove_subscription_plan(s.user_id, a["record_id"]):
+                    raise ToolError("ასეთი შენახული გეგმა ვერ ვიპოვე.")
+                return {"status": "deleted_only"}
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ToolError(str(exc)) from None
+        raise ToolError(f"unknown personal-data tool {name}")
+
+    async def _get_invoice(self, s: Session) -> dict:
+        payment = s.payment
+        if not payment or payment.get("status") not in ORDER_DONE:
+            raise ToolError("ინვოისისთვის ამ საუბარში დასრულებული შეკვეთა ვერ ვიპოვე.")
+        cart = s.carts.get(payment.get("cart_id", ""))
+        if not cart or cart.get("merchant", {}).get("id") != "store_main":
+            raise ToolError("ინვოისის ჩამოტვირთვა ამჟამად მხოლოდ „ყველაფერი“ მაღაზიის შეკვეთებისთვისაა.")
+        order_id = payment.get("order_id")
+        account = s.store_accounts.get("store_main")
+        if not isinstance(order_id, int) or isinstance(order_id, bool) or order_id < 1:
+            raise ToolError("შეკვეთის ნომერი არასწორია; ინვოისს ვერ მოვითხოვ.")
+        if not account:
+            raise ToolError("„ყველაფერი“ მაღაზიის ანგარიში აღარ არის დაკავშირებული. დააკავშირეთ ხელახლა.")
+        if s.invoice_html is None or s.invoice_order_id != order_id:  # ახალი შეკვეთა: ძველ ინვოისს არ ვაჩვენებთ
+            s.invoice_html = await self.merchants.fetch_invoice("store_main", account, order_id)
+            s.invoice_order_id = order_id
+        return {"status": "ready", "order_id": order_id, "note": "ინვოისი UI-ში ჩამოსატვირთად გამოჩნდება."}
 
     def _propose_intent(self, s: Session, a: dict) -> dict:
         if s.intent_status in {"awaiting_funds", "active"}:

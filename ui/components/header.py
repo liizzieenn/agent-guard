@@ -1,4 +1,6 @@
 """გვერდის თავი: „აგენტის" სათაური, სხვა გვერდების სათაური და 5 ნაბიჯის ზოლი. სტილი: styles/header.css."""
+import streamlit as st
+
 from agent.loop import Session
 from ui.components.icons import icon
 from ui.markup import esc, md
@@ -19,6 +21,12 @@ def page_header(icon_name: str, title: str, sub: str) -> None:
     """დანარჩენი გვერდების სათაური: ხატულა, სახელი, ერთი წინადადება."""
     md(f'<div class="ag-hero"><div class="ag-shield">{icon(icon_name)}</div><div>'
        f'<div class="ag-brand">{esc(title)}</div><div class="ag-sub">{esc(sub)}</div></div></div>')
+
+
+def home_link() -> None:
+    """საჯარო გვერდების Agent Guard ნიშანი მთავარ გვერდზე აბრუნებს."""
+    with st.container(key="home_link"):
+        st.page_link("pages/landing.py", label="Agent Guard", icon=":material/shield:")
 
 
 def progress(s: Session) -> tuple[int, int]:

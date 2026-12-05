@@ -3,7 +3,7 @@
 შესავსებია: TEAM (სახელი, როლი, რაზე მუშაობდა). ცარიელი ველები ეკრანზე „შეივსება" სახით ჩანს.
 """
 from ui.components.frame import frame
-from ui.components.header import page_header
+from ui.components.header import home_link, page_header
 from ui.components.icons import icon
 from ui.markup import esc, md
 
@@ -18,6 +18,7 @@ TECH = ["Claude", "AP2-სტილის მანდატები", "MCP მ
 TODO = '<span class="ag-todo">შეივსება</span>'
 
 frame(public=True)
+home_link()
 page_header("users", "ჩვენ შესახებ", "ვინ ვართ და რატომ ავაშენეთ Agent Guard.")
 
 md(f'<div class="ag-about"><div class="ag-about-main">{icon("target")}<div>'

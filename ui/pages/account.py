@@ -9,7 +9,15 @@ from dataclasses import asdict
 
 import streamlit as st
 
-from ui import addresses, auth, history, store_accounts, stores
+from ui import (
+    addresses,
+    auth,
+    history,
+    payment_methods,
+    personal_data,
+    store_accounts,
+    stores,
+)
 from ui.components.frame import frame
 from ui.components.header import page_header
 from ui.components.store_link import linked_stores
@@ -41,13 +49,19 @@ def my_data(user: auth.User) -> None:
     md('<div class="ag-section">ჩემი მონაცემები</div>')
     chats = history.list_chats(user.id, limit=500)
     mandates = history.confirmed_mandates(user.id)
-    md(f'<div class="ag-note">ინახება: {len(chats)} საუბარი და {len(mandates)} დადასტურებული მანდატის ასლი. '
+    cards = payment_methods.for_user(user.id)
+    personal = personal_data.export(user.id)
+    md(f'<div class="ag-note">ინახება: {len(chats)} საუბარი, {len(mandates)} დადასტურებული მანდატის ასლი და '
+       f'{len(cards)} დემო ბარათის პროფილი, {len(personal["agent_preferences"])} პრეფერენცია და '
+       f'{len(personal["saved_subscription_plans"])} სატესტო გამოწერის გეგმა. '
        'პაროლი ღია სახით არსად ინახება.</div>')
     st.download_button("ყველა მონაცემის ჩამოტვირთვა (JSON)", key="export",
                        data=json.dumps({"user": {"name": user.name, "email": user.email, "created_at": user.created_at},
                                         **history.export(user.id),
+                                        **personal,
                                         "stores": [asdict(s) for s in stores.for_user(user.id)],
                                         "addresses": [asdict(a) for a in addresses.for_user(user.id)],
+                                        "demo_payment_methods": [asdict(card) for card in cards],
                                         "linked_stores": [asdict(a) for a in store_accounts.for_user(user.id)]},
                                        ensure_ascii=False, indent=2),
                        file_name="agent-guard-data.json", mime="application/json", icon=":material/download:")

@@ -82,11 +82,14 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
         promo = p.get("promotion")
         promotions = [{"id": f"SP-{promo['id']}", "kind": promo.get("kind", ""),
                        "title_ka": f"{promo.get('title', '')} ({promo.get('label', '')})".strip()}] if promo else []
-        return {"sku": sku_of(p["id"]), "title_ka": p["name"], "category": category_of(p["category"]),
-                "category_ka": p["category"], "price": _gel(p["price_minor"]), "sizes": [],
-                "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
-                "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
-                "url": f"{site_url(STORE)}/#product-{p['id']}"}
+        out = {"sku": sku_of(p["id"]), "title_ka": p["name"], "category": category_of(p["category"]),
+               "category_ka": p["category"], "price": _gel(p["price_minor"]), "sizes": [],
+               "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
+               "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
+               "url": f"{site_url(STORE)}/#product-{p['id']}"}
+        if isinstance(p.get("return_policy_ka"), str) and p["return_policy_ka"].strip():
+            out["return_policy_ka"] = p["return_policy_ka"]
+        return out
 
     def products(account: str | None = None) -> list[dict]:
         return [product(p) for p in call("GET", "/api/products", account)["products"] if p.get("is_active", True)]

@@ -26,7 +26,7 @@ def test_old_database_is_upgraded(tmp_path, monkeypatch):
         assert conn.execute("SELECT user_id FROM chats WHERE id = 'chat_old'").fetchone()[0] is None
         fk = conn.execute("PRAGMA foreign_key_list(mandates)").fetchone()
         assert fk["on_delete"] == "CASCADE"
-        assert {"users", "sessions", "stores", "user_stores"} <= db._tables(conn)
+        assert {"users", "sessions", "stores", "user_stores", "demo_payment_methods"} <= db._tables(conn)
         conn.execute("UPDATE chats SET user_id = ? WHERE id = 'chat_old'", (user.id,))
     assert [c.id for c in history.list_chats(user.id)] == ["chat_old"]
     assert history.delete_chat(user.id, "chat_old")  # ადრე: FOREIGN KEY constraint failed

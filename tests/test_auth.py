@@ -140,7 +140,11 @@ def keys(at: AppTest) -> set:
 
 def test_guest_sees_login_and_registers():
     at = guest()
-    assert not at.exception and "login_submit" in keys(at) and "new_chat" not in keys(at)
+    assert not at.exception and "login_submit" not in keys(at) and "new_chat" not in keys(at)
+    assert any("სცადე" in item.value for item in at.markdown)
+    assert any("Agent Guard" in item.value for item in at.markdown)
+    at.switch_page("pages/login.py").run()
+    assert "login_submit" in keys(at)
     at.text_input(key="reg_name").input("ლიზი")
     at.text_input(key="reg_email").input("lizi@example.ge")
     at.text_input(key="reg_password").input(PASSWORD)
@@ -155,6 +159,7 @@ def test_guest_sees_login_and_registers():
 def test_wrong_password_shows_error_then_login_and_logout():
     nino()
     at = guest()
+    at.switch_page("pages/login.py").run()
     at.text_input(key="login_email").input("nino@example.ge")
     at.text_input(key="login_password").input("არასწორი-პაროლი")
     at.button(key="login_submit").click().run()

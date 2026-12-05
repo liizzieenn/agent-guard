@@ -20,7 +20,7 @@ from agent.clients import ToolError
 from agent.loop import Session
 from common import config
 from common.merchants import MERCHANTS, merchant_urls
-from ui import addresses, auth, history, store_accounts, stores
+from ui import addresses, auth, history, personal_data, store_accounts, stores
 from ui.format import ORDER_DONE
 
 COOKIE = "ag_session"
@@ -28,7 +28,7 @@ COOKIE = "ag_session"
 
 def build_agent():
     from agent.cli import build_agent as build
-    return build()
+    return build(user_data=personal_data.AgentData())
 
 
 @st.cache_data(ttl=5, show_spinner=False)

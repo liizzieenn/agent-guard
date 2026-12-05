@@ -10,8 +10,10 @@ import streamlit as st
 STYLES = Path(__file__).resolve().parent / "styles"
 # base: ცვლადები · header: სათაური და ნაბიჯები · cards: დასტურის ბარათები · voucher: მანდატი
 # feed: „რა ხდება შიგნით" · chrome: ჩატი და ღილაკები · sidebar: ისტორია · pages: მანდატები/უსაფრთხოება/შესახებ
-# auth: შესვლა, ანგარიში, შესული მომხმარებელი ზოლში · stores: სანდო მაღაზიები · demo: დემოს სცენარები
-ORDER = ("base", "header", "cards", "voucher", "feed", "chrome", "sidebar", "pages", "auth", "stores", "demo")
+# auth: შესვლა, ანგარიში · landing: სტუმრის დემო · stores: სანდო მაღაზიები · payment_methods: სატესტო ბარათები
+# demo: დემოს სცენარები
+ORDER = ("base", "header", "cards", "voucher", "feed", "chrome", "sidebar", "pages", "auth", "stores",
+         "landing", "payment_methods", "demo")
 
 
 def css() -> str:

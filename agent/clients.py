@@ -2,12 +2,13 @@
 import json
 from typing import Any
 
-
+import httpx
 from mcp.client.client import Client
 
 from common import config
 from common.auth import human_headers
 from common.http import HttpClient
+from common.merchants import site_url
 
 
 class ToolError(Exception):
@@ -23,9 +24,11 @@ def _unwrap(structured: Any) -> Any:
 class Merchants:
     """merchant_id → MCP სერვერი (URL ან, ტესტებში, MCPServer ობიექტი)."""
 
-    def __init__(self, targets: dict[str, Any], names: dict[str, str] | None = None):
+    def __init__(self, targets: dict[str, Any], names: dict[str, str] | None = None,
+                 invoice_transport: httpx.AsyncBaseTransport | None = None):
         self.targets = targets
         self.names = names or {}
+        self.invoice_transport = invoice_transport
 
     @property
     def ids(self) -> list[str]:
@@ -46,6 +49,30 @@ class Merchants:
             return json.loads(text)
         except ValueError:
             return text
+
+    async def fetch_invoice(self, merchant_id: str, account: str, order_id: int) -> str:
+        """„ყველაფერი“ მაღაზიის ინვოისი წაიკითხოს მხოლოდ მისი სესიით; HTML LLM-ს არ უბრუნდება."""
+        base_url = site_url(merchant_id)
+        if merchant_id != "store_main" or not base_url:
+            raise ToolError("ამ მაღაზიას ინვოისის ჩამოტვირთვის მხარდაჭერა არ აქვს.")
+        try:
+            async with httpx.AsyncClient(base_url=base_url, timeout=5.0,
+                                         transport=self.invoice_transport) as client:
+                response = await client.get(
+                    f"/api/orders/{order_id}/invoice",
+                    headers={"Cookie": f"store_session={account}"},
+                )
+        except httpx.HTTPError as exc:
+            raise ToolError(f"ინვოისის სერვისი მიუწვდომელია ({type(exc).__name__}).") from None
+        if response.status_code == 401:
+            raise ToolError("მაღაზიის სესია ამოიწურა; დააკავშირეთ ანგარიში ხელახლა.")
+        if not 200 <= response.status_code < 300:
+            raise ToolError(f"მაღაზიამ ინვოისი ვერ მოგვაწოდა (HTTP {response.status_code}).")
+        if "text/html" not in response.headers.get("content-type", "").lower():
+            raise ToolError("მაღაზიამ ინვოისის ნაცვლად არასწორი ფორმატი დააბრუნა.")
+        if len(response.content) > 1_000_000:
+            raise ToolError("ინვოისის ფაილი ჩამოსატვირთად ზედმეტად დიდია.")
+        return response.text
 
 
 def _json(r: Any) -> dict:

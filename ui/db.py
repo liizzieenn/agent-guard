@@ -2,7 +2,8 @@
 
 ფაილი: AGENT_GUARD_DB (ნაგულისხმევად data/agent_guard.db, data/ .gitignore-შია).
 ცხრილებს იყენებენ: auth.py (users, sessions), history.py (chats, mandates), stores.py (stores, user_stores),
-addresses.py (addresses).
+addresses.py (addresses), store_accounts.py (store_accounts), payment_methods.py (demo_payment_methods),
+personal_data.py (agent_preferences, subscription_records).
 პაროლი ღია ტექსტად არსად ინახება (მხოლოდ scrypt-ის ჰეში), სესიის token-იც მხოლოდ ჰეშად.
 
 სქემის ვერსია ბაზაშივეა (PRAGMA user_version). ცხრილის შეცვლისას: TABLES-ში ახალი სახე, VERSION + 1 და
@@ -17,7 +18,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 3
+VERSION = 5
 
 TABLES = {
     "users": """(
@@ -86,12 +87,42 @@ TABLES = {
     linked_at   TEXT NOT NULL,
     PRIMARY KEY (user_id, merchant_id)
 )""",
+    "demo_payment_methods": """(
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL,             -- მხოლოდ ui/payment_methods.py-ის სატესტო პროფილის ID
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    linked_at  TEXT NOT NULL,
+    PRIMARY KEY (user_id, profile_id)
+)""",
+    "agent_preferences": """(
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    topic      TEXT NOT NULL,
+    details_ka TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, topic)
+)""",
+    "subscription_records": """(
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL CHECK (kind IN ('membership', 'product')),
+    name_ka     TEXT NOT NULL,
+    product_ka  TEXT NOT NULL DEFAULT '',
+    price_minor INTEGER CHECK (price_minor IS NULL OR price_minor >= 0),
+    interval    TEXT NOT NULL CHECK (interval IN ('weekly', 'monthly', 'quarterly', 'yearly', 'custom')),
+    details_ka  TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+)""",
 }
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS chats_by_user ON chats(user_id, updated_at)",
     "CREATE INDEX IF NOT EXISTS mandates_by_chat ON mandates(chat_id)",
     "CREATE INDEX IF NOT EXISTS stores_by_website ON stores(website)",
     "CREATE INDEX IF NOT EXISTS addresses_by_user ON addresses(user_id, last_used_at)",
+    ("CREATE UNIQUE INDEX IF NOT EXISTS one_default_demo_card_per_user "
+     "ON demo_payment_methods(user_id) WHERE is_default = 1"),
+    ("CREATE INDEX IF NOT EXISTS subscription_records_by_user "
+     "ON subscription_records(user_id, updated_at)"),
 ]
 
 
@@ -129,7 +160,8 @@ def _upgrade(conn: sqlite3.Connection) -> None:
             _rebuild(conn, "chats")
             if "mandates" in existing:
                 _rebuild(conn, "mandates")
-        # 1 → 2: ახალი ცხრილი addresses; 2 → 3: store_accounts. ორივეს ქვემოთ CREATE … IF NOT EXISTS ქმნის
+        # 1 → 2: addresses; 2 → 3: store_accounts; 3 → 4: demo_payment_methods; 4 → 5: preferences/subscriptions.
+        # ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
         for name, ddl in TABLES.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
         for sql in INDEXES:

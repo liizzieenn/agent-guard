@@ -27,7 +27,7 @@ from mandate.service import MandateService
 from merchants.my_store import build_my_store, category_of
 from payment_adapter.store_checkout import split_street
 from tests.test_agent import SVC_TOKEN, UI_TOKEN, FakeLLM
-from ui import auth, store_accounts
+from ui import auth, payment_methods, store_accounts
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "my-store"))
 from server.app import create_app as store_app  # pyright: ignore[reportMissingImports]  (ანრის მაღაზია, my-store/)
@@ -140,6 +140,28 @@ def test_card_purchase_is_ordered_and_paid_in_store(store):
     dump = json.dumps([s.messages, s.events, adapter.state.payments], default=str, ensure_ascii=False)
     assert "4111111111111111" not in dump and "store_session" not in dump
     assert s.store_accounts["store_main"] not in json.dumps([s.messages, s.events], default=str)
+
+
+def test_linked_demo_card_pays_in_store(store):
+    guard, merchants, _ = build(store)
+    s, user = linked_session(store)
+    account = auth.register("ნინო", "agent@nino.example.ge", "საიდუმლო-123")
+    payment_methods.link_demo(account.id, "visa_approved")
+    selected = payment_methods.default_for_user(account.id)
+    assert selected is not None
+    credentials = payment_methods.checkout_credentials(account.id, selected.profile_id)
+
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(buy_script(s)))
+    run(a.send(s, "ტერმოსი მინდა"))
+    run(a.approve_intent(s, True))
+    run(a.provide_card(s, credentials))
+
+    assert s.payment and s.payment["status"] == "captured" and s.payment["card_last4"] == "1111"
+    assert s.card is None and s.intent_status == "consumed"
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["payment_status"] == "paid"
+    dump = json.dumps([s.messages, s.events], default=str, ensure_ascii=False)
+    assert credentials["number"] not in dump and credentials["cvc"] not in dump
 
 
 def test_declined_card_cancels_store_order(store):
