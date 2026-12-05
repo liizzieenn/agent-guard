@@ -1,8 +1,37 @@
-// კატეგორიები, ძებნა და პროდუქტების ბადე
+// პროდუქტები სერვერიდან, კატეგორიები, ძებნა და ბადე
 
 const ALL_CATEGORIES = "ყველა";
+let PRODUCTS = [];
 let activeCategory = ALL_CATEGORIES;
 let searchTerm = "";
+
+async function loadCatalog() {
+  try {
+    const [{ products, member }, { promotions }, { subscription }] = await Promise.all([
+      api("/api/products"), api("/api/promotions"), api("/api/subscription").catch(() => ({ subscription: {} })),
+    ]);
+    PRODUCTS = products;
+    const memberLink = $("memberLink");
+    memberLink.hidden = !(member || subscription.enabled);
+    memberLink.textContent = member ? "⭐ გამომწერი" : "⭐ გამოწერა";
+    renderPromotionStrip(promotions);
+  } catch (error) {
+    $("productGrid").innerHTML = `<div class="empty">პროდუქტები ვერ ჩაიტვირთა: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+  renderCategories();
+  renderProducts();
+}
+
+function renderPromotionStrip(promotions) {
+  const strip = $("promoStrip");
+  strip.hidden = !promotions.length;
+  strip.innerHTML = promotions
+    .map((p) => p.members_only
+      ? `<a class="promo-chip member" href="account.html#subscription"><b>⭐ ${escapeHtml(p.label)}</b> ${escapeHtml(p.title)}${p.title.includes("გამომწერ") ? "" : " <small>გამომწერებს</small>"}</a>`
+      : `<span class="promo-chip"><b>${escapeHtml(p.label)}</b> ${escapeHtml(p.title)}</span>`)
+    .join("");
+}
 
 function renderCategories() {
   const categories = [ALL_CATEGORIES, ...new Set(PRODUCTS.map((product) => product.category))];
@@ -42,19 +71,18 @@ function renderProducts() {
     const card = document.createElement("article");
     card.className = "product-card";
     card.innerHTML = `
-      <div class="product-card-photo"></div>
+      <div class="product-card-photo">${promotionBadgeHtml(product)}</div>
       <div class="product-card-body">
         <h3><button type="button" class="link-button"></button></h3>
         <small class="muted"></small>
         <div class="row">
-          <span class="price"></span>
+          <span class="price-group">${productPriceHtml(product)}</span>
           <button type="button" class="add-button">დამატება</button>
         </div>
       </div>`;
-    card.querySelector(".product-card-photo").appendChild(createImage(product.images[0], product.name));
+    if (product.images[0]) card.querySelector(".product-card-photo").appendChild(createImage(product.images[0], product.name));
     card.querySelector(".link-button").textContent = product.name;
     card.querySelector("small").textContent = product.category;
-    card.querySelector(".price").textContent = formatPrice(product.price);
     card.querySelector(".add-button").onclick = () => {
       addToCart(product.id);
       openCart();

@@ -1,27 +1,40 @@
-// შეკვეთის გაფორმება: საკონტაქტო ინფორმაცია, მიტანის მისამართი, შემოწმება და შენახვა
+// შეკვეთის გაფორმება: შესვლა, საკონტაქტო ინფორმაცია, მისამართი, გადახდის ხერხი და გაგზავნა
 
-const CUSTOMER_STORAGE_KEY = "store.customer"; // შემდეგ ჯერზე ფორმა თავისით შეივსება
 const REQUIRED_FIELD_IDS = ["customerName", "phoneNumber", "city", "street", "houseNumber"];
 const PANEL_TITLES = {
   cart: "თქვენი კალათა",
+  auth: "შესვლა",
   checkout: "შეკვეთის გაფორმება",
   success: "შეკვეთა მიღებულია",
 };
 
 let currentPanelView = "cart";
 let selectedCoordinates = null; // { lat, lng }: რუკიდან ან GPS-დან
+let formPrefilled = false;
 
 function showPanelView(view) {
   currentPanelView = view;
-  $("cartView").hidden = view !== "cart";
-  $("checkoutForm").hidden = view !== "checkout";
-  $("successView").hidden = view !== "success";
-  $("backToCartButton").hidden = view !== "checkout";
+  ["cart", "auth", "checkout", "success"].forEach((name) => {
+    $(name === "checkout" ? "checkoutForm" : name + "View").hidden = name !== view;
+  });
+  $("backToCartButton").hidden = !(view === "checkout" || view === "auth");
   $("panelTitle").textContent = PANEL_TITLES[view];
 }
 
 function startCheckout() {
   if (!getCartLines().length) return;
+  if (!Session.user) {
+    showPanelView("auth");
+    mountAuthForms($("checkoutAuth"), {
+      onSuccess: () => {
+        formPrefilled = false;
+        startCheckout();
+        loadCatalog().then(renderCart); // გამომწერს სხვა ფასი და უფასო მიტანა აქვს
+      },
+    });
+    return;
+  }
+  prefillForm();
   renderOrderSummary();
   $("formError").textContent = "";
   showPanelView("checkout");
@@ -30,15 +43,46 @@ function startCheckout() {
 }
 
 function renderOrderSummary() {
-  const rows = getCartLines()
-    .map(({ product, quantity }) => `
-      <div class="summary-line">
-        <span>${quantity} × ${escapeHtml(product.name)}</span>
-        <span>${formatPrice(product.price * quantity)}</span>
-      </div>`)
+  $("orderSummary").innerHTML = getCartLines()
+    .map(({ product, quantity }) => {
+      const line = quoteLineFor(product.id);
+      const total = line ? line.total_minor : product.price_minor * quantity;
+      const promo = line && line.discount_minor ? `<small class="discount">🎁 ${escapeHtml(line.promotion_title)}</small>` : "";
+      return `
+        <div class="summary-line">
+          <span>${quantity} × ${escapeHtml(product.name)} ${promo}</span>
+          <span>${formatPrice(total)}</span>
+        </div>`;
+    })
     .join("");
-  $("orderSummary").innerHTML = rows;
-  $("checkoutTotal").textContent = formatPrice(getCartTotal());
+}
+
+// წინა შეკვეთის მისამართი და ანგარიშის მონაცემები (მხოლოდ ცარიელ ველებში)
+function prefillForm() {
+  if (formPrefilled || !Session.user) return;
+  formPrefilled = true;
+  const last = Session.lastAddress || {};
+  const fill = (id, value) => { if (value && !$(id).value.trim()) $(id).value = value; };
+
+  fill("customerName", last.customer_name || Session.user.name);
+  const phone = last.phone || Session.user.phone || "";
+  if (phone.startsWith("+995")) {
+    $("phoneCountry").value = "+995";
+    fill("phoneNumber", formatPhone(phone).replace("+995 ", ""));
+  } else if (phone) {
+    fill("phoneNumber", phone);
+  }
+  if (last.street) {
+    $("city").value = last.city || $("city").value;
+    fill("street", last.street);
+    fill("houseNumber", last.house_number);
+    fill("addressDetails", last.address_details);
+    fill("doorCode", last.door_code);
+    if (typeof last.lat === "number" && typeof last.lng === "number") {
+      selectedCoordinates = { lat: last.lat, lng: last.lng };
+      setLocationMessage("📍 გამოყენებულია წინა შეკვეთის მისამართი. საჭიროებისას შეცვალე.");
+    }
+  }
 }
 
 // ---------- შეტყობინებები ----------
@@ -63,7 +107,7 @@ function roundCoordinate(value) {
   return Math.round(value * 1e6) / 1e6;
 }
 
-// result: { lat, lng, address: { city, street, houseNumber } | null }
+// result: { lat, lng, address: { city, street, house_number } | null }
 function applyPickedLocation(result) {
   selectedCoordinates = { lat: roundCoordinate(result.lat), lng: roundCoordinate(result.lng) };
   const address = result.address;
@@ -76,7 +120,7 @@ function applyPickedLocation(result) {
 
   if (address.city) $("city").value = address.city;
   $("street").value = address.street;
-  $("houseNumber").value = address.houseNumber;
+  $("houseNumber").value = address.house_number;
   ["city", "street", "houseNumber"].forEach((id) => {
     if ($(id).value.trim()) setFieldError(id, "");
   });
@@ -84,7 +128,7 @@ function applyPickedLocation(result) {
   if (!address.street) {
     setLocationMessage("📍 წერტილი შენახულია. ქუჩა ვერ ამოვიცანი, ჩაწერე ხელით.", "warn");
     $("street").focus();
-  } else if (!address.houseNumber) {
+  } else if (!address.house_number) {
     setLocationMessage("📍 მისამართი შეივსო, მაგრამ ქუჩის ნომერი ვერ მოიძებნა. ჩაწერე ხელით.", "warn");
     $("houseNumber").focus();
   } else {
@@ -101,7 +145,7 @@ function openMapPicker() {
     ? formatAddressLine({
         city: $("city").value.trim(),
         street: $("street").value.trim(),
-        houseNumber: $("houseNumber").value.trim(),
+        house_number: $("houseNumber").value.trim(),
       })
     : "";
   MapPicker.open({ point: selectedCoordinates, query: typedAddress }, applyPickedLocation);
@@ -158,56 +202,28 @@ function validateCheckout() {
   if ($("customerName").value.trim().length < 2) errors.customerName = "შეიყვანე სახელი და გვარი.";
   const phone = readPhone();
   if (phone.error) errors.phoneNumber = phone.error;
-  if (!$("city").value.trim()) errors.city = "შეიყვანე ქალაქი.";
-  if (!$("street").value.trim()) errors.street = "შეიყვანე ქუჩა.";
+  if ($("city").value.trim().length < 2) errors.city = "შეიყვანე ქალაქი.";
+  if ($("street").value.trim().length < 2) errors.street = "შეიყვანე ქუჩა.";
   if (!$("houseNumber").value.trim()) errors.houseNumber = "შეიყვანე ნომერი.";
 
   REQUIRED_FIELD_IDS.forEach((id) => setFieldError(id, errors[id]));
   return REQUIRED_FIELD_IDS.find((id) => errors[id]) || null;
 }
 
-// ---------- შენახვა ----------
+// ---------- გაგზავნა ----------
 
-function readAddressFields() {
-  return {
-    city: $("city").value.trim(),
-    street: $("street").value.trim(),
-    houseNumber: $("houseNumber").value.trim(),
-    details: $("addressDetails").value.trim(),
-    doorCode: $("doorCode").value.trim(),
-    lat: selectedCoordinates ? selectedCoordinates.lat : null,
-    lng: selectedCoordinates ? selectedCoordinates.lng : null,
-  };
+function selectedPaymentMethod() {
+  const checked = document.querySelector('input[name="paymentMethod"]:checked');
+  return checked ? checked.value : "cash";
 }
 
-function rememberCustomer() {
-  writeJson(CUSTOMER_STORAGE_KEY, {
-    name: $("customerName").value.trim(),
-    phoneCountry: $("phoneCountry").value,
-    phoneNumber: $("phoneNumber").value.trim(),
-    address: readAddressFields(),
-  });
+function updateSubmitLabel() {
+  $("placeOrderButton").textContent = selectedPaymentMethod() === "card"
+    ? "გადახდა ბარათით →"
+    : "შეკვეთის დადასტურება";
 }
 
-function restoreCustomer() {
-  const saved = readJson(CUSTOMER_STORAGE_KEY, null);
-  if (!saved) return;
-  $("customerName").value = saved.name || "";
-  if (saved.phoneCountry) $("phoneCountry").value = saved.phoneCountry;
-  $("phoneNumber").value = saved.phoneNumber || "";
-  const address = saved.address || {};
-  $("city").value = address.city || $("city").value;
-  $("street").value = address.street || "";
-  $("houseNumber").value = address.houseNumber || "";
-  $("addressDetails").value = address.details || "";
-  $("doorCode").value = address.doorCode || "";
-  if (hasCoordinates(address)) {
-    selectedCoordinates = { lat: address.lat, lng: address.lng };
-    setLocationMessage("📍 გამოყენებულია წინა შეკვეთის მისამართი.");
-  }
-}
-
-function submitOrder(event) {
+async function submitOrder(event) {
   event.preventDefault();
   $("formError").textContent = "";
 
@@ -216,50 +232,74 @@ function submitOrder(event) {
     $(firstInvalidField).focus();
     return;
   }
-
-  const lines = getCartLines();
-  if (!lines.length) {
+  const items = getCartItemsPayload();
+  if (!items.length) {
     showPanelView("cart");
     return;
   }
 
-  let order;
+  const button = $("placeOrderButton");
+  button.disabled = true;
   try {
-    order = createOrder({
-      customer: { name: $("customerName").value.trim(), phone: readPhone().full },
-      address: readAddressFields(),
-      items: lines.map(({ product, quantity }) => ({
-        productId: product.id,
-        name: product.name,
-        price: product.price,
-        quantity,
-      })),
-      total: getCartTotal(),
-      paymentMethod: "მიტანისას",
+    const result = await api("/api/orders", {
+      method: "POST",
+      body: {
+        items,
+        payment_method: selectedPaymentMethod(),
+        contact: { name: $("customerName").value.trim(), phone: readPhone().full },
+        address: {
+          city: $("city").value.trim(),
+          street: $("street").value.trim(),
+          house_number: $("houseNumber").value.trim(),
+          details: $("addressDetails").value.trim(),
+          door_code: $("doorCode").value.trim(),
+          lat: selectedCoordinates ? selectedCoordinates.lat : null,
+          lng: selectedCoordinates ? selectedCoordinates.lng : null,
+        },
+      },
     });
-  } catch {
-    $("formError").textContent = "შეკვეთა ვერ შეინახა. სცადე თავიდან ან დაგვირეკე.";
-    return;
-  }
+    clearCart();
+    formPrefilled = false;
+    Session.load(); // ახალი "ბოლო მისამართი"
 
-  rememberCustomer();
-  clearCart();
-  renderSuccess(order);
-  showPanelView("success");
+    if (result.payment_url) {
+      button.textContent = "გადამისამართება ბანკზე…";
+      window.location.href = result.payment_url;
+      return;
+    }
+    renderSuccess(result.order, result.payment_error);
+    showPanelView("success");
+  } catch (error) {
+    if (error.status === 401) {
+      Session.apply({ user: null, last_address: null });
+      startCheckout();
+      return;
+    }
+    $("formError").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
-function renderSuccess(order) {
+function renderSuccess(order, paymentError) {
+  const paymentNote = paymentError
+    ? `<p class="form-error">${escapeHtml(paymentError)} შეკვეთა შენახულია, გადახდა სცადე „ჩემი შეკვეთებიდან“.</p>`
+    : "";
   $("successView").innerHTML = `
     <div class="success">
-      <div class="success-icon">✅</div>
+      <div class="success-icon">${paymentError ? "⚠️" : "✅"}</div>
       <h3>შეკვეთა #${order.number} მიღებულია</h3>
       <p>გმადლობთ, ${escapeHtml(order.customer.name)}! კურიერი დაგიკავშირდება ნომერზე
         <b>${escapeHtml(formatPhone(order.customer.phone))}</b>.</p>
+      ${paymentNote}
       <dl class="success-details">
         <dt>მისამართი</dt><dd>${escapeHtml(formatAddressLine(order.address))}</dd>
         ${order.address.details ? `<dt>აღწერა</dt><dd>${escapeHtml(order.address.details)}</dd>` : ""}
-        <dt>ჯამი</dt><dd>${formatPrice(order.total)} (გადახდა მიტანისას)</dd>
+        ${order.discount_minor ? `<dt>ფასდაკლება</dt><dd class="discount">−${formatPrice(order.discount_minor)}</dd>` : ""}
+        <dt>მიტანა</dt><dd>${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : `უფასო${order.member_order ? " ⭐" : ""}`}</dd>
+        <dt>ჯამი</dt><dd>${formatPrice(order.total_minor)} · ${PAYMENT_METHOD_LABELS[order.payment_method]}</dd>
       </dl>
+      <a class="secondary-button block" href="account.html">ჩემი შეკვეთები</a>
       <button type="button" class="primary-button" id="continueShoppingButton">მაღაზიაში დაბრუნება</button>
     </div>`;
   $("continueShoppingButton").onclick = () => {
@@ -277,6 +317,9 @@ $("pickOnMapButton").onclick = openMapPicker;
 $("useMyLocationButton").onclick = useMyLocation;
 $("city").addEventListener("input", forgetCoordinatesOnManualEdit);
 $("street").addEventListener("input", forgetCoordinatesOnManualEdit);
+document.querySelectorAll('input[name="paymentMethod"]').forEach((radio) => {
+  radio.addEventListener("change", updateSubmitLabel);
+});
 REQUIRED_FIELD_IDS.forEach((id) => {
   $(id).addEventListener("input", () => setFieldError(id, ""));
 });
