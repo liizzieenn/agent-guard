@@ -2,13 +2,18 @@ import React from "react";
 import {
   AbsoluteFill, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig,
 } from "remotion";
+import { TransitionSeries, springTiming } from "@remotion/transitions";
+import { fade } from "@remotion/transitions/fade";
+import { pushCut } from "@remotion/transitions/push-cut";
+import { slide } from "@remotion/transitions/slide";
+import { wipe } from "@remotion/transitions/wipe";
 import { C, FONT, s } from "./theme";
 
 // სცენების ხანგრძლივობა წამებში; ჯამი = ვიდეოს სიგრძე
 const SCENES = {
-  hook: 6.5, single: 3, brand: 4.5, mandate: 7, firewall: 7, decide: 5.5, pay: 7, wall: 5.5, end: 5,
+  hook: 6.5, single: 3.4, brand: 4.6, mandate: 7.2, firewall: 7.2, decide: 5.8, pay: 7.2, proof: 5, wall: 5, end: 5.2,
 };
-export const PROMO_FRAMES = s(Object.values(SCENES).reduce((a, b) => a + b, 0));
+const T = 16; // გადასვლის სიგრძე კადრებში (სცენები ერთმანეთს ამდენით ფარავს)
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const ease = Easing.bezier(0.22, 1, 0.36, 1);
@@ -45,15 +50,15 @@ const LightBg: React.FC = () => (
   }} />
 );
 
-/** სცენა: ფონი + რბილი შემოსვლა/გასვლა ბუნდოვნებით. */
+/** სცენა: ფონი + ნელი „კამერის“ მიახლოება. შემოსვლა/გასვლას TransitionSeries აკეთებს. */
 const Scene: React.FC<{ dark?: boolean; children: React.ReactNode }> = ({ dark, children }) => {
   const frame = useCurrentFrame();
   const { durationInFrames: d } = useVideoConfig();
-  const o = interpolate(frame, [0, 8, d - 8, d], [0, 1, 1, 0], clamp);
+  const zoom = interpolate(frame, [0, d], [1, 1.045]);
   return (
-    <AbsoluteFill style={{ fontFamily: FONT, color: dark ? "#fff" : C.ink, opacity: o }}>
+    <AbsoluteFill style={{ fontFamily: FONT, color: dark ? "#fff" : C.ink, overflow: "hidden" }}>
       {dark ? <DarkBg /> : <LightBg />}
-      <AbsoluteFill style={{ filter: `blur(${(1 - o) * 10}px)` }}>{children}</AbsoluteFill>
+      <AbsoluteFill style={{ transform: `scale(${zoom})` }}>{children}</AbsoluteFill>
     </AbsoluteFill>
   );
 };
@@ -168,28 +173,54 @@ const Wordmark: React.FC<{ at: number; size: number }> = ({ at, size }) => {
 
 // ---------- სცენები ----------
 
-/** „ბიუჯეტი 250₾“ → „აგენტმა გადაიხადა 589₾“ (გადახაზვით). */
+/** სათამაშო აპარატის ციფრი: 0–9 ზოლი, რომელიც target-ზე ჩერდება. */
+const Digit: React.FC<{ from: number; to: number; at: number; dur: number; h: number; spins: number }> = (
+  { from, to, at, dur, h, spins },
+) => {
+  const frame = useCurrentFrame();
+  const total = spins * 10 + ((to - from + 10) % 10);
+  const p = interpolate(frame, [at, at + dur], [0, 1], { ...clamp, easing: Easing.bezier(0.3, 0, 0.1, 1) });
+  const pos = from + total * p;
+  const prev = from + total * interpolate(frame - 1, [at, at + dur], [0, 1], { ...clamp, easing: Easing.bezier(0.3, 0, 0.1, 1) });
+  const speed = Math.abs(pos - prev); // ციფრი/კადრი → ვერტიკალური „motion blur“
+  return (
+    <span style={{ display: "inline-block", height: h, overflow: "hidden", verticalAlign: "top" }}>
+      <span style={{ display: "block", transform: `translateY(${-(pos % 10) * h}px)`, filter: `blur(${Math.min(14, speed * 10)}px)` }}>
+        {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((d, i) => (
+          <span key={i} style={{ display: "block", height: h, lineHeight: `${h}px` }}>{d}</span>
+        ))}
+      </span>
+    </span>
+  );
+};
+
+/** „ბიუჯეტი 250₾“ → ციფრები ტრიალებს → „აგენტმა გადაიხადა 589₾“. */
 const Hook: React.FC = () => {
   const frame = useCurrentFrame();
-  const second = frame >= s(2.6);
-  const p589 = useP(s(3.4), 18);
+  const second = frame >= s(2.4);
+  const H1 = 300;
+  const roll = s(2.6);
+  const over = useP(s(4.1), 16);
   return (
     <Scene dark>
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
-        <div style={{ position: "relative", textAlign: "left" }}>
-          <div style={{ height: 56, fontSize: 44, fontWeight: 500, color: "#D5D8DD" }}>
-            {!second ? <Blur at={6}>ბიუჯეტი</Blur> : <Blur at={s(2.6)}>აგენტმა გადაიხადა</Blur>}
+        <div style={{ position: "relative" }}>
+          <div style={{ height: 60, fontSize: 46, fontWeight: 500, color: "#D5D8DD" }}>
+            {!second ? <Blur at={6}>ბიუჯეტი</Blur> : <Blur at={s(2.4)}>აგენტმა გადაიხადა</Blur>}
           </div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 40 }}>
-            <Blur at={12} style={{ fontSize: 300, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1 }}>
-              {second ? <Strike at={s(2.9)}>250₾</Strike> : "250₾"}
-            </Blur>
-            {second && (
-              <span style={{ fontSize: 300, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1, color: "#fff",
-                opacity: p589, filter: `blur(${(1 - p589) * 16}px)`, transform: `translateX(${(1 - p589) * 40}px)` }}>
-                589₾
-              </span>
-            )}
+          <Blur at={12} style={{ fontSize: H1, fontWeight: 800, letterSpacing: "-0.05em", height: H1, lineHeight: `${H1}px`,
+            display: "flex", fontVariantNumeric: "tabular-nums" }}>
+            <div style={{ display: "flex" }}>
+                <Digit from={2} to={5} at={roll} dur={30} h={H1} spins={2} />
+                <Digit from={5} to={8} at={roll + 3} dur={30} h={H1} spins={3} />
+                <Digit from={0} to={9} at={roll + 6} dur={30} h={H1} spins={4} />
+                <span>₾</span>
+            </div>
+          </Blur>
+          <div style={{ position: "absolute", left: 0, top: 60 + H1 + 20, opacity: over, filter: `blur(${(1 - over) * 10}px)`,
+            display: "flex", alignItems: "center", gap: 16, fontSize: 40, fontWeight: 700, color: "#FCA5A5", whiteSpace: "nowrap" }}>
+            <span style={{ background: C.red, color: "#fff", borderRadius: 12, padding: "4px 16px" }}>+339₾</span>
+            შენი ნებართვის გარეშე
           </div>
         </div>
       </AbsoluteFill>
@@ -306,6 +337,39 @@ const Pay: React.FC = () => {
   );
 };
 
+/** რიცხვი, რომელიც 0-დან ითვლება. */
+const Count: React.FC<{ to: number; at: number; suffix?: string }> = ({ to, at, suffix = "" }) => {
+  const frame = useCurrentFrame();
+  const v = Math.round(interpolate(frame, [at, at + 30], [0, to], { ...clamp, easing: ease }));
+  return <>{v}{suffix}</>;
+};
+
+const PROOF: { n: number; suffix?: string; label: string }[] = [
+  { n: 3, label: "ხელმოწერილი დოკუმენტი ყოველ ყიდვაზე" },
+  { n: 0, suffix: "", label: "ბარათის მონაცემი აგენტთან" },
+  { n: 210, label: "ავტომატური ტესტი" },
+];
+
+const Proof: React.FC = () => (
+  <Scene>
+    <AbsoluteFill style={{ justifyContent: "center", padding: "0 160px" }}>
+      <Chapter n="✓" label="რეალური სისტემა, არა სლაიდი" />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 80, marginTop: 60, width: "100%" }}>
+        {PROOF.map((p, i) => (
+          <Blur key={p.label} at={10 + i * 8}>
+            <div style={{ fontSize: 280, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1,
+              fontVariantNumeric: "tabular-nums" }}>
+              <Count to={p.n} at={10 + i * 8} suffix={p.suffix} />
+            </div>
+            <div style={{ height: 3, background: C.ink, width: 80, margin: "30px 0 22px" }} />
+            <div style={{ fontSize: 40, color: C.ink2, lineHeight: 1.35, maxWidth: 440 }}>{p.label}</div>
+          </Blur>
+        ))}
+      </div>
+    </AbsoluteFill>
+  </Scene>
+);
+
 const SHOTS = ["ui/intent.png", "ui/blocked.png", "ui/ask.png", "ui/done.png", "ui/welcome.png", "ui/landing.png"];
 
 /** დახრილი „კედელი“ სკრინშოტებით (მაგალითის ფინალის მსგავსად). */
@@ -349,21 +413,33 @@ const End: React.FC = () => (
 
 // ---------- კომპოზიცია ----------
 
-const ORDER: [keyof typeof SCENES, React.FC][] = [
-  ["hook", Hook], ["single", Single], ["brand", Brand], ["mandate", Mandate], ["firewall", Firewall],
-  ["decide", Decide], ["pay", Pay], ["wall", Wall], ["end", End],
+type Key = keyof typeof SCENES;
+const timing = springTiming({ config: { damping: 200 }, durationInFrames: T });
+
+// სცენა → შემდეგ სცენაზე გადასვლა (null = ბოლო)
+const ORDER: [Key, React.FC, React.ReactNode | null][] = [
+  ["hook", Hook, <TransitionSeries.Transition presentation={fade()} timing={timing} />],
+  ["single", Single, <TransitionSeries.Transition presentation={pushCut({ flashColor: "#fff", flashOpacity: 0.9 })} timing={timing} />],
+  ["brand", Brand, <TransitionSeries.Transition presentation={slide({ direction: "from-right" })} timing={timing} />],
+  ["mandate", Mandate, <TransitionSeries.Transition presentation={wipe({ direction: "from-left" })} timing={timing} />],
+  ["firewall", Firewall, <TransitionSeries.Transition presentation={slide({ direction: "from-bottom" })} timing={timing} />],
+  ["decide", Decide, <TransitionSeries.Transition presentation={wipe({ direction: "from-right" })} timing={timing} />],
+  ["pay", Pay, <TransitionSeries.Transition presentation={pushCut()} timing={timing} />],
+  ["proof", Proof, <TransitionSeries.Transition presentation={slide({ direction: "from-right" })} timing={timing} />],
+  ["wall", Wall, <TransitionSeries.Transition presentation={fade()} timing={timing} />],
+  ["end", End, null],
 ];
 
-export const Promo: React.FC = () => {
-  let from = 0;
-  return (
-    <AbsoluteFill style={{ background: "#08090B" }}>
-      {ORDER.map(([key, Comp]) => {
-        const dur = s(SCENES[key]);
-        const seq = <Sequence key={key} from={from} durationInFrames={dur} name={key}><Comp /></Sequence>;
-        from += dur;
-        return seq;
-      })}
-    </AbsoluteFill>
-  );
-};
+export const PROMO_FRAMES =
+  ORDER.reduce((a, [k]) => a + s(SCENES[k]), 0) - T * ORDER.filter(([, , t]) => t).length;
+
+export const Promo: React.FC = () => (
+  <AbsoluteFill style={{ background: "#08090B" }}>
+    <TransitionSeries>
+      {ORDER.flatMap(([key, Comp, tr]) => [
+        <TransitionSeries.Sequence key={key} durationInFrames={s(SCENES[key])} name={key}><Comp /></TransitionSeries.Sequence>,
+        ...(tr ? [React.cloneElement(tr as React.ReactElement, { key: `${key}-t` })] : []),
+      ])}
+    </TransitionSeries>
+  </AbsoluteFill>
+);
