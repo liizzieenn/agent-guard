@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ყველაფერი – ონლაინ მაღაზია</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <div class="logo">ყველა<span>ფერი</span></div>
+  <input class="search" id="q" type="search" placeholder="მოძებნე პროდუქტი…" aria-label="ძებნა">
+  <button class="cartbtn" id="open">🛒 კალათა (<span id="cnt">0</span>)</button>
+</header>
+
+<section class="hero">
+  <h1>ყველაფერი, რაც გჭირდება, ერთ ადგილას</h1>
+  <p>ტექნიკა, სახლი, ტანსაცმელი, საკვები და სხვა. შეუკვეთე ონლაინ, მიტანა თბილისში.</p>
+</section>
+
+<nav class="cats" id="cats" aria-label="კატეგორიები"></nav>
+<main class="grid" id="grid"></main>
+<footer>© ყველაფერი · მიტანა თბილისში · ანგარიშსწორება მიტანისას</footer>
+
+<div class="modal" id="modal" hidden>
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <button class="x" id="mx" aria-label="დახურვა">×</button>
+    <div class="mv" id="mv"></div>
+    <div class="ths" id="ths"></div>
+    <div class="mb">
+      <h2 id="mt"></h2><small id="mc" style="color:var(--mute)"></small>
+      <p id="md"></p>
+      <div class="row"><span class="price" id="mp"></span><button class="add" id="madd">კალათაში დამატება</button></div>
+    </div>
+  </div>
+</div>
+<div class="shade" id="shade"></div>
+<aside id="cart" aria-label="კალათა">
+  <div class="h"><h2>თქვენი კალათა</h2><button class="x" id="close" aria-label="დახურვა">×</button></div>
+  <div class="items" id="items"></div>
+  <div class="foot" id="foot">
+    <div class="tot"><span>ჯამი</span><span id="sum">0 ₾</span></div>
+    <div id="err"></div>
+    <input id="nm" placeholder="სახელი და გვარი" autocomplete="name">
+    <div class="phr"><select id="cc" aria-label="ქვეყნის კოდი"><option value="+995" selected>🇬🇪 +995</option><option value="+374">🇦🇲 +374</option><option value="+994">🇦🇿 +994</option><option value="+90">🇹🇷 +90</option><option value="+7">🇷🇺 +7</option><option value="+380">🇺🇦 +380</option><option value="+49">🇩🇪 +49</option><option value="+44">🇬🇧 +44</option><option value="+1">🇺🇸 +1</option></select><input id="ph" placeholder="555 12 34 56" type="tel" inputmode="tel" autocomplete="tel-national"></div>
+    <input id="ad" placeholder="მისამართი (ქუჩა, სახლი, ქალაქი)" autocomplete="street-address">
+    <div class="adr"><a id="mapl" class="mapbtn" href="https://www.google.com/maps" target="_blank" rel="noopener">📍 რუკაზე შემოწმება</a><button type="button" id="loc" class="mapbtn">🎯 ჩემი მდებარეობა</button></div><div id="locmsg" class="hint"></div>
+    <button class="buy" id="buy">შეკვეთის გაფორმება</button>
+  </div>
+</aside>
+
+<script src="js/products.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/cart.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/modal.js"></script>
+<script src="js/checkout.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
