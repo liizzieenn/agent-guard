@@ -174,7 +174,8 @@ def done_card(agent, s: Session) -> None:
     status = p.get("status")
     with st.container(key="card_done"):
         heading = ("შეკვეთილია, გადახდა კურიერთან" if on_delivery
-                   else "თანხა დაბრუნდა" if status == "refunded" else "გადახდილია")
+                   else "თანხა დაბრუნდა" if status == "refunded"
+                   else "დაბრუნება მოთხოვნილია" if status == "refund_requested" else "გადახდილია")
         title("check", heading)
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
@@ -186,6 +187,9 @@ def done_card(agent, s: Session) -> None:
                        "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
             if agent is not None and st.button("ზომა არ მოერგო? თანხის დაბრუნება", key="refund_ask"):
                 act(agent.send, REFUND_TEXT, user_text=REFUND_TEXT)
+        elif status == "refund_requested":
+            st.caption("Firewall-მა შეამოწმა თანხა, მოთხოვნა მაღაზიას გაეგზავნა. მაღაზია განიხილავს და, "
+                       "თანხმობისას, ბარათზე დააბრუნებს. სტატუსი მაღაზიის საიტზე, „ჩემს შეკვეთებშიც“ ჩანს.")
         else:
             st.caption("Firewall-მა შეამოწმა, რომ დასაბრუნებელი თანხა გადახდილს არ აჭარბებს. "
                        "ბარათზე ბანკის წესით ბრუნდება.")

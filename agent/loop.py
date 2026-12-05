@@ -692,14 +692,20 @@ class ShoppingAgent:
         left = captured - (p.get("refunded_total") or {}).get("amount_minor", 0)
         amount = round(a["amount_gel"] * 100) if a.get("amount_gel") is not None else left
         # payment_id სესიიდან და არა LLM-ისგან: აგენტი სხვის გადახდას ვერ დააბრუნებს
+        mid = (p.get("provider") or {}).get("merchant_id")
+        checkout = None
+        if mid and merchant_checkout(mid) == "merchant":  # ნამდვილი მაღაზია: მომხმარებლის ანგარიშით
+            if mid not in s.store_accounts:
+                raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")
+            checkout = {"account": s.store_accounts[mid]}
         res = self.guard.refund(p["payment_id"], {"amount_minor": amount, "currency": p["amount"]["currency"]},
-                                a["reason_code"])
+                                a["reason_code"], checkout)
         p["status"], p["refunded_total"] = res["status"], res["refunded_total"]
         if res.get("chain"):  # Solana devnet: დაბრუნების tx უკვე ჯაჭვზეა
             p.setdefault("provider", {})["chain"] = res["chain"]
         s.log("refund", amount_minor=amount, status=res["status"], reason_code=a["reason_code"])
-        note = ("თანხა devnet-ზე უკვე დაბრუნდა, ტრანზაქცია explorer-ში ჩანს." if res.get("chain")
-                else "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე).")
+        note = res.get("note_ka") or ("თანხა devnet-ზე უკვე დაბრუნდა, ტრანზაქცია explorer-ში ჩანს." if res.get("chain")
+                                      else "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე).")
         return {"status": res["status"], "refunded": res["amount"], "refunded_total": res["refunded_total"],
                 "note": note}
 

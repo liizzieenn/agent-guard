@@ -93,6 +93,9 @@ def describe(e: dict) -> Line | None:
             return Line("💳", f"ბანკის გვერდზე დასადასტურებელია {gel(hold.get('amount'))}", "warn")
         return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")
     if kind == "refund":
+        if e.get("status") == "refund_requested":
+            return Line("↩️", f"Firewall-მა დაუშვა, დაბრუნების მოთხოვნა ({gel(e.get('amount_minor'))}) მაღაზიას "
+                              "გაეგზავნა", "ok")
         return Line("↩️", f"Firewall-მა დაუშვა, ბარათზე ბრუნდება {gel(e.get('amount_minor'))}", "ok")
     if kind == "payment_human":
         return Line("🙋", "თქვენ დაადასტურეთ გადახდა" if e.get("approve") else "თქვენ უარყავით გადახდა",

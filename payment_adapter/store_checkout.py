@@ -117,3 +117,45 @@ class StoreCheckout:
         if r.status_code >= 400 and r.status_code not in (303,):
             raise CheckoutError("STORE_PAYMENT_UNAVAILABLE", f"ბანკის გვერდმა უარი თქვა ({r.status_code})")
         return self._order(self._call("GET", f"/api/orders/{order.order_id}", account).json())
+
+
+# ---------------- თანხის დაბრუნება (მაღაზიის წესებით) ----------------
+
+CANCELLABLE = ("awaiting_payment", "new", "confirmed")  # my-store/server/orders.py USER_CANCELLABLE
+REASONS_KA = {"size_mismatch": "ზომა არ მოერგო", "late_delivery": "მიწოდება დააგვიანდა",
+              "damaged": "ნივთი დაზიანებულია", "not_as_described": "ნივთი აღწერას არ შეესაბამება",
+              "changed_mind": "გადავიფიქრე"}
+
+
+@dataclass
+class StoreRefund:
+    status: str          # refunded (მაშინვე დაბრუნდა) | refund_requested (მაღაზია განიხილავს)
+    refunded_minor: int  # რამდენი დაბრუნდა მაშინვე
+    note_ka: str
+
+
+def refund(checkout: "StoreCheckout", account: str, order_id: int, amount_minor: int, reason_code: str) -> StoreRefund:
+    """გაგზავნამდე: შეკვეთის გაუქმება (ბარათზე მაშინვე ბრუნდება). მიღების შემდეგ: დაბრუნების მოთხოვნა მაღაზიას."""
+    order = checkout._call("GET", f"/api/orders/{order_id}", account).json()["order"]
+    left = order["total_minor"] - order["refunded_minor"]
+    if order["status"] in CANCELLABLE:
+        if amount_minor != left:
+            raise CheckoutError("REFUND_PARTIAL_BEFORE_DELIVERY", "გაგზავნამდე შეკვეთა მხოლოდ მთლიანად უქმდება. "
+                                "ნაწილობრივი დაბრუნება ნივთის მიღების შემდეგ შეიძლება.")
+        after = checkout._call("POST", f"/api/orders/{order_id}/cancel", account).json()["order"]
+        return StoreRefund("refunded", after["refunded_minor"] - order["refunded_minor"],
+                           "შეკვეთა გაუქმდა, თანხა ბარათზე ბრუნდება ბანკის წესით.")
+    if order["status"] == "delivered":
+        if not order.get("can_request_refund"):
+            raise CheckoutError("REFUND_NOT_ALLOWED", "მაღაზია ამ შეკვეთაზე დაბრუნების მოთხოვნას აღარ იღებს "
+                                "(ვადა გავიდა ან მოთხოვნა უკვე განიხილება).")
+        items = [{"item_id": i["id"], "quantity": i["quantity"] - i["refunded_quantity"]}
+                 for i in order["items"] if i["quantity"] > i["refunded_quantity"]]
+        if amount_minor != left:
+            raise CheckoutError("REFUND_PARTIAL_NOT_SUPPORTED", "ამ მაღაზიაში ნაწილობრივ დაბრუნებას ნივთებით "
+                                "ითხოვენ: მოითხოვეთ სრული დაბრუნება ან მიმართეთ მაღაზიას.")
+        checkout._call("POST", f"/api/orders/{order_id}/refund-requests", account,
+                       json={"reason": REASONS_KA.get(reason_code, "დაბრუნების მოთხოვნა"), "items": items})
+        return StoreRefund("refund_requested", 0, "მოთხოვნა მაღაზიას გაეგზავნა. მაღაზია განიხილავს და, "
+                           "თანხმობისას, ნივთების ღირებულება ბარათზე დაბრუნდება (მიტანის საფასური არა).")
+    raise CheckoutError("REFUND_NOT_YET", "შეკვეთა გზაშია: დაბრუნების მოთხოვნა ნივთის მიღების შემდეგ შეიძლება.")

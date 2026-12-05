@@ -87,6 +87,7 @@ PAYMENT_STATUS_KA = {
     "capturing": "მუშავდება",
     "partially_refunded": "ნაწილი დაბრუნდა",
     "refunded": "თანხა დაბრუნდა",
+    "refund_requested": "დაბრუნება მოთხოვნილია",
 }
 
 INTENT_STATUS_KA = {

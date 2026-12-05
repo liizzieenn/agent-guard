@@ -47,6 +47,7 @@ from common.merchants import MERCHANTS, merchant_checkout, site_url
 
 from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, SolanaDevnetProvider, TbcSandboxProvider
 from .store_checkout import CheckoutError, StoreCheckout, last4
+from .store_checkout import refund as store_refund
 
 AuditSink = Callable[[dict], None]
 FINAL = {"blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
@@ -116,6 +117,7 @@ class RefundRequest(BaseModel):
     order_id: str | None = None
     reason_code: str | None = None
     refund_request_id: str | None = None
+    checkout: dict | None = None  # ნამდვილი მაღაზია: {"account"}; Firewall-ს და ლოგს არ გადაეცემა
 
 
 class CallbackBody(BaseModel):
@@ -562,7 +564,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                                f"Payment status is {p['status']}", status=409)
         if req.amount.get("currency") != p["amount"]["currency"]:
             raise ServiceError("CURRENCY_MISMATCH", "ვალუტა არ ემთხვევა", "Currency mismatch", status=409)
-        refund_request = req.model_dump(mode="json", exclude_none=True)
+        refund_request = req.model_dump(mode="json", exclude_none=True, exclude={"checkout"})
         d = call(firewall, "POST", "/firewall/decide", "FIREWALL",
                  json={"trace_id": p["_trace_id"], "action": "refund", "refund_request": refund_request})
         v = call(firewall, "POST", "/firewall/verify", "FIREWALL", json={"decision": d})
@@ -573,6 +575,29 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             raise ServiceError("REFUND_NOT_ALLOWED", d.get("explanation_ka") or "Firewall-მა დაბრუნება არ დაუშვა",
                                "Firewall blocked refund", status=403, details={"reasons": d.get("reasons")})
         amount_minor = int(req.amount["amount_minor"])
+        if p["provider"].get("mode") == "merchant":  # ფული მაღაზიის ბანკმა ჩამოჭრა: დაბრუნებაც მაღაზიის წესით
+            account = (req.checkout or {}).get("account")
+            if not account:
+                raise ServiceError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის",
+                                   "store session missing", status=409)
+            mid = p["provider"]["merchant_id"]
+            try:
+                r = store_refund(StoreCheckout(stores[mid]), account, p["provider"]["store_order_id"], amount_minor,
+                                 req.reason_code or "")
+            except CheckoutError as exc:
+                raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
+            with lock:
+                p["refunded"] += r.refunded_minor
+                if r.status == "refunded":
+                    p["status"] = "refunded" if p["refunded"] >= p["amount"]["amount_minor"] else "partially_refunded"
+                    later(bg, notify_firewall, "payment.refunded", p,
+                          {"amount_minor": r.refunded_minor, "currency": p["amount"]["currency"]})
+                else:
+                    p["status"] = "refund_requested"
+                audit_event(bg, f"payment.{r.status}", p, f"მაღაზია: {r.note_ka}")
+            return {"refund_id": new_id("rf"), "payment_id": p["payment_id"], "status": p["status"],
+                    "amount": req.amount, "decision_id": d["decision_id"], "note_ka": r.note_ka,
+                    "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]}}
         try:
             s = prov.cancel(p["provider"]["pay_id"], amount_minor)
         except ProviderError as exc:
