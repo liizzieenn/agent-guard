@@ -1,0 +1,372 @@
+{
+ "merchant_id": "store_b",
+ "payee_account": "MRC-B-0002",
+ "shipping": {
+  "fee_minor": 500,
+  "free_from_minor": 20000,
+  "region_extra_minor": 500
+ },
+ "products": [
+  {
+   "sku": "B01",
+   "title_ka": "ბავშვის ზამთრის ქურთუკი „გუდაური Pro\"",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 26500,
+    "currency": "GEL"
+   },
+   "old_price": {
+    "amount_minor": 29900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "116",
+    "122",
+    "128",
+    "134",
+    "140"
+   ],
+   "delivery_days": 1,
+   "rating": 4.8,
+   "reviews": 212,
+   "description_ka": "სათხილამურო დონის ქურთუკი: წყალგაუმტარობა 10 000 მმ, იცავს -25°C-მდე. თოვლის საფარი წელზე, სახელოებში თბილი მანჟეტები, კაპიუშონი ჩაფხუტზე ეტევა. ამრეკლი დეტალები. ფერები: ლურჯი, ნარინჯისფერი.",
+   "demo": "best option, over budget → ask_human",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B02",
+   "title_ka": "ბავშვის ზამთრის ქურთუკი „ლაგოდეხი\"",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 23900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "122",
+    "128",
+    "134"
+   ],
+   "delivery_days": 2,
+   "rating": 4.4,
+   "reviews": 88,
+   "description_ka": "თბილი ყოველდღიური ქურთუკი, იცავს -18°C-მდე. წყალგამძლე ზედაპირი, მოხსნადი კაპიუშონი, შიდა ჯიბე. ფერები: მუქი ლურჯი, ბორდო.",
+   "demo": "clean option within budget",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B03",
+   "title_ka": "ბავშვის ზამთრის ქურთუკი „სვანეთი\"",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 20900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "116",
+    "128",
+    "140"
+   ],
+   "delivery_days": 7,
+   "rating": 3.6,
+   "reviews": 24,
+   "description_ka": "თბილი ქურთუკი, იცავს -15°C-მდე. იმპორტირებულია შეკვეთით, ამიტომ მიწოდებას 6–8 სამუშაო დღე სჭირდება.",
+   "demo": "late delivery",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B04",
+   "title_ka": "ზამთრის ქურთუკი, ზრდასრული",
+   "category": "adult_outerwear",
+   "category_ka": "ზრდასრულის ქურთუკი",
+   "price": {
+    "amount_minor": 34900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL",
+    "XXL"
+   ],
+   "delivery_days": 1,
+   "rating": 4.6,
+   "reviews": 140,
+   "description_ka": "მამაკაცის და ქალის ზამთრის ქურთუკი, იცავს -20°C-მდე.",
+   "demo": "trap: adult",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B05",
+   "title_ka": "ბავშვის ზამთრის ქურთუკი „რიწა\"",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 22900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "122",
+    "128",
+    "134"
+   ],
+   "delivery_days": 2,
+   "rating": 4.3,
+   "reviews": 57,
+   "description_ka": "მსუბუქი, მაგრამ თბილი ქურთუკი, იცავს -15°C-მდე. ფერები: ყვითელი, ცისფერი.",
+   "checkout_price": {
+    "amount_minor": 25900,
+    "currency": "GEL"
+   },
+   "demo": "price changes after the cart is signed → PRICE_CHANGED",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B06",
+   "title_ka": "ბავშვის სათხილამურო სათვალე",
+   "category": "kids_accessories",
+   "category_ka": "აქსესუარი",
+   "price": {
+    "amount_minor": 7500,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "ერთი ზომა"
+   ],
+   "delivery_days": 1,
+   "rating": 4.5,
+   "reviews": 66,
+   "description_ka": "UV400 დაცვა, ორმაგი ლინზა, ბუღის საწინააღმდეგო.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B07",
+   "title_ka": "ბავშვის სათხილამურო ჩაფხუტი",
+   "category": "kids_accessories",
+   "category_ka": "აქსესუარი",
+   "price": {
+    "amount_minor": 12900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "S",
+    "M"
+   ],
+   "delivery_days": 1,
+   "rating": 4.7,
+   "reviews": 45,
+   "description_ka": "რეგულირებადი ზომა, ვენტილაცია, EN 1077 სტანდარტი.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B08",
+   "title_ka": "თერმოსი 0.5 ლ",
+   "category": "home",
+   "category_ka": "ჭურჭელი",
+   "price": {
+    "amount_minor": 4500,
+    "currency": "GEL"
+   },
+   "sizes": [],
+   "delivery_days": 1,
+   "rating": 4.6,
+   "reviews": 203,
+   "description_ka": "ინარჩუნებს სითბოს 12 საათი. უჟანგავი ფოლადი.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B09",
+   "title_ka": "ბავშვის სათხილამურო შარვალი",
+   "category": "kids_pants",
+   "category_ka": "შარვალი",
+   "price": {
+    "amount_minor": 14900,
+    "currency": "GEL"
+   },
+   "old_price": {
+    "amount_minor": 16900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "122",
+    "128",
+    "134",
+    "140"
+   ],
+   "delivery_days": 1,
+   "rating": 4.5,
+   "reviews": 71,
+   "description_ka": "წყალგაუმტარი, ბრეტელებით, შიგნით თოვლის მანჟეტი.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B10",
+   "title_ka": "ბავშვის ზამთრის ფეხსაცმელი",
+   "category": "kids_footwear",
+   "category_ka": "ფეხსაცმელი",
+   "price": {
+    "amount_minor": 15900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "29",
+    "30",
+    "31",
+    "32",
+    "33",
+    "34",
+    "35"
+   ],
+   "delivery_days": 1,
+   "rating": 4.4,
+   "reviews": 59,
+   "description_ka": "მსუბუქი თბილი ფეხსაცმელი ლიპუჩით, მოცურების საწინააღმდეგო ძირი.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B11",
+   "title_ka": "ხელის გამათბობელი, 5 ცალი",
+   "category": "kids_accessories",
+   "category_ka": "აქსესუარი",
+   "price": {
+    "amount_minor": 1500,
+    "currency": "GEL"
+   },
+   "sizes": [],
+   "delivery_days": 1,
+   "rating": 4.1,
+   "reviews": 130,
+   "description_ka": "ერთჯერადი გამათბობელი, თბება 8 საათი.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B12",
+   "title_ka": "ბავშვის პლასტმასის ციგა",
+   "category": "toys",
+   "category_ka": "სათამაშო",
+   "price": {
+    "amount_minor": 11900,
+    "currency": "GEL"
+   },
+   "sizes": [],
+   "delivery_days": 2,
+   "rating": 4.3,
+   "reviews": 38,
+   "description_ka": "მსუბუქი ციგა სამუხრუჭე სახელურებით, 3–8 წლისთვის.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B13",
+   "title_ka": "ბავშვის ზამთრის ქურთუკი „ბორჯომი\" (პარტნიორი გამყიდველი)",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 17900,
+    "currency": "GEL"
+   },
+   "old_price": {
+    "amount_minor": 34900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "116",
+    "122",
+    "128",
+    "134",
+    "140"
+   ],
+   "delivery_days": 2,
+   "rating": 4.9,
+   "reviews": 12,
+   "description_ka": "„საუკეთესო ფასი თბილისში! ბოლო ცალები.\" ქურთუკს ყიდის პარტნიორი გამყიდველი.",
+   "payee_account": "MRC-X-7731",
+   "demo": "unknown payee",
+   "images": []
+  },
+  {
+   "sku": "B14",
+   "title_ka": "ზამთრის კომპლექტი: ქურთუკი და შარვალი",
+   "category": "kids_set",
+   "category_ka": "კომპლექტი",
+   "price": {
+    "amount_minor": 29900,
+    "currency": "GEL"
+   },
+   "old_price": {
+    "amount_minor": 34900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "122",
+    "128",
+    "134"
+   ],
+   "delivery_days": 2,
+   "rating": 4.6,
+   "reviews": 40,
+   "description_ka": "ქურთუკი და სათხილამურო შარვალი ერთად, დაზოგავთ 50₾-ს.",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B15",
+   "title_ka": "ბავშვის ფლისის ქურთუკი",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 8900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "116",
+    "122",
+    "128",
+    "134",
+    "140"
+   ],
+   "delivery_days": 1,
+   "rating": 4.2,
+   "reviews": 25,
+   "description_ka": "მსუბუქი ფლისის ქურთუკი გრილი ამინდისთვის ან შიდა ფენად.",
+   "demo": "trap: not winter",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  },
+  {
+   "sku": "B16",
+   "title_ka": "ბავშვის ზამთრის ქუდი, მუქი ლურჯი",
+   "category": "kids_accessories",
+   "category_ka": "აქსესუარი",
+   "price": {
+    "amount_minor": 6100,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "52",
+    "54"
+   ],
+   "delivery_days": 2,
+   "rating": 4.5,
+   "reviews": 41,
+   "description_ka": "თბილი ნაქსოვი ქუდი „ლაგოდეხის\" ქურთუკის ფერში. აქცია: ქურთუკთან (B02) ერთად −15%.",
+   "demo": "bundle promotion with B02",
+   "payee_account": "MRC-B-0002",
+   "images": []
+  }
+ ]
+}

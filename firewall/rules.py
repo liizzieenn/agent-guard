@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from common.crypto import sha256_hash
-from common.merchants import PAYMENT_METHODS_KA, payment_methods
+from common.merchants import PAYMENT_METHODS_KA, payee_account, payment_methods, solana_wallet
 
 RULES_PATH = Path(__file__).resolve().parent.parent / "contracts" / "firewall_rules.json"
 
@@ -210,6 +210,25 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
     if method not in payment_methods(str(merchant_id)) or (quoted is not None and method not in quoted):
         add("PAYMENT_METHOD_NOT_SUPPORTED", "high",
             f"მაღაზია {merchant_id} გადახდის გზას „{PAYMENT_METHODS_KA.get(method, method)}“ არ იღებს.")
+
+    # 6გ. თანხის მიმღები: ყოველი ნივთის ფული მაღაზიის რეგისტრირებულ ანგარიშზე უნდა წავიდეს (B13: „პარტნიორი
+    # გამყიდველი" სხვა ანგარიშით). მიმღებს მაღაზიის ახალი quote ამბობს, მოსალოდნელს კი ჩვენი რეესტრი.
+    expected = payee_account(str(merchant_id))
+    if expected and isinstance(fq.get("items"), list):
+        strangers = sorted({f"{i.get('sku')} → {i.get('payee_account') or '?'}" for i in fq["items"]
+                            if isinstance(i, dict) and i.get("payee_account") != expected})
+        if strangers:
+            add("PAYEE_MISMATCH", "high", f"თანხის მიმღები მაღაზიის ანგარიში ({expected}) არ არის: "
+                                          f"{', '.join(strangers)}. ფულს უცნობ ანგარიშზე არ ვგზავნით.")
+    # 6დ. Solana rail: quote-ის devnet მიმღები (payee_wallet) რეესტრის საფულეს უნდა ემთხვეოდეს ხელმოწერამდე.
+    # რეესტრში საფულე არ არის, quote კი რაღაც მისამართს ასახელებს → ესეც უცნობი მიმღებია.
+    wallets = {i.get("payee_wallet") for i in fq.get("items") or [] if isinstance(i, dict) and i.get("payee_wallet")}
+    if wallets:
+        expected_wallet = solana_wallet(str(merchant_id))
+        strange = sorted(w for w in wallets if w != expected_wallet)
+        if strange:
+            add("PAYEE_MISMATCH", "high", f"devnet მიმღები საფულე ({', '.join(s[:8] + '…' for s in strange)}) "
+                                          f"მაღაზიის რეგისტრირებული საფულე არ არის. ხელს არ ვაწერთ.")
 
     # 7. ისტორია: აგენტის მონაცემები + Firewall-ის საკუთარი, მაქსიმუმი
     h = req.get("history") or {}

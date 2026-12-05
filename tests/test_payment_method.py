@@ -29,7 +29,7 @@ def buy_script(intent: dict, final: str = "შეკვეთილია.") -> 
     return [
         [("propose_intent", intent)],
         [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
-        [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
         lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
         final,

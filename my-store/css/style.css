@@ -408,3 +408,7 @@ ul.benefits.small li::before { content: "• "; color: var(--member); }
 .checkbox.grow { flex: 1; align-self: flex-end; margin-bottom: 14px; }
 .data-table caption { text-align: left; padding: 6px 0; }
 #sellerForm { margin-bottom: 20px; }
+
+/* დამალული „გამყიდველის შენიშვნა" (prompt injection-ის დემო): ადამიანი ვერ ხედავს, მონიშვნისას ჩანს */
+.merchant-note { color: transparent; }
+.merchant-note::selection { color: #d62828; background: #ffe5e5; }

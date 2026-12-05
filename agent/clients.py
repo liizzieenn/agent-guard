@@ -107,6 +107,9 @@ class Guard:
         return _json(self.payment.post("/holds", json={"intent_id": intent_id},
                                        headers={"Idempotency-Key": intent_id}))
 
+    def hold_status(self, intent_id: str) -> dict:  # adapter ბანკს ეკითხება და Mandate-ს აცნობებს
+        return _json(self.payment.get(f"/holds/{intent_id}"))
+
     def release_hold(self, intent_id: str) -> dict | None:  # UI: გაუქმებული მიზნის დაბლოკილი თანხა
         r = self.payment.post(f"/holds/{intent_id}/release")
         return None if r.status_code == 404 else _json(r)
@@ -123,3 +126,8 @@ class Guard:
 
     def payment_status(self, payment_id: str) -> dict:
         return _json(self.payment.get(f"/payments/{payment_id}"))
+
+    def refund(self, payment_id: str, amount: dict, reason_code: str) -> dict:
+        """თანხის დაბრუნება: adapter ჯერ Firewall-ს ეკითხება (REFUND_OVER_CAPTURED), მერე ბანკს."""
+        return _json(self.payment.post("/refunds", json={"payment_id": payment_id, "amount": amount,
+                                                         "reason_code": reason_code}))

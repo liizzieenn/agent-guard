@@ -11,6 +11,15 @@ from mandate.models import VerifiedDecision
 from mandate.ports import Unavailable
 from mandate.service import MandateService
 
+
+@pytest.fixture(autouse=True)
+def _no_local_solana(monkeypatch, tmp_path):
+    """ტესტები არ უნდა დაეყრდნოს დეველოპერის .env-ს ან .solana/keys-ს (PAYMENT_MODE=solana ლოკალურად)."""
+    monkeypatch.setenv("SOLANA_KEYS_DIR", str(tmp_path / "solana-keys"))
+    for name in ("PAYMENT_MODE", "AUDIT_ANCHOR", "SOLANA_RPC_URL", "SOLANA_WALLET_STORE_A", "SOLANA_WALLET_STORE_B",
+                 "SOLANA_WALLET_STORE_C", "SOLANA_WALLET_PAYER", "SOLANA_WALLET_OPERATOR"):
+        monkeypatch.delenv(name, raising=False)
+
 T0 = datetime(2026, 12, 5, 12, 0, 0, tzinfo=timezone.utc)
 KEY = b"test-key"
 UI_TOKEN, SERVICE_TOKEN = "ui-test", "svc-test"
@@ -50,7 +59,8 @@ QUOTE = {
     "merchant_id": "store_b",
     "items": [{"sku": "B-JKT-128-NAVY", "title_ka": "ბავშვის ზამთრის ქურთუკი, მუქი ლურჯი",
                "category": "kids_outerwear", "quantity": 1, "size": "128",
-               "unit_price": {"amount_minor": 25500, "currency": "GEL"}}],
+               "unit_price": {"amount_minor": 25500, "currency": "GEL"},
+               "payee_account": "MRC-B-0002"}],
     "shipping": {"amount": {"amount_minor": 1000, "currency": "GEL"}, "city": "თბილისი"},
     "total": {"amount_minor": 26500, "currency": "GEL"},
     "delivery_eta": "2026-12-09T20:00:00Z",

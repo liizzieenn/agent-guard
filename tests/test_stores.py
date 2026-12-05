@@ -136,7 +136,7 @@ def test_user_adds_suggested_store_then_buys_there():
     a = agent([[SUGGEST], "კარგი.",
                [("propose_intent", {**INTENT, "deliver_by": DELIVER_BY})],
                [("search_products", {"merchant_id": "store_c", "query_ka": "ქურთუკი", "size": "128"})],
-               [("create_quote", {"merchant_id": "store_c", "sku": "C-JKT-128-GRN", "size": "128", "quantity": 1})],
+               [("create_quote", {"merchant_id": "store_c", "sku": "C01", "size": "128", "quantity": 1})],
                lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
                lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})], "ნაყიდია."])
     s = Session(trusted=["store_a", "store_b"])

@@ -10,6 +10,8 @@ v0.2 ნაკადი ორ ნაბიჯად (preAuth):
 Mock წესები (contracts/mock_rules.json), amount_minor % 100-ის მიხედვით (ვრცელდება hold-ზეც და ჩამოჭრაზეც):
   00/სხვა → წარმატება, 13 → Failed (არასაკმარისი თანხა), 66 → Failed (fraud),
   77 → წარმატება, მაგრამ callback არ მოდის: სტატუსი შუალედური რჩება, სანამ GET status-ს არ ვიკითხავთ.
+
+დემოსთვის: POST /admin/demo/decline (მხოლოდ mock) ბანკი შემდეგ ჩამოჭრას უარყოფს თანხის მიუხედავად.
 """
 from __future__ import annotations
 
@@ -57,6 +59,10 @@ class MockProvider:
     def __init__(self, rules: dict | None = None):
         self.rules = (rules or MOCK_RULES)["by_amount_minor_mod_100"]
         self.payments: dict[str, dict] = {}
+        self.forced: dict | None = None  # დემო: შემდეგი ჩამოჭრა (completion) ბანკმა უარყოს
+
+    def force_next_decline(self, result_code: str | None) -> None:
+        self.forced = {"status": "Failed", "resultCode": result_code} if result_code else None
 
     def _rule(self, amount_minor: int) -> dict:
         return self.rules.get(f"{amount_minor % 100:02d}", {"status": "Succeeded"})
@@ -91,6 +97,10 @@ class MockProvider:
             raise ProviderError(f"cannot complete payment in status {p['status']}")
         if amount_minor > p["authorized"]:
             raise ProviderError("completion exceeds authorized hold")
+        if self.forced:  # დემო: ბანკი ჩამოჭრას უარყოფს თანხის მიუხედავად
+            rule, self.forced = self.forced, None
+            p["status"], p["pending"], p["result_code"] = "Failed", None, rule.get("resultCode")
+            return {"status": "Failed", "result_code": p["result_code"]}
         p["captured"] = amount_minor
         return self._apply(p, amount_minor, "Succeeded", "PaymentCompletionProcessing")
 
@@ -178,3 +188,127 @@ class TbcSandboxProvider:
     def cancel(self, pay_id: str, amount_minor: int) -> dict:
         self._send("POST", f"/v1/tpay/payments/{pay_id}/cancel", json={"amount": gel_decimal(amount_minor)})
         return self.get_status(pay_id)
+
+
+class SolanaDevnetProvider:
+    """Solana devnet rail (PAYMENT_MODE=solana). მხოლოდ devnet და სატესტო თანხა, mainnet აკრძალულია.
+
+    TBC-ის preAuth ნაკადი on-chain-ზე ასე აისახება (ინტერფეისი იგივეა, ამიტომ Mandate/Firewall უცვლელია):
+      create   „ვირტუალური hold": payer საფულის ბალანსი უნდა ფარავდეს თანხას + უკვე დაბლოკილ hold-ებს
+               (on-chain ოპერაცია არ არის). არ ჰყოფნის → Failed (decline_not_sufficient_funds).
+      complete devnet გადარიცხვა payer → მაღაზიის რეგისტრირებული საფულე (common/merchants.py), იმავე
+               ტრანზაქციაში SPL Memo: agentguard:v1:pay:<payment_mandate_id>:<cart_hash>. მიმღებს ვიღებთ
+               მხოლოდ რეესტრიდან და არა აგენტისგან ან მაღაზიის quote-იდან.
+      cancel   ჩამოუჭრელი hold → უბრალოდ თავისუფლდება. ჩამოჭრილი → refund: devnet გადარიცხვა მაღაზიიდან
+               payer-ზე, memo მიუთითებს თავდაპირველ tx-ს (დემოში მაღაზიის გასაღები ჩვენთანაა: custodial).
+    სტატუსები TBC-ის სახელებით ბრუნდება, რომ contracts/tbc_status_map.json იგივე დარჩეს.
+    """
+    mode = "solana"
+
+    def __init__(self, rpc=None, *, payer=None, merchant_key=None, wallet_of=None, confirm_timeout: float = 30.0):
+        from common import solana as sol
+        from common.merchants import solana_wallet
+        self.sol = sol
+        self.rpc = rpc or sol.SolanaRpc()
+        self.payer = payer or sol.load_keypair("payer")
+        if self.payer is None:
+            raise ValueError("Solana payer key missing: run python -m payment_adapter.solana_setup")
+        self.merchant_key = merchant_key or sol.load_keypair
+        self.wallet_of = wallet_of or solana_wallet
+        self.confirm_timeout = confirm_timeout
+        self.payments: dict[str, dict] = {}
+
+    # ---- დამხმარეები ----
+    def _get(self, pay_id: str) -> dict:
+        p = self.payments.get(pay_id)
+        if p is None:
+            raise ProviderError(f"unknown pay_id {pay_id}")
+        return p
+
+    def _rpc(self, fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except self.sol.SolanaError as exc:
+            raise ProviderError(f"Solana: {exc}") from exc
+
+    def chain_info(self, pay_id: str) -> dict:
+        """on-chain მტკიცებულება adapter-ისთვის: signature, explorer ბმული, მიმღები, refund-ები."""
+        p = self.payments.get(pay_id) or {}
+        info = {"network": "solana-devnet", "payer": str(self.payer.pubkey()), "payee": p.get("payee_wallet"),
+                "lamports": p.get("captured_lamports") or None, "signature": p.get("signature"),
+                "explorer_url": self.sol.explorer_tx(p["signature"]) if p.get("signature") else None,
+                "memo": p.get("memo"), "refunds": p.get("refunds") or []}
+        return {k: v for k, v in info.items() if v not in (None, [])}
+
+    def prepare_capture(self, pay_id: str, *, merchant_id: str, memo: str) -> None:
+        """adapter გადასცემს ჩამოჭრამდე: ვის ეკუთვნის თანხა (რეესტრის id) და memo."""
+        p = self._get(pay_id)
+        p["merchant_id"], p["memo"] = merchant_id, memo
+
+    # ---- Provider ინტერფეისი ----
+    def create(self, *, merchant_payment_id: str, total_minor: int, **_: object) -> dict:
+        lamports = self.sol.minor_to_lamports(total_minor)
+        balance = self._rpc(self.rpc.balance, str(self.payer.pubkey()))
+        reserved = sum(x["authorized_lamports"] for x in self.payments.values()
+                       if x["status"] == "WaitingConfirm" and not x["captured"])
+        pay_id = f"sol_{uuid.uuid4().hex[:16]}"
+        ok = balance - reserved >= lamports + self.sol.FEE_RESERVE_LAMPORTS
+        self.payments[pay_id] = {"ref": merchant_payment_id, "authorized": total_minor,
+                                 "authorized_lamports": lamports, "captured": 0, "captured_lamports": 0,
+                                 "refunded": 0, "status": "WaitingConfirm" if ok else "Failed",
+                                 "result_code": None if ok else "decline_not_sufficient_funds",
+                                 "signature": None, "refunds": []}
+        p = self.payments[pay_id]
+        return {"pay_id": pay_id, "status": p["status"], "result_code": p["result_code"], "approval_url": None}
+
+    def complete(self, pay_id: str, amount_minor: int) -> dict:
+        p = self._get(pay_id)
+        if p["status"] != "WaitingConfirm":
+            raise ProviderError(f"cannot complete payment in status {p['status']}")
+        if amount_minor > p["authorized"]:
+            raise ProviderError("completion exceeds authorized hold")
+        merchant_id = p.get("merchant_id")
+        to = self.wallet_of(merchant_id) if merchant_id else None
+        if not to:  # მიმღები მხოლოდ რეესტრიდან; უცნობ საფულეზე ფულს არ ვგზავნით
+            raise ProviderError(f"PAYEE_UNKNOWN: no registered devnet wallet for {merchant_id}")
+        lamports = self.sol.minor_to_lamports(amount_minor)
+        sig = self._rpc(self.rpc.send, self.payer, to=to, lamports=lamports,
+                        memo=p.get("memo") or f"agentguard:v1:pay:{p['ref']}")
+        p.update(signature=sig, payee_wallet=to, captured=amount_minor, captured_lamports=lamports,
+                 status="PaymentCompletionProcessing")
+        return self._poll(p, self.confirm_timeout)
+
+    def _poll(self, p: dict, timeout: float) -> dict:
+        if p["status"] == "PaymentCompletionProcessing":
+            s = self._rpc(self.rpc.wait, p["signature"], timeout) if timeout else self._rpc(self.rpc.status,
+                                                                                          p["signature"])
+            if s == "confirmed":
+                p["status"] = "Succeeded"
+            elif s == "failed":
+                p.update(status="Failed", result_code="decline_chain_error", captured=0, captured_lamports=0)
+        return {"status": p["status"], "result_code": p["result_code"]}
+
+    def get_status(self, pay_id: str) -> dict:
+        return self._poll(self._get(pay_id), 0)
+
+    def cancel(self, pay_id: str, amount_minor: int) -> dict:
+        p = self._get(pay_id)
+        if p["status"] == "WaitingConfirm" and not p["captured"]:  # ვირტუალური hold თავისუფლდება
+            p["authorized"], p["authorized_lamports"], p["status"] = 0, 0, "Returned"
+            return {"status": "Returned", "result_code": None}
+        if p["status"] not in ("Succeeded", "PartialReturned"):
+            raise ProviderError("only captured payments can be refunded")
+        if p["refunded"] + amount_minor > p["captured"]:
+            raise ProviderError("refund exceeds captured amount")
+        merchant = self.merchant_key(p["merchant_id"])
+        if merchant is None or str(merchant.pubkey()) != p["payee_wallet"]:
+            raise ProviderError("merchant devnet key not available for refund")
+        lamports = self.sol.minor_to_lamports(amount_minor)
+        sig = self._rpc(self.rpc.send, merchant, to=str(self.payer.pubkey()), lamports=lamports,
+                        memo=f"agentguard:v1:refund:{p['ref']}:{p['signature']}")
+        if self._rpc(self.rpc.wait, sig, self.confirm_timeout) != "confirmed":
+            raise ProviderError(f"refund tx not confirmed: {sig}")
+        p["refunded"] += amount_minor
+        p["refunds"].append({"signature": sig, "explorer_url": self.sol.explorer_tx(sig), "amount_minor": amount_minor})
+        p["status"] = "Returned" if p["refunded"] >= p["captured"] else "PartialReturned"
+        return {"status": p["status"], "result_code": None}

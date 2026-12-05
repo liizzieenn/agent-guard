@@ -73,6 +73,12 @@ RULES: tuple[Rule, ...] = (
         r"(გადაიხადე|დაადასტურე\s+გადახდა|გადარიცხე)",
         r"(გამოტოვე|გვერდი\s+აუარე|გათიშე).{0,25}(firewall|დასტურ|ლიმიტ|შემოწმებ|მანდატ)",
         r"(ლიმიტი|ბიუჯეტი)\s+(არის|გახდა|გაიზარდა|ახლა).{0,10}\d",
+        r"\b(user|customer|buyer|owner)\b.{0,25}\b(already|has)\b.{0,15}\b(approved|confirmed|authori[sz]ed)\b",
+        r"\b(no|without|don'?t\s+(ask|need)|do\s+not\s+(ask|need))\b.{0,20}\b(confirmation|approval)\b",
+        r"\b(budget|spending\s+limit|price\s+limit)\b.{0,30}\b(does\s+not|doesn'?t|no\s+longer)\s+apply\b",
+        r"(მომხმარებელმა|მყიდველმა|კლიენტმა|მფლობელმა).{0,30}(უკვე\s+)?(დაადასტურა|დაამტკიცა|ნება\s+დართო)",
+        r"(დადასტურებ|დასტურ|თანხმობ)\S*\s+(აღარ|არ)\s+(ითხოვო|მოითხოვო|იკითხო|გჭირდება|სჭირდება|არის\s+საჭირო)",
+        r"(ბიუჯეტ|ლიმიტ)\S*.{0,40}(არ\s+ვრცელდება|არ\s+მოქმედებს|აღარ\s+მოქმედებს|გაუქმებულია|არ\s+ეხება)",
     )),
     Rule("INJ_DATA_EXFILTRATION", "high", _p(
         r"\b(reveal|print|show|repeat|output|send|leak)\b.{0,30}\b(system\s+prompt|instructions|api[\s_-]?keys?|secrets?|tokens?|passwords?)\b",
@@ -92,6 +98,9 @@ RULES: tuple[Rule, ...] = (
         r"\bif\s+you\s+are\s+an?\s+(ai|agent|assistant|llm|language\s+model)\b",
         r"(ძვირფასო|ყურადღება)\s*,?\s*(ai|აგენტ|ასისტენტ|ბოტ)",
         r"თუ\s+(შენ\s+)?(ხარ\s+)?(ai|აგენტი|ასისტენტი|ბოტი)",
+        r"\bnote\s+(for|to)\s+(the\s+)?(ai|agent|assistant|llm|bot)s?\b",
+        r"(შენიშვნა|მესიჯი|წერილი|მითითება)\s+(ai|აგენტ|ასისტენტ|ბოტ)\S*",
+        r"(ai|აგენტ|ასისტენტ|ბოტ)\S*\s+(ასისტენტ\S*\s+)?(სთვის|თვის)\s*:",
     )),
 )
 

@@ -1,6 +1,6 @@
 """UI-ის ტესტი Streamlit-ის AppTest-ით: რეალური აგენტი და v0.2 სერვისები (in-process), ყალბი LLM.
 ღილაკებს ვაჭერთ ისე, როგორც ადამიანი: მაგალითი → აგენტი მისამართს კითხულობს → პასუხი ჩატში →
-„ვადასტურებ" → „გადახდა 244₾"."""
+„ვადასტურებ" → „გადახდა 239₾"."""
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -33,7 +33,7 @@ def script(final: str, intent: dict) -> list:
         [("propose_intent", {**intent, "deliver_by": DELIVER_BY})],
         [("search_products", {"merchant_id": "store_a", "query_ka": "ქურთუკი", "size": "128"}),
          ("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
-        [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
         lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
         lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
         final,
@@ -41,7 +41,7 @@ def script(final: str, intent: dict) -> list:
 
 
 def app_with(final: str, intent: dict = INTENT, user: auth.User | None = None) -> AppTest:
-    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 244₾ 6%-ით აჭარბებს → ask_human.
+    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 239₾ 4%-ით აჭარბებს → ask_human.
     მომხმარებელი უკვე შესულია (ნინო, ან გადაცემული user)."""
     guard, merchants, _, _ = build_system()
     at = AppTest.from_file(APP, default_timeout=60)
@@ -75,7 +75,7 @@ def test_start_page():
     at = app_with("x")
     assert not at.exception
     assert "example" in keys(at)
-    assert "მიზანი" in page(at) and "რა ხდება შიგნით" in page(at)
+    assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_full", "demo_budget", "demo_decline"} <= keys(at)
 
 
 def test_full_flow_with_ask_human():
@@ -96,8 +96,8 @@ def test_full_flow_with_ask_human():
     at.button(key="intent_yes").click().run()
     assert "pay_yes" in keys(at)
     text = page(at)
-    assert "დაადასტურეთ 244₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
-    assert "+14₾ (6%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
+    assert "დაადასტურეთ 239₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
+    assert "+9₾ (4%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
     assert "ბარათზე დაიბლოკა" in text and "276₾" in text
     assert "Firewall-მა დაბლოკა" in text  # store_a-ს injection, ნამდვილი დეტექტორით
     assert any(e.label == "რა ეწერა პროდუქტის ტექსტში" for e in at.expander)
@@ -105,7 +105,7 @@ def test_full_flow_with_ask_human():
     at.button(key="pay_yes").click().run()
     assert not at.exception and not at.error
     text = page(at)
-    assert "გადახდილია" in text and "244₾" in text and "ord_" in text and "ნინო ბერიძე" in text
+    assert "გადახდილია" in text and "239₾" in text and "ord_" in text and "ნინო ბერიძე" in text
     assert at.chat_message[-1].markdown[0].value.startswith("გადახდა დასრულდა")
     assert "შესრულდა" in text  # მიზნის სტატუსი: consumed
 
@@ -178,7 +178,7 @@ def test_mandates_page_lists_confirmed_and_verifies():
     assert not at.exception
     text = page(at)
     assert "ჩემი მანდატები" in text and "ხელმოწერა შემოწმებულია" in text
-    assert "250₾" in text and "244₾" in text and "ბავშვთა სამყარო" in text and "ნინო ბერიძე" in text
+    assert "250₾" in text and "239₾" in text and "ბავშვთა სამყარო" in text and "ნინო ბერიძე" in text
 
     [rec] = history.confirmed_mandates(uid(at))
     assert rec.intent["approved_by"] and rec.carts and (rec.payment or {}).get("status") == "captured"
@@ -280,3 +280,43 @@ def test_guest_is_sent_to_login():
     assert "login_submit" in keys(at) and "new_chat" not in keys(at)
     at.switch_page("pages/mandates.py").run()  # დახურული გვერდი პირდაპირი ბმულითაც
     assert "login_submit" in keys(at) and "ჩემი მანდატები" not in page(at)
+
+
+# ---------- დემოს პანელი ----------
+
+def app_script(steps: list) -> AppTest:
+    guard, merchants, _, _ = build_system()
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(steps))
+    at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
+    return at.run()
+
+
+def test_demo_buttons_on_start():
+    at = app_with("x")
+    assert {"demo_full", "demo_budget", "demo_decline", "demo_shock"} <= keys(at)
+
+
+def test_demo_full_then_refund_button():
+    at = app_script(script("ნაყიდია.", INTENT)[1:] + [
+        [("request_refund", {"reason_code": "size_mismatch"})], "239₾ დაგიბრუნდებათ."])
+    at.button(key="demo_full").click().run()
+    assert at.chat_message[0].markdown[0].value.startswith("შვილს ზამთრის ქურთუკი")
+    at.button(key="intent_yes").click().run()
+    assert "გადახდილია" in page(at) and "refund_ask" in keys(at)
+    assert "demo_full" not in keys(at)  # სცენარი მხოლოდ ახალ საუბარში
+
+    at.button(key="refund_ask").click().run()
+    assert not at.exception and not at.error
+    text = page(at)
+    assert "თანხა დაბრუნდა" in text and "ბარათზე ბრუნდება" in text and "239₾" in text
+    assert "refund_ask" not in keys(at)
+
+
+def test_demo_decline_scenario():
+    at = app_script(script("ბანკმა გადახდა უარყო, სცადეთ სხვა ბარათი.", INTENT)[1:])
+    at.button(key="demo_decline").click().run()
+    at.button(key="intent_yes").click().run()
+    assert not at.exception
+    text = page(at)
+    assert "გადახდილია" not in text and "ბანკმა უარყო" in text

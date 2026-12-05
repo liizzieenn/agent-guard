@@ -38,6 +38,7 @@ from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
 
 MAX_STEPS = 20
+REFUNDABLE = {"captured", "partially_refunded"}
 ORDER_DONE = {"captured", "pay_on_delivery"}  # გადახდილია ან შეკვეთა გაფორმდა (გადახდა კურიერთან)
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
 
@@ -135,6 +136,14 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
         {"name": "request_payment", "description": "გადახდა ხელმოწერილ კალათაზე. Firewall ამოწმებს.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "cart_id": {"type": "string"}}, "required": ["cart_id"]}},
+        {"name": "request_refund",
+         "description": "ამ საუბარში გადახდილი შეკვეთის თანხის დაბრუნება, როცა მომხმარებელი ითხოვს. "
+                        "თანხა ნაგულისხმევად სრულია; Firewall ამოწმებს, რომ გადახდილს არ აჭარბებს.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "reason_code": {"type": "string", "enum": ["size_mismatch", "late_delivery", "damaged",
+                                                        "not_as_described", "changed_mind"]},
+             "amount_gel": {"type": "number", "description": "ნაწილობრივი დაბრუნებისთვის; სრულისთვის გამოტოვე"}},
+             "required": ["reason_code"]}},
     ]
 
 
@@ -231,6 +240,9 @@ class ShoppingAgent:
             hold = self.guard.create_hold(s.intent["id"])
             s.log("hold", hold=hold)
             s.intent = self.guard.get_mandate(s.intent["id"])
+            if s.intent_status == "funding_failed":
+                return await self.send(s, "[UI] ბანკმა ბარათზე თანხის დაბლოკვა უარყო "
+                                          f"({(hold.get('decline') or {}).get('code')}). აუხსენი მომხმარებელს.")
             if s.intent_status != "active":
                 s.pending = {"kind": "funding", "hold": hold, "hint": hint}
                 return "ბარათის დასადასტურებლად გადადით ბანკის გვერდზე. დადასტურების შემდეგ გავაგრძელებ."
@@ -239,6 +251,10 @@ class ShoppingAgent:
     async def funding_done(self, s: Session, _: bool = True) -> str:
         """UI: მომხმარებელი ბანკის გვერდიდან დაბრუნდა. ვამოწმებთ, hold დადასტურდა თუ არა."""
         assert s.pending and s.pending["kind"] == "funding"
+        try:  # bank callback შეიძლება არ მოვიდეს: adapter-ს ვთხოვთ, ბანკს თვითონ ჰკითხოს სტატუსი
+            self.guard.hold_status(s.require_intent()["id"])
+        except Exception:  # noqa: BLE001 — Mandate-ის სტატუსი მაინც ქვემოთ მოწმდება
+            pass
         s.intent = self.guard.get_mandate(s.require_intent()["id"])
         if s.intent_status == "active":
             hint = s.pending.get("hint") or " გააგრძელე ძებნა."
@@ -420,6 +436,8 @@ class ShoppingAgent:
     async def _exec(self, s: Session, name: str, a: dict) -> Any:
         if name == "propose_intent":
             return self._propose_intent(s, a)
+        if name == "request_refund":  # მიზანი უკვე „consumed"-ია, ამიტომ active-ის შემოწმებამდე
+            return self._request_refund(s, a)
         if name == "discover_stores":
             return self._discover(s)
         if name == "offer_saved_address":
@@ -665,6 +683,25 @@ class ShoppingAgent:
                            f"ნივთზე და გამოიძახე request_cart_mandate(quote_id, replaces_cart_id=\"{cart_id}\"). "
                            "მომხმარებელს უთხარი ძველი და ახალი ფასი; ახალ ფასს ის დაადასტურებს.")
         return out
+
+    def _request_refund(self, s: Session, a: dict) -> dict:
+        p = s.payment
+        if not p or p.get("status") not in REFUNDABLE:
+            raise ToolError("ამ საუბარში დასაბრუნებელი გადახდა არ არის.")
+        captured = p["amount"]["amount_minor"]
+        left = captured - (p.get("refunded_total") or {}).get("amount_minor", 0)
+        amount = round(a["amount_gel"] * 100) if a.get("amount_gel") is not None else left
+        # payment_id სესიიდან და არა LLM-ისგან: აგენტი სხვის გადახდას ვერ დააბრუნებს
+        res = self.guard.refund(p["payment_id"], {"amount_minor": amount, "currency": p["amount"]["currency"]},
+                                a["reason_code"])
+        p["status"], p["refunded_total"] = res["status"], res["refunded_total"]
+        if res.get("chain"):  # Solana devnet: დაბრუნების tx უკვე ჯაჭვზეა
+            p.setdefault("provider", {})["chain"] = res["chain"]
+        s.log("refund", amount_minor=amount, status=res["status"], reason_code=a["reason_code"])
+        note = ("თანხა devnet-ზე უკვე დაბრუნდა, ტრანზაქცია explorer-ში ჩანს." if res.get("chain")
+                else "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე).")
+        return {"status": res["status"], "refunded": res["amount"], "refunded_total": res["refunded_total"],
+                "note": note}
 
 
 def _address_line(a: dict) -> str:

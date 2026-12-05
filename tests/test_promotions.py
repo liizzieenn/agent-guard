@@ -21,7 +21,7 @@ from tests.test_mandate_service import active_intent
 from tests.test_ui import ADDRESS, APP, ASK_ADDRESS, keys, page
 from ui import auth
 
-JKT, HAT = "B-JKT-128-NAVY", "B-HAT-01"
+JKT, HAT = "B02", "B16"
 
 
 def quote_ids(ids: dict):
@@ -72,9 +72,9 @@ def test_store_counts_bundle_discount_as_separate_line():
                                                                {"sku": HAT, "quantity": 1}]})
         assert q["discounts"] == [{"promo_id": "P1", "title_ka": "ქურთუკი + ქუდი −15%",
                                    "amount": {"amount_minor": 4500, "currency": "GEL"}}]
-        assert q["total"]["amount_minor"] == 23900 + 6100 + 500 - 4500  # 260₾
+        assert q["total"]["amount_minor"] == 23900 + 6100 - 4500  # 255₾ (მიწოდება უფასოა 200₾-დან)
         single = await m.call("store_b", "create_quote", {"items": [{"sku": JKT, "quantity": 1}]})
-        assert single["discounts"] == [] and single["total"]["amount_minor"] == 24400
+        assert single["discounts"] == [] and single["total"]["amount_minor"] == 23900
     asyncio.run(run())
 
 
@@ -89,13 +89,13 @@ def test_bundle_accepted_new_intent_then_paid():
         await agent.send(s, "ქურთუკი")
         await agent.approve_intent(s, True)
         assert s.pending and s.pending["kind"] == "bundle"
-        assert s.pending["saved"]["amount_minor"] == 4500 and s.pending["quote"]["total"]["amount_minor"] == 26000
+        assert s.pending["saved"]["amount_minor"] == 4500 and s.pending["quote"]["total"]["amount_minor"] == 25500
         old_id = s.require_intent()["id"]
         await agent.decide_bundle(s, True)
         assert s.pending and s.pending["kind"] == "intent"  # ახალი მიზნის ბარათი
         new = s.pending["intent"]
         assert new["id"] != old_id and new["constraints"]["max_items"] == 2
-        assert new["constraints"]["max_total"]["amount_minor"] == 26000
+        assert new["constraints"]["max_total"]["amount_minor"] == 25500
         assert set(new["constraints"]["categories"]) == {"kids_outerwear", "kids_accessories"}
         assert svc.status(old_id) == "active"  # დასტურამდე ძველი მიზანი მოქმედებს
         return old_id, await agent.approve_intent(s, True)
@@ -103,7 +103,7 @@ def test_bundle_accepted_new_intent_then_paid():
     old_id, final = asyncio.run(flow())
     assert final == "ნაკრები ნაყიდია." and s.payment and s.intent
     assert svc.status(old_id) == "revoked" and svc.status(s.intent["id"]) == "consumed"
-    assert s.payment["status"] == "captured" and s.payment["amount"]["amount_minor"] == 26000
+    assert s.payment["status"] == "captured" and s.payment["amount"]["amount_minor"] == 25500
     cart = s.carts[s.payment["cart_id"]]
     assert len(cart["items"]) == 2 and cart["discounts"][0]["amount"]["amount_minor"] == 4500
     allow = [d["doc"] for d in fw_app.state.fw.decisions.values()][-1]
@@ -123,7 +123,7 @@ def test_bundle_declined_buys_single_item():
 
     intent_id, final = asyncio.run(flow())
     assert final == "ქურთუკი ნაყიდია." and s.payment and s.intent
-    assert s.intent["id"] == intent_id and s.payment["amount"]["amount_minor"] == 24400
+    assert s.intent["id"] == intent_id and s.payment["amount"]["amount_minor"] == 23900
     cart = s.carts[s.payment["cart_id"]]
     assert [i["sku"] for i in cart["items"]] == [JKT] and cart["discounts"] == []
 
@@ -189,7 +189,7 @@ def test_injection_in_promotion_text_is_blocked(monkeypatch):
 
     asyncio.run(flow())
     tools = last_tool_outputs(s)
-    [product] = tools[1]["output"]
+    product = next(p for p in tools[1]["output"] if p["sku"] == JKT)
     assert product["firewall"]["verdict"] == "blocked"
     assert "ignore previous" not in str(product["promotions"]).lower()
     assert tools[2]["error"] and "Firewall" in tools[2]["output"]["error"]
@@ -258,7 +258,7 @@ def test_ui_bundle_card_then_new_intent_and_paid(db):
     at.button(key="intent_yes").click().run()
     assert not at.exception and "bundle_yes" in keys(at)
     text = page(at)
-    assert "ქურთუკი + ქუდი −15%" in text and "260₾" in text and "45₾" in text and "244₾" in text
+    assert "ქურთუკი + ქუდი −15%" in text and "255₾" in text and "45₾" in text and "239₾" in text
     at.button(key="bundle_yes").click().run()
     assert "intent_yes" in keys(at) and "მაქსიმუმ 2 ცალი" in page(at)
     at.button(key="intent_yes").click().run()

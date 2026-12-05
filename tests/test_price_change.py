@@ -17,7 +17,7 @@ from tests.test_ui import ADDRESS, APP, ASK_ADDRESS, keys, page
 from firewall.api import Loaded
 from ui import auth
 
-BUMP = "B-JKT-128-NAVY"
+BUMP = "B02"
 
 
 # ---------- Firewall: PRICE_REQUOTED ----------
@@ -119,11 +119,11 @@ def test_agent_requotes_after_price_change(monkeypatch):
     blocked = tools[4]["output"]
     assert blocked["status"] == "blocked" and "PRICE_CHANGED" in blocked["reason_codes"]
     assert ids["old"] in blocked["note"]
-    assert tools[5]["output"]["total"]["amount_minor"] == 24900  # 244 → 249
+    assert tools[5]["output"]["total"]["amount_minor"] == 24400  # 239 → 244 (B02-ზე მიწოდება უფასოა 200₾-დან)
     new_cart = s.carts[tools[6]["output"]["cart_id"]]
     assert new_cart["replaces_cart_id"] == ids["old"]
     assert svc.status(ids["old"]) == "abandoned"
-    assert s.payment and s.payment["status"] == "captured" and s.payment["amount"]["amount_minor"] == 24900
+    assert s.payment and s.payment["status"] == "captured" and s.payment["amount"]["amount_minor"] == 24400
     asked = [d["doc"] for d in fw_app.state.fw.decisions.values() if d["doc"]["verdict"] == "ask_human"]
     assert [r["code"] for r in asked[0]["reasons"]] == ["PRICE_REQUOTED"]
 
@@ -156,7 +156,7 @@ def test_ui_shows_price_change_and_pays(monkeypatch, db):
     ids: dict = {}
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = ShoppingAgent(
-        guard, merchants, llm=FakeLLM([ASK_ADDRESS] + bump_script("გადახდილია, 249₾.", ids)))
+        guard, merchants, llm=FakeLLM([ASK_ADDRESS] + bump_script("გადახდილია, 244₾.", ids)))
     at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
     at.run()
     at.button(key="example").click().run()
@@ -164,6 +164,6 @@ def test_ui_shows_price_change_and_pays(monkeypatch, db):
     at.button(key="intent_yes").click().run()
     assert not at.exception and "pay_yes" in keys(at)
     text = page(at)
-    assert "ფასი შეიცვალა" in text and "244₾" in text and "249₾" in text
+    assert "ფასი შეიცვალა" in text and "239₾" in text and "244₾" in text
     at.button(key="pay_yes").click().run()
     assert "გადახდილია" in page(at)

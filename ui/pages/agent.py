@@ -11,6 +11,7 @@ from agent.loop import Session
 from common.redact import redact_cards
 from ui import history
 from ui.components.cards import action_cards
+from ui.components.demo import welcome
 from ui.components.feed import firewall_feed
 from ui.components.frame import frame
 from ui.components.header import hero, steps_bar
@@ -19,7 +20,6 @@ from ui.components.mandate import voucher
 from ui.format import tbilisi_time
 from ui.state import act, continue_chat, require_user
 
-EXAMPLE = "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს"
 AVATARS = {"user": ":material/person:", "assistant": ":material/shield:"}
 
 
@@ -41,14 +41,15 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent):
 def live() -> None:
     ss = st.session_state
     agent = ss.agent
-    left = conversation(ss.chat, ss.session, agent)
-    with left:
+    if not ss.chat and agent is not None and not ss.session.pending:
+        welcome(agent)  # ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი
         if ss.error:
             st.error(ss.error)
-        if not ss.chat and agent is not None:
-            st.caption("სცადეთ მაგალითი:")
-            if st.button(EXAMPLE, key="example", wrap=True):
-                act(agent.send, EXAMPLE, user_text=EXAMPLE)
+    else:
+        left = conversation(ss.chat, ss.session, agent)
+        with left:
+            if ss.error:
+                st.error(ss.error)
     text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(ss.session.pending))
     if text and agent is not None:
         shown, _ = redact_cards(text)  # ბარათის ნომერი არც ჩატის ისტორიაში ინახება

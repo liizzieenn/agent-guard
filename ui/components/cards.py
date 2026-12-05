@@ -15,6 +15,8 @@ from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
 from ui.state import act, last_cart, paid, require_user
 
+REFUND_TEXT = "ქურთუკი ზომაში არ მოერგო, თანხა დამიბრუნეთ"
+
 
 def title(icon_name: str, text: str) -> None:
     md(f'<div class="ag-title">{icon(icon_name)}<span>{esc(text)}</span></div>')
@@ -151,7 +153,7 @@ def payment_card(agent, s: Session, payment: dict) -> None:
             act(agent.decide_payment, False)
 
 
-def done_card(s: Session) -> None:
+def done_card(agent, s: Session) -> None:
     p = s.payment or {}
     cart = s.carts.get(p.get("cart_id", "")) or last_cart(s)
     rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
@@ -159,16 +161,34 @@ def done_card(s: Session) -> None:
     method = ((s.intent or {}).get("constraints") or {}).get("payment_method")
     if on_delivery:
         rows.append(("გადახდა", esc(payment_method(method))))
+    refunded = p.get("refunded_total")
+    if refunded:
+        rows.append(("დაბრუნდა", f"<b>{gel(refunded)}</b>"))
+    chain = (p.get("provider") or {}).get("chain") or {}
+    if chain.get("explorer_url"):  # PAYMENT_MODE=solana: on-chain მტკიცებულება
+        rows.append(("Solana devnet", f'<a href="{esc(chain["explorer_url"])}" target="_blank">'
+                                      f'tx {esc(chain["signature"][:10])}…</a>'))
+        for r in chain.get("refunds") or []:
+            rows.append(("დაბრუნება (devnet)", f'<a href="{esc(r["explorer_url"])}" target="_blank">'
+                                               f'tx {esc(r["signature"][:10])}…</a>'))
+    status = p.get("status")
     with st.container(key="card_done"):
-        title("check", "შეკვეთილია, გადახდა კურიერთან" if on_delivery else "გადახდილია")
+        heading = ("შეკვეთილია, გადახდა კურიერთან" if on_delivery
+                   else "თანხა დაბრუნდა" if status == "refunded" else "გადახდილია")
+        title("check", heading)
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
         if on_delivery:
             st.caption("ბარათიდან არაფერი ჩამოჭრილა. თანხას კურიერი მიიღებს მიწოდებისას. "
                        "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
-        else:
+        elif status == "captured":
             st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
                        "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+            if agent is not None and st.button("ზომა არ მოერგო? თანხის დაბრუნება", key="refund_ask"):
+                act(agent.send, REFUND_TEXT, user_text=REFUND_TEXT)
+        else:
+            st.caption("Firewall-მა შეამოწმა, რომ დასაბრუნებელი თანხა გადახდილს არ აჭარბებს. "
+                       "ბარათზე ბანკის წესით ბრუნდება.")
 
 
 def firewall_alerts(s: Session) -> None:
@@ -196,7 +216,7 @@ def action_cards(agent, s: Session) -> None:
     """ჩატის ქვეშ: Firewall-ის ბლოკები, გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
     firewall_alerts(s)
     if paid(s):
-        done_card(s)
+        done_card(agent, s)
     p = s.pending
     if not p or agent is None:
         if agent is not None and can_change(s):

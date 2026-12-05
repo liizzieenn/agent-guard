@@ -1,4 +1,5 @@
-"""Payment adapter v0.2 (პორტი 8003). TBC_MODE=mock (ნაგულისხმევი) | sandbox. რეალური ფული აკრძალულია.
+"""Payment adapter v0.2 (პორტი 8003). TBC_MODE=mock (ნაგულისხმევი) | sandbox; PAYMENT_MODE=solana (devnet).
+რეალური ფული და mainnet აკრძალულია.
 
 გაშვება: uvicorn payment_adapter.api:app --port 8003
 
@@ -26,6 +27,7 @@ GET /pay/return               TBC-დან დაბრუნების გ�
 """
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Callable
 
@@ -43,7 +45,7 @@ from common.http import HttpClient
 from common.ids import new_id
 from common.merchants import MERCHANTS, merchant_checkout, site_url
 
-from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, TbcSandboxProvider
+from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, SolanaDevnetProvider, TbcSandboxProvider
 from .store_checkout import CheckoutError, StoreCheckout, last4
 
 AuditSink = Callable[[dict], None]
@@ -53,6 +55,7 @@ DECLINES_KA = {
     "decline_not_sufficient_funds": ("ბარათზე საკმარისი თანხა არ არის.",
                                      "სცადეთ სხვა ბარათი ან ავირჩიო უფრო იაფი ვარიანტი?"),
     "decline_suspected_fraud": ("ბანკმა გადახდა საეჭვოდ მიიჩნია და შეაჩერა.", "დაუკავშირდით თქვენს ბანკს."),
+    "decline_chain_error": ("Solana devnet-მა ტრანზაქცია უარყო.", "სცადეთ თავიდან ცოტა ხანში."),
 }
 
 
@@ -62,14 +65,26 @@ def _decline(code: str | None) -> dict:
 
 
 def default_provider() -> Provider:
-    mode = config.env("TBC_MODE", "mock")
+    mode = config.env("PAYMENT_MODE", "").strip() or config.env("TBC_MODE", "mock")
+    if mode == "solana":
+        try:
+            return SolanaDevnetProvider()
+        except (ValueError, ImportError) as exc:
+            print(f"[payment_adapter] PAYMENT_MODE=solana ვერ ჩაირთო ({exc}). ვიყენებ mock-ს. "
+                  "გაუშვი: python -m payment_adapter.solana_setup", file=sys.stderr)
+            return MockProvider()
     if mode == "mock":
         return MockProvider()
     if mode == "sandbox":
-        return TbcSandboxProvider(config.env("TBC_BASE_URL", "https://test-api.tbcbank.ge"),
-                                  config.env("TBC_API_KEY", ""), config.env("TBC_CLIENT_ID", ""),
-                                  config.env("TBC_CLIENT_SECRET", ""))
-    raise RuntimeError(f"TBC_MODE must be mock or sandbox, got {mode!r}")
+        try:
+            return TbcSandboxProvider(config.env("TBC_BASE_URL", "https://test-api.tbcbank.ge").strip().rstrip("/"),
+                                      config.env("TBC_API_KEY", "").strip(), config.env("TBC_CLIENT_ID", "").strip(),
+                                      config.env("TBC_CLIENT_SECRET", "").strip())
+        except ValueError as exc:  # არასრული/არასწორი კონფიგი: დემო არ ჩერდება, mock-ზე გადავდივართ
+            print(f"[payment_adapter] TBC_MODE=sandbox ვერ ჩაირთო ({exc}). ვიყენებ mock-ს. "
+                  "შეამოწმე: python -m payment_adapter.tbc_check", file=sys.stderr)
+            return MockProvider()
+    raise RuntimeError(f"TBC_MODE must be mock or sandbox (or PAYMENT_MODE=solana), got {mode!r}")
 
 
 def http_audit(base_url: str, timeout: float = 1.0) -> AuditSink:
@@ -152,7 +167,21 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         return body
 
     def public(p: dict) -> dict:
+        pay_id = (p.get("provider") or {}).get("pay_id")
+        if pay_id and hasattr(prov, "chain_info"):  # Solana: on-chain მტკიცებულება (signature, explorer)
+            p["provider"]["chain"] = prov.chain_info(pay_id)
         return {k: v for k, v in p.items() if not k.startswith("_")}
+
+    def prepare_capture(pay_id: str, pm: dict) -> None:
+        """Solana: მიმღები = რეესტრის საფულე payee.merchant_id-ით; memo აკავშირებს tx-ს Payment მანდატთან."""
+        if hasattr(prov, "prepare_capture"):
+            prov.prepare_capture(pay_id, merchant_id=pm["payee"]["merchant_id"],
+                                 memo=f"agentguard:v1:pay:{pm['id']}:{pm['cart_hash']}")
+
+    def tx_note(p: dict) -> str:
+        sig = (p.get("provider") or {}).get("pay_id") and hasattr(prov, "chain_info") \
+            and prov.chain_info(p["provider"]["pay_id"]).get("signature")
+        return f" · devnet tx {sig}" if sig else ""
 
     def later(bg: BackgroundTasks | None, fn: Callable, *args) -> None:
         if bg is not None:
@@ -290,7 +319,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             p.update(status="captured", order_id=p.get("order_id") or new_id("ord"))
             outcome(p, "captured")
             later(bg, notify_firewall, "payment.captured", p, p["amount"])
-            audit_event(bg, "payment.captured", p, f"გადახდა შესრულდა: {p['amount']['amount_minor'] / 100:g}₾")
+            audit_event(bg, "payment.captured", p, f"გადახდა შესრულდა: {p['amount']['amount_minor'] / 100:g}₾{tx_note(p)}")
         elif mapped in ("declined", "expired") and p["status"] not in ("declined", "expired"):
             p.update(status=mapped, decline=_decline(result_code))
             outcome(p, "failed" if mapped == "declined" else "expired")
@@ -399,6 +428,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                 p["provider"].update(pay_id=h["_pay_id"], hold_id=hold_id)
                 by_pay_id[h["_pay_id"]] = ("payment", p["payment_id"])
                 p["status"] = "capturing"
+                prepare_capture(h["_pay_id"], pm)
                 s = prov.complete(h["_pay_id"], pm["amount"]["amount_minor"])
             else:  # PREAUTH_MODE=cart: ახალი preAuth კალათის თანხაზე
                 cart = p["_cart"]
@@ -409,6 +439,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                                   return_url=f"{base}/pay/return?payment_id={p['payment_id']}",
                                   callback_url=f"{base}/tbc/callback", expiration_minutes=12)
                 p["provider"]["pay_id"], p["approval_url"] = res["pay_id"], res.get("approval_url")
+                prepare_capture(res["pay_id"], pm)
                 p["status"] = "pending_customer"
                 by_pay_id[res["pay_id"]] = ("payment", p["payment_id"])
                 s = res
@@ -503,6 +534,15 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             refresh_payment(payments[ref[1]], bg)
         return {"ok": True}
 
+    @app.post("/admin/demo/decline")
+    def demo_decline(body: dict) -> dict:
+        """დემოს პანელი (მხოლოდ TBC_MODE=mock): ბანკი შემდეგ ჩამოჭრას (completion) უარყოფს. {"result_code": null} აუქმებს."""
+        if not isinstance(prov, MockProvider):
+            raise ServiceError("NOT_FOUND", "მხოლოდ mock რეჟიმში", "demo controls are mock-only", status=404)
+        code = body.get("result_code", "decline_not_sufficient_funds")
+        prov.force_next_decline(code)
+        return {"ok": True, "next_decline": code}
+
     @app.get("/pay/return", response_class=HTMLResponse)
     def pay_return() -> str:
         return ("<!doctype html><meta charset='utf-8'><title>Agent Guard</title>"
@@ -541,10 +581,13 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             p["refunded"] += amount_minor
             p["status"] = STATUS_MAP.get(s["status"] or "", p["status"])
             later(bg, notify_firewall, "payment.refunded", p, req.amount)
-            audit_event(bg, "payment.refunded", p, f"დაბრუნდა {amount_minor / 100:g}₾")
+            refunds = prov.chain_info(p["provider"]["pay_id"]).get("refunds") if hasattr(prov, "chain_info") else None
+            note = f" · devnet tx {refunds[-1]['signature']}" if refunds else ""
+            audit_event(bg, "payment.refunded", p, f"დაბრუნდა {amount_minor / 100:g}₾{note}")
         return {"refund_id": new_id("rf"), "payment_id": p["payment_id"], "status": p["status"],
                 "amount": req.amount, "decision_id": d["decision_id"],
-                "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]}}
+                "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]},
+                **({"chain": prov.chain_info(p["provider"]["pay_id"])} if hasattr(prov, "chain_info") else {})}
 
     return app
 

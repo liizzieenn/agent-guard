@@ -91,7 +91,7 @@ class World:
 
     def cart(self, intent: dict) -> dict:
         q = asyncio.run(self.merchants.call("store_b", "create_quote", {
-            "items": [{"sku": "B-JKT-128-NAVY", "quantity": 1, "size": "128"}], "city": "თბილისი"}))
+            "items": [{"sku": "B02", "quantity": 1, "size": "128"}], "city": "თბილისი"}))
         res = self.guard.create_cart(intent["id"], "store_b", q["quote_id"])
         assert res["status"] == "signed", res
         return res["cart"]
@@ -322,6 +322,92 @@ def test_mock_cannot_capture_more_than_hold():
     pay_id = m.create(merchant_payment_id="hd", total_minor=30000)["pay_id"]
     with pytest.raises(Exception):
         m.complete(pay_id, 30100)
+
+
+# --- აგენტი: „დავადასტურე" ბანკის გვერდზე, callback კი არ მოვიდა ---
+
+def test_agent_funding_done_polls_adapter_when_callback_lost():
+    from types import SimpleNamespace as NS
+
+    from agent.loop import Session, ShoppingAgent
+
+    w = World(ScriptedProvider(hold=SILENT))
+    intent = w.intent()
+    hold = w.hold(intent).json()
+    assert hold["status"] == "pending_customer" and w.status(intent["id"]) == "awaiting_funds"
+
+    def llm(system, messages, tools):
+        return NS(stop_reason="end_turn", content=[NS(type="text", text="კარგი")])
+
+    agent, s = ShoppingAgent(w.guard, w.merchants, llm=llm), Session()
+    s.intent, s.pending = w.guard.get_mandate(intent["id"]), {"kind": "funding", "hold": hold}
+    asyncio.run(agent.funding_done(s, True))
+    assert s.pending is None and s.intent_status == "active"
+
+
+# --- დემოს პანელი: ბანკის უარი ---
+
+def test_demo_decline_fails_next_capture_once():
+    w = World()
+    _, cart = w.ready_cart()  # hold უკვე გავიდა, უარი შემდეგ ოპერაციაზე (ჩამოჭრა) მოქმედებს
+    r = w.pay.post("/admin/demo/decline", json={"result_code": "decline_not_sufficient_funds"})
+    assert r.status_code == 200 and r.json()["next_decline"] == "decline_not_sufficient_funds"
+    p = w.pay_cart(cart)
+    assert p["status"] == "declined" and p["decline"]["code"] == "decline_not_sufficient_funds"
+    assert w.provider.forced is None  # მხოლოდ ერთხელ
+
+
+def test_demo_decline_is_mock_only():
+    w = World(provider=TbcSandboxProvider("http://tbc", "k", "c", "s"))
+    r = w.pay.post("/admin/demo/decline", json={})
+    assert r.status_code == 404
+
+
+# --- TBC: sandbox-ის ჩართვა და გასაღების შემოწმება ---
+
+def test_sandbox_mode_falls_back_to_mock_without_credentials(monkeypatch):
+    from payment_adapter.api import default_provider
+    monkeypatch.setenv("TBC_MODE", "sandbox")
+    for n in ("TBC_API_KEY", "TBC_CLIENT_ID", "TBC_CLIENT_SECRET"):
+        monkeypatch.setenv(n, "")
+    assert default_provider().mode == "mock"
+    monkeypatch.setenv("TBC_API_KEY", "k")
+    monkeypatch.setenv("TBC_CLIENT_ID", "c")
+    monkeypatch.setenv("TBC_CLIENT_SECRET", "s")
+    monkeypatch.setenv("TBC_BASE_URL", "https://api.tbcbank.ge")  # ნამდვილი API აკრძალულია
+    assert default_provider().mode == "mock"
+    monkeypatch.setenv("TBC_BASE_URL", "https://test-api.tbcbank.ge/")
+    assert default_provider().mode == "sandbox"
+
+
+def _tbc(status: int, body: dict | None = None, seen: list | None = None) -> httpx.Client:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append((req.method, req.url.path, req.headers.get("apikey"), req.content.decode()))
+        return httpx.Response(status, json=body or {})
+    return httpx.Client(transport=httpx.MockTransport(handler), base_url="https://test-api.tbcbank.ge")
+
+
+def test_tbc_check_only_requests_token():
+    from payment_adapter.tbc_check import check
+    seen: list = []
+    ok, msg = check("https://test-api.tbcbank.ge", "key", "cid", "sec",
+                    http=_tbc(200, {"access_token": "t", "expires_in": 86400}, seen))
+    assert ok and "TBC_MODE=sandbox" in msg
+    assert [s[:3] for s in seen] == [("POST", "/v1/tpay/access-token", "key")]  # გადახდა არ იქმნება
+    assert "client_id=cid" in seen[0][3]
+
+
+def test_tbc_check_explains_failures():
+    from payment_adapter.tbc_check import check
+    assert not check("https://api.tbcbank.ge", "k", "c", "s")[0]  # ნამდვილი API-ს არც კი ვეხებით
+    assert "TBC_API_KEY" in check("https://test-api.tbcbank.ge", "", "", "")[1]
+    ok, msg = check("https://test-api.tbcbank.ge", "bad", "", "", http=_tbc(401))
+    assert not ok and "401" in msg
+    ok, msg = check("https://test-api.tbcbank.ge", "good", "", "", http=_tbc(400))
+    assert not ok and "API Key მუშაობს" in msg
+    ok, msg = check("https://test-api.tbcbank.ge", "good", "c", "s", http=_tbc(400))
+    assert not ok and "client_id/client_secret არასწორია" in msg
 
 
 def test_release_hold_frees_bank_preauth():

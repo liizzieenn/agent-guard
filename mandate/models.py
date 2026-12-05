@@ -205,6 +205,8 @@ class QuoteItem(_Strict):
     quantity: int = Field(ge=1)
     size: str | None = None
     unit_price: Money
+    payee_account: str | None = None  # ვის ერიცხება თანხა (Firewall: PAYEE_MISMATCH რეესტრთან)
+    payee_wallet: str | None = None  # Solana devnet მიმღები (PAYMENT_MODE=solana; Firewall: PAYEE_MISMATCH)
 
 
 class QuoteShipping(_Strict):

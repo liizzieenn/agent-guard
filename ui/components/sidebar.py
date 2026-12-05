@@ -2,7 +2,9 @@
 ბაზიდან და სისტემის მდგომარეობის ერთი ხაზი. სტილი: styles/sidebar.css."""
 import streamlit as st
 
+from common import config
 from ui import history
+from ui.components.demo import demo_panel
 from ui.format import tbilisi_time
 from ui.markup import esc, initial, md, pill
 from ui.state import health, open_chat, require_user, reset, sign_out
@@ -59,4 +61,8 @@ def sidebar() -> None:
             reset()
             st.switch_page(AGENT_PAGE)
         _history()
+        if st.session_state.get("agent") is not None:
+            demo_panel(st.session_state.agent)
         _health()
+        landing = config.env("LANDING_URL", "http://127.0.0.1:8080")
+        md(f'<a class="ag-landing" href="{esc(landing)}" target="_self">← მთავარი გვერდი (landing)</a>')

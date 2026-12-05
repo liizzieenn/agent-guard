@@ -222,7 +222,7 @@ def test_change_while_payment_waits_abandons_cart():
     """230₾ ბიუჯეტი, 244₾ ქურთუკი → გადახდა დასტურს ელოდება → მისამართის შეცვლა: კალათა უქმდება."""
     a = agent([[("propose_intent", {**INTENT_TIGHT, "deliver_by": DELIVER_BY})],
                [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
-               [("create_quote", {"merchant_id": "store_b", "sku": "B-JKT-128-NAVY", "size": "128", "quantity": 1})],
+               [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
                lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
                lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})]])
     s = Session()

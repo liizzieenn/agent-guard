@@ -86,7 +86,14 @@ def describe(e: dict) -> Line | None:
         return Line("✋", "გადახდა შეჩერდა: მისამართის შეცვლის გამო კალათა გაუქმდა", "warn")
     if kind == "hold":
         hold = e.get("hold", {})
+        if hold.get("status") == "failed":
+            why = (hold.get("decline") or {}).get("message_ka") or "ბანკმა უარყო"
+            return Line("💳", f"ბარათზე {gel(hold.get('amount'))} ვერ დაიბლოკა: {why}", "block")
+        if hold.get("status") != "held":
+            return Line("💳", f"ბანკის გვერდზე დასადასტურებელია {gel(hold.get('amount'))}", "warn")
         return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")
+    if kind == "refund":
+        return Line("↩️", f"Firewall-მა დაუშვა, ბარათზე ბრუნდება {gel(e.get('amount_minor'))}", "ok")
     if kind == "payment_human":
         return Line("🙋", "თქვენ დაადასტურეთ გადახდა" if e.get("approve") else "თქვენ უარყავით გადახდა",
                     "ok" if e.get("approve") else "warn")

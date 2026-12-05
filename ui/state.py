@@ -235,4 +235,5 @@ def last_cart(s: Session) -> dict | None:
 
 
 def paid(s: Session) -> bool:
-    return bool(s.payment and s.payment.get("status") in ORDER_DONE)
+    """გადახდილია / შეკვეთილია (კურიერთან) / თანხა დაბრუნდა: „დასრულებულის" ბარათი ჩანს."""
+    return bool(s.payment and s.payment.get("status") in ORDER_DONE | {"partially_refunded", "refunded"})
