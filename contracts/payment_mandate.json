@@ -1,16 +1,35 @@
 {
   "type": "payment_mandate",
-  "version": "1",
-  "id": "pm_01JEXMB20000000000000000",
+  "version": "2",
+  "id": "pm_01JEXMB90000000000000000",
   "trace_id": "tr_01JEXK2A0000000000000000",
+  "intent_id": "im_01JEXK3Z0000000000000000",
   "cart_id": "cm_01JEXM9Q0000000000000000",
-  "cart_hash": "sha256:c2d7000000000000000000000000000000000000000000000000000000000000",
-  "payee": {"merchant_id": "store_b", "name_ka": "ბავშვთა სამყარო"},
-  "amount": {"amount_minor": 24900, "currency": "GEL"},
-  "payment_method": {"provider": "tbc_checkout", "pre_auth": true},
-  "firewall_decision_id": "fd_01JEXMAZ0000000000000000",
-  "human_approval_id": null,
-  "created_at": "2026-12-05T12:06:00Z",
-  "expires_at": "2026-12-05T12:18:00Z",
-  "signature": {"alg": "HS256", "kid": "mandate-k1", "value": "BASE64URL_HMAC"}
+  "cart_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "payee": {
+    "merchant_id": "store_b",
+    "name_ka": "ბავშვთა სამყარო"
+  },
+  "amount": {
+    "amount_minor": 26500,
+    "currency": "GEL"
+  },
+  "funding": {
+    "mode": "preauth_hold",
+    "hold_id": "hd_01JEXK4M0000000000000000",
+    "provider": "tbc_checkout"
+  },
+  "firewall_decision_id": "fd_01JEXMB70000000000000000",
+  "human_approval_id": "ha_01JEXMB60000000000000000",
+  "created_at": "2026-12-05T12:07:30Z",
+  "expires_at": "2026-12-05T12:19:30Z",
+  "signature": {
+    "alg": "HS256",
+    "kid": "mandate-k1",
+    "value": "BASE64URL_HMAC"
+  },
+  "state": {
+    "status": "issued",
+    "updated_at": "2026-12-05T12:07:30Z"
+  }
 }

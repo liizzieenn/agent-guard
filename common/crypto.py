@@ -1,7 +1,12 @@
-"""კანონიკური JSON, SHA-256 ჰეში და HMAC-SHA256 ხელმოწერა.
+"""კანონიკური JSON, SHA-256 ჰეში და HMAC-SHA256 ხელმოწერა (კონტრაქტები v0.2).
 
-წესი (contracts/README.md): ხელს ვაწერთ კანონიკურ JSON-ს `signature` ველის გარეშე.
-კანონიკური = sort_keys, მძიმეებს შორის ჰარის გარეშე, UTF-8 (ensure_ascii=False).
+წესები:
+- ჰეში და ხელმოწერა არ ფარავს ზედა დონის `signature` და `state` ველებს. `state` ცვალებადია
+  (სტატუსი), ამიტომ მისი ცვლილება ხელმოწერას არ არღვევს; ხელმოწერილი ნაწილი აღარ იცვლება.
+- კანონიკური = sort_keys, ჰარების გარეშე, UTF-8 (ensure_ascii=False). სტრიქონებისთვის, მთელი
+  რიცხვებისთვის, bool-ისა და null-ისთვის ეს RFC 8785-ს (JCS) ემთხვევა. float-ებში (მაგ. risk_score)
+  განსხვავება მხოლოდ ექსპონენციალურ ფორმატშია; ეს არ გვაწუხებს, რადგან ხელმოწერას მხოლოდ მფლობელი
+  ამოწმებს და ყველა სერვისი ერთ common/ პაკეტს იყენებს. თანხა ყოველთვის მთელია (amount_minor).
 """
 import base64
 import hashlib
@@ -9,14 +14,24 @@ import hmac
 import json
 from typing import Any
 
+UNSIGNED_FIELDS = ("signature", "state")
+
 
 def canonical_json(obj: Any) -> bytes:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
+def signed_part(doc: dict) -> dict:
+    """დოკუმენტის ის ნაწილი, რასაც ჰეში და ხელმოწერა ფარავს."""
+    return {k: v for k, v in doc.items() if k not in UNSIGNED_FIELDS}
+
+
 def sha256_hash(obj: Any) -> str:
-    """`sha256:<hex>` ფორმატი, როგორც intent_hash / cart_hash / quote_hash."""
-    data = obj if isinstance(obj, bytes) else canonical_json(obj)
+    """`sha256:<hex>` ფორმატი (intent_hash / cart_hash / quote_hash). dict-იდან signature და state გამოირიცხება."""
+    if isinstance(obj, bytes):
+        data = obj
+    else:
+        data = canonical_json(signed_part(obj) if isinstance(obj, dict) else obj)
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
@@ -24,13 +39,9 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def _unsigned(doc: dict) -> dict:
-    return {k: v for k, v in doc.items() if k != "signature"}
-
-
 def hmac_sign(doc: dict, key: bytes, kid: str) -> dict:
     """აბრუნებს signature ობიექტს: {"alg": "HS256", "kid": ..., "value": base64url}."""
-    mac = hmac.new(key, canonical_json(_unsigned(doc)), hashlib.sha256).digest()
+    mac = hmac.new(key, canonical_json(signed_part(doc)), hashlib.sha256).digest()
     return {"alg": "HS256", "kid": kid, "value": _b64url(mac)}
 
 

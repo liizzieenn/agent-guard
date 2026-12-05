@@ -1,26 +1,27 @@
-"""მანდატების საცავი. ჰაკათონისთვის მეხსიერებაშია; ინტერფეისი იძლევა SQLite-ზე გადასვლის საშუალებას."""
-import threading
-from typing import Literal
+"""მანდატების საცავი. ჰაკათონისთვის მეხსიერებაშია; ინტერფეისი იძლევა SQLite-ზე გადასვლის საშუალებას.
 
-IntentState = Literal["pending_user", "active", "revoked", "consumed"]
-CartState = Literal["pending_human", "signed", "rejected", "paid"]
+docs-ში ინახება მხოლოდ ხელმოწერილი (უცვლელი) ნაწილი, state-ები ცალკეა.
+"""
+import threading
 
 
 class MemoryStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self.docs: dict[str, dict] = {}          # id -> მანდატის JSON (ხელმოწერილი ან არა)
-        self.intent_state: dict[str, IntentState] = {}
-        self.cart_state: dict[str, CartState] = {}
-        self.payment_by_cart: dict[str, str] = {}  # cart_id -> pm_id
+        self.docs: dict[str, dict] = {}            # id → მანდატის JSON state-ის გარეშე
+        self.states: dict[str, dict] = {}          # id → {"status": ..., "updated_at": ..., ...}
+        self.payment_by_cart: dict[str, str] = {}  # cart_id → pm_id
+        self.used_decisions: dict[str, str] = {}   # firewall decision_id → pm_id (ერთჯერადობა)
 
     @property
     def lock(self) -> threading.RLock:
         return self._lock
 
-    def put(self, doc: dict) -> None:
+    def put(self, doc: dict, state: dict | None = None) -> None:
         with self._lock:
-            self.docs[doc["id"]] = doc
+            self.docs[doc["id"]] = {k: v for k, v in doc.items() if k != "state"}
+            if state is not None:
+                self.states[doc["id"]] = state
 
     def get(self, mandate_id: str) -> dict | None:
         return self.docs.get(mandate_id)

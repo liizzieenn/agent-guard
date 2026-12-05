@@ -1,0 +1,15 @@
+# Streamlit-ის თემა და პარამეტრები (გაშვება პროექტის საქაღალდიდან)
+[theme]
+base = "light"
+primaryColor = "#0F766E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6F8"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+baseRadius = "0.6rem"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

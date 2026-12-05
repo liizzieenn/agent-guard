@@ -1,5 +1,9 @@
-"""AP2-ის სტილის მანდატები: Intent → Cart → Payment (contracts/*_mandate.json)."""
-from datetime import date, datetime
+"""AP2-ის სტილის მანდატები v0.2: Intent → Cart → Payment (contracts/*_mandate.json).
+
+ხელმოწერილი ნაწილი შექმნის (Intent-ის შემთხვევაში დასტურის) შემდეგ აღარ იცვლება. ცვალებადი
+სტატუსი ცალკე `state` ობიექტშია და ჰეშსა და ხელმოწერაში არ შედის.
+"""
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +13,34 @@ from common.models import Money, Signature
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+# ---------- სტატუსები ----------
+
+IntentStatus = Literal["pending_user", "awaiting_funds", "active", "consumed", "revoked", "expired",
+                       "funding_failed"]
+CartStatus = Literal["signed", "paid", "expired", "abandoned"]
+PaymentStatus = Literal["issued", "used", "expired"]
+
+INTENT_TERMINAL = {"consumed", "revoked", "expired", "funding_failed"}
+CART_TERMINAL = {"paid", "expired", "abandoned"}
+PAYMENT_TERMINAL = {"used", "expired"}
+
+
+class IntentState(_Strict):
+    status: IntentStatus
+    hold_id: str | None = None
+    updated_at: datetime
+
+
+class CartState(_Strict):
+    status: CartStatus
+    updated_at: datetime
+
+
+class PaymentState(_Strict):
+    status: PaymentStatus
+    updated_at: datetime
 
 
 # ---------- Intent ----------
@@ -22,31 +54,51 @@ class Constraints(_Strict):
     deliver_by: datetime | None = None
 
 
+class ShipTo(_Strict):
+    """მიწოდების მისამართი. Intent-ის ხელმოწერილ ნაწილშია: ადამიანი მას ადასტურებს და მერე აღარ იცვლება."""
+    recipient_ka: str = Field(min_length=2, max_length=100)
+    phone: str = Field(pattern=r"^\+?[0-9][0-9 ()-]{7,18}[0-9]$")
+    city: str = Field(min_length=2, max_length=60)
+    address_ka: str = Field(min_length=5, max_length=200)
+    note_ka: str | None = Field(default=None, max_length=200)
+
+
 class HitlPolicy(_Strict):
     over_budget_ask_up_to_pct: int = Field(default=20, ge=0, le=100)
     late_delivery: Literal["ask_human", "block"] = "ask_human"
 
 
+class Funding(_Strict):
+    """intent რეჟიმში preauth_hold (hold_amount = max_total × (1 + pct/100)), cart რეჟიმში pay_on_cart."""
+    mode: Literal["preauth_hold", "pay_on_cart"]
+    hold_amount: Money | None = None
+
+
+ApprovalMethod = Literal["ui_click", "voice", "test"]
+
+
 class ApprovedBy(_Strict):
-    method: Literal["ui_click", "voice", "test"]
+    method: ApprovalMethod
     at: datetime
 
 
 class IntentMandate(_Strict):
     type: Literal["intent_mandate"] = "intent_mandate"
-    version: Literal["1"] = "1"
+    version: Literal["2"] = "2"
     id: str
     trace_id: str
     user_id: str
     natural_language_ka: str
     constraints: Constraints
+    ship_to: ShipTo
     hitl_policy: HitlPolicy = HitlPolicy()
-    human_present: bool = True
-    status: Literal["pending_user", "active"]
+    funding: Funding
+    human_present_at_purchase: bool
     approved_by: ApprovedBy | None = None
     created_at: datetime
     expires_at: datetime
     signature: Signature | None = None
+    state: IntentState | None = None
 
 
 # ---------- Cart ----------
@@ -73,13 +125,14 @@ class CartItem(_Strict):
 
 class Shipping(_Strict):
     amount: Money
-    eta: date
+    delivery_eta: datetime
     city: str
+    address: ShipTo  # Intent-იდან (მაღაზიას სჭირდება მიწოდებისთვის)
 
 
 class CartMandate(_Strict):
     type: Literal["cart_mandate"] = "cart_mandate"
-    version: Literal["1"] = "1"
+    version: Literal["2"] = "2"
     id: str
     trace_id: str
     intent_id: str
@@ -89,10 +142,10 @@ class CartMandate(_Strict):
     items: list[CartItem] = Field(min_length=1)
     shipping: Shipping
     total: Money
-    human_approval_id: str | None = None
     created_at: datetime
     expires_at: datetime
     signature: Signature | None = None
+    state: CartState | None = None
 
 
 # ---------- Payment ----------
@@ -102,32 +155,37 @@ class Payee(_Strict):
     name_ka: str
 
 
-class PaymentMethod(_Strict):
+class PaymentFunding(_Strict):
+    mode: Literal["preauth_hold", "pay_on_cart"]
+    hold_id: str | None = None
     provider: Literal["tbc_checkout", "mock"] = "tbc_checkout"
-    pre_auth: bool = True
 
 
 class PaymentMandate(_Strict):
     type: Literal["payment_mandate"] = "payment_mandate"
-    version: Literal["1"] = "1"
+    version: Literal["2"] = "2"
     id: str
     trace_id: str
+    intent_id: str
     cart_id: str
     cart_hash: str
     payee: Payee
     amount: Money
-    payment_method: PaymentMethod = PaymentMethod()
+    funding: PaymentFunding
     firewall_decision_id: str
     human_approval_id: str | None = None
     created_at: datetime
     expires_at: datetime
     signature: Signature | None = None
+    state: PaymentState | None = None
 
 
-# ---------- მოთხოვნები / პასუხები (API) ----------
+# ---------- მაღაზიის quote (get_quote-ის პასუხი, contracts/quote.json) ----------
 
 class QuoteItem(_Strict):
     sku: str
+    title_ka: str
+    category: str
     quantity: int = Field(ge=1)
     size: str | None = None
     unit_price: Money
@@ -139,27 +197,43 @@ class QuoteShipping(_Strict):
 
 
 class Quote(_Strict):
-    """მაღაზიის create_quote-ის პასუხი (contracts/quote.json)."""
     quote_id: str
     merchant_id: str
     items: list[QuoteItem] = Field(min_length=1)
     shipping: QuoteShipping
     total: Money
-    delivery_eta: date
+    delivery_eta: datetime
     expires_at: datetime
-    quote_hash: str | None = None
+    quote_hash: str
 
 
-class ProductInfo(_Strict):
-    """პროდუქტის ის ველები, რაც კალათაში იწერება (get_product-იდან)."""
-    sku: str
-    title_ka: str
-    category: str
+# ---------- Firewall-ის გადაწყვეტილება (/firewall/verify-ის შედეგი) ----------
 
+class DecisionSubject(_Strict):
+    action: Literal["pay", "refund"]
+    intent_id: str
+    cart_id: str
+    cart_hash: str
+    merchant_id: str
+    amount: Money
+
+
+class VerifiedDecision(BaseModel):
+    """Firewall-მა დაადასტურა ხელმოწერა. human_approval_id ხელმოწერილი decision-იდან მოდის."""
+    decision_id: str
+    valid: bool
+    verdict: Literal["allow", "ask_human", "block"] | None = None
+    subject: DecisionSubject | None = None
+    expires_at: datetime | None = None
+    human_approval_id: str | None = None
+
+
+# ---------- მოთხოვნები / პასუხები (API) ----------
 
 class ProposeIntentRequest(_Strict):
     natural_language_ka: str = Field(min_length=1, max_length=2000)
     constraints: Constraints
+    ship_to: ShipTo
     hitl_policy: HitlPolicy = HitlPolicy()
     user_id: str = "u_demo"
     trace_id: str | None = None
@@ -167,48 +241,49 @@ class ProposeIntentRequest(_Strict):
 
 
 class ApproveIntentRequest(_Strict):
-    method: Literal["ui_click", "voice", "test"] = "ui_click"
+    method: ApprovalMethod = "ui_click"
+
+
+class FundingRequest(_Strict):
+    """adapter → Mandate service: hold-ის შედეგი."""
+    status: Literal["held", "failed"]
+    hold_id: str
 
 
 class CartRequest(_Strict):
+    """აგენტი გადასცემს მხოლოდ id-ებს; quote-ს Mandate service თვითონ იღებს get_quote-ით."""
     intent_id: str
-    merchant: MerchantRef
-    quote: Quote
-    products: list[ProductInfo] = Field(min_length=1)
+    merchant_id: str
+    quote_id: str
 
 
 class Reason(_Strict):
     code: str
-    severity: Literal["low", "medium", "high"]
     detail_ka: str
 
 
 class CartResult(_Strict):
-    status: Literal["signed", "needs_human", "rejected"]
+    status: Literal["signed", "rejected"]
     cart_id: str | None = None
-    cart: CartMandate | None = None
+    cart: dict | None = None
     reasons: list[Reason] = []
-
-
-class HumanCartDecision(_Strict):
-    choice: Literal["approve", "reject"]
 
 
 class PaymentRequest(_Strict):
     cart_id: str
-    firewall_decision_id: str
-    payment_method: PaymentMethod = PaymentMethod()
+    decision_id: str
+
+
+class PaymentOutcomeRequest(_Strict):
+    """adapter → Mandate service: გადახდის საბოლოო შედეგი."""
+    status: Literal["captured", "failed", "expired"]
 
 
 class VerifyRequest(_Strict):
-    """ერთი მანდატი (mandate) ან ჯაჭვი (intent + cart [+ payment])."""
-    mandate: dict | None = None
-    intent: dict | None = None
-    cart: dict | None = None
-    payment: dict | None = None
+    mandate: dict
 
 
-class VerifyError(_Strict):
+class VerifyReason(_Strict):
     code: str
     mandate_id: str | None = None
     detail: str
@@ -216,4 +291,6 @@ class VerifyError(_Strict):
 
 class VerifyResult(_Strict):
     valid: bool
-    errors: list[VerifyError] = []
+    chain_ok: bool
+    status: str | None = None
+    reasons: list[VerifyReason] = []
