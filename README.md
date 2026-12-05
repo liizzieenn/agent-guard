@@ -33,7 +33,7 @@ Audit log :8004 (audit/)  hash-chain
 | `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | 🚧 სტაბი |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
 | `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.1, ტესტებით |
-| `ui/` | Streamlit UI | 🚧 |
+| `ui/` | Streamlit UI: ჩატი, დასტურის ბარათები, Firewall-ის ჟურნალი | ✅ v0.1, ტესტით |
 
 ## მანდატები (mandate/)
 
