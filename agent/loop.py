@@ -79,9 +79,13 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "sku": {"type": "string"}, "size": {"type": "string"},
              "quantity": {"type": "integer", "minimum": 1}}, "required": ["merchant_id", "sku", "quantity"]}},
-        {"name": "request_cart_mandate", "description": "კალათის მანდატი შეთავაზებაზე (quote_id).",
+        {"name": "request_cart_mandate",
+         "description": "კალათის მანდატი შეთავაზებაზე (quote_id). თუ გადახდა PRICE_CHANGED-ით დაიბლოკა, ახალ "
+                        "შეთავაზებაზე გადაეცი replaces_cart_id = ძველი კალათის cart_id.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
-             "quote_id": {"type": "string"}}, "required": ["quote_id"]}},
+             "quote_id": {"type": "string"},
+             "replaces_cart_id": {"type": "string", "description": "ძველი (ფასშეცვლილი) კალათის id"}},
+             "required": ["quote_id"]}},
         {"name": "request_payment", "description": "გადახდა ხელმოწერილ კალათაზე. Firewall ამოწმებს.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "cart_id": {"type": "string"}}, "required": ["cart_id"]}},
@@ -261,7 +265,7 @@ class ShoppingAgent:
         if name == "create_quote":
             return await self._create_quote(s, a)
         if name == "request_cart_mandate":
-            return self._request_cart(s, a["quote_id"])
+            return self._request_cart(s, a["quote_id"], a.get("replaces_cart_id"))
         if name == "request_payment":
             return self._request_payment(s, a["cart_id"])
         raise ToolError(f"unknown tool {name}")
@@ -355,16 +359,18 @@ class ShoppingAgent:
         keys = ("quote_id", "merchant_id", "items", "shipping", "total", "delivery_eta", "expires_at")
         return {k: q[k] for k in keys}
 
-    def _request_cart(self, s: Session, quote_id: str) -> dict:
+    def _request_cart(self, s: Session, quote_id: str, replaces_cart_id: str | None = None) -> dict:
         q = s.quotes.get(quote_id)
         if q is None:
             raise ToolError("უცნობი quote_id.")
+        if replaces_cart_id and replaces_cart_id not in s.carts:
+            raise ToolError("replaces_cart_id: ასეთი კალათა ამ საუბარში არ არის.")
         mid = q["merchant_id"]
         for it in q["items"]:
             if (mid, it["sku"]) not in s.products or (mid, it["sku"]) in s.blocked:
                 raise ToolError(f"პროდუქტი {it['sku']} დაუშვებელია.")
         # Mandate service quote-ს თვითონ იღებს მაღაზიიდან; ჩვენ მხოლოდ id-ებს ვაგზავნით
-        res = self.guard.create_cart(s.require_intent()["id"], mid, quote_id)
+        res = self.guard.create_cart(s.require_intent()["id"], mid, quote_id, replaces_cart_id)
         if res["status"] == "signed":
             s.carts[res["cart_id"]] = res["cart"]
         return {"cart_id": res.get("cart_id"), "status": res["status"], "reasons": res.get("reasons", [])}
@@ -387,6 +393,11 @@ class ShoppingAgent:
         if res["status"] == "captured":
             s.payment = res
             self._refresh_intent(s)
-        return {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),
-                "amount": res.get("amount"), "explanation_ka": decision.get("explanation_ka"),
-                "decline": res.get("decline")}
+        out = {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),
+               "amount": res.get("amount"), "explanation_ka": decision.get("explanation_ka"),
+               "reason_codes": decision.get("reason_codes", []), "decline": res.get("decline")}
+        if res["status"] == "blocked" and "PRICE_CHANGED" in out["reason_codes"]:
+            out["note"] = ("მაღაზიამ ფასი შეცვალა, ძველი ფასით კალათა აღარ გადაიხდება. აიღე ახალი create_quote იმავე "
+                           f"ნივთზე და გამოიძახე request_cart_mandate(quote_id, replaces_cart_id=\"{cart_id}\"). "
+                           "მომხმარებელს უთხარი ძველი და ახალი ფასი; ახალ ფასს ის დაადასტურებს.")
+        return out

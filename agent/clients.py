@@ -82,9 +82,14 @@ class Guard:
     def verify_mandate(self, doc: dict) -> dict:  # UI-ის „ჩემი მანდატები": ხელმოწერა, ვადა, სტატუსი
         return _json(self.mandate.post("/mandates/verify", json={"mandate": doc}))
 
-    def create_cart(self, intent_id: str, merchant_id: str, quote_id: str) -> dict:
-        return _json(self.mandate.post("/mandates/carts", json={
-            "intent_id": intent_id, "merchant_id": merchant_id, "quote_id": quote_id}))
+    def create_cart(self, intent_id: str, merchant_id: str, quote_id: str, replaces_cart_id: str | None = None) -> dict:
+        body = {"intent_id": intent_id, "merchant_id": merchant_id, "quote_id": quote_id}
+        if replaces_cart_id:
+            body["replaces_cart_id"] = replaces_cart_id
+        return _json(self.mandate.post("/mandates/carts", json=body))
+
+    def revoke(self, mandate_id: str) -> dict:  # მხოლოდ UI (მაგ. ნაკრებზე თანხმობისას ძველი მიზანი)
+        return _json(self.mandate.post(f"/mandates/{mandate_id}/revoke", headers=self._human))
 
     # Firewall
     def inspect(self, body: dict) -> dict:

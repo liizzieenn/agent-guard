@@ -23,10 +23,12 @@
     "input": [
       "intent_id*",
       "merchant_id*",
-      "quote_id*"
+      "quote_id*",
+      "replaces_cart_id"
     ],
     "returns": "{cart_id, status: signed|rejected, reasons[]}",
-    "backend": "mandate_service"
+    "backend": "mandate_service",
+    "note": "replaces_cart_id: request_payment დაიბლოკა PRICE_CHANGED-ით → ახალი quote, ძველი კალათა abandoned; Firewall: PRICE_REQUOTED (ask_human)"
   },
   {
     "name": "request_payment",

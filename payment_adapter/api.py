@@ -103,7 +103,8 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                                                  "explanation_ka": "Firewall არ პასუხობს, გადახდა შეჩერებულია."})
             return public(p)
         p["decision"] = {"decision_id": d["decision_id"], "verdict": d["verdict"],
-                         "explanation_ka": d.get("explanation_ka", "")}
+                         "explanation_ka": d.get("explanation_ka", ""),
+                         "reason_codes": [r.get("code") for r in d.get("reasons") or []]}
         if d["verdict"] == "block":
             p["status"] = "blocked"
             return public(p)

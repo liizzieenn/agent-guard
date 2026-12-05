@@ -142,6 +142,7 @@ class CartMandate(_Strict):
     items: list[CartItem] = Field(min_length=1)
     shipping: Shipping
     total: Money
+    replaces_cart_id: str | None = None  # ფასის ცვლილებისას: რომელ (გადაუხდელ) კალათას ცვლის ეს კალათა
     created_at: datetime
     expires_at: datetime
     signature: Signature | None = None
@@ -255,6 +256,7 @@ class CartRequest(_Strict):
     intent_id: str
     merchant_id: str
     quote_id: str
+    replaces_cart_id: str | None = None  # ფასი შეიცვალა → ახალი quote, ძველი კალათა იცვლება (abandoned)
 
 
 class Reason(_Strict):

@@ -193,6 +193,21 @@ class MandateService:
             return rej("QUOTE_TOTAL_MISMATCH", "შეთავაზების ჯამი ნივთებისა და მიწოდების ჯამს არ ემთხვევა.")
         return quote, []
 
+    def _replaceable(self, req: CartRequest) -> list[Reason]:
+        """replaces_cart_id: ძველი კალათა იმავე intent-ისაა და ჯერ არ არის გადახდილი (lock-ის ქვეშ)."""
+        if not req.replaces_cart_id:
+            return []
+        old = self.store.get(req.replaces_cart_id)
+        if old is None or old["type"] != "cart_mandate" or old["intent_id"] != req.intent_id:
+            return [Reason(code="REPLACED_CART_INVALID",
+                           detail_ka="ჩასანაცვლებელი კალათა ამ მიზანს არ ეკუთვნის ან არ არსებობს.")]
+        self._refresh(old["id"])
+        pm_id = self.store.payment_by_cart.get(old["id"])
+        if self.status(old["id"]) == "paid" or (pm_id and self.status(pm_id) == "issued"):
+            return [Reason(code="REPLACED_CART_PAID",
+                           detail_ka="ძველი კალათა უკვე გადახდილია ან გადახდა მიმდინარეობს.")]
+        return []
+
     def create_cart(self, req: CartRequest) -> CartResult:
         with self.store.lock:
             intent = self._doc(req.intent_id, "intent_mandate")
@@ -201,6 +216,9 @@ class MandateService:
             if st != "active":
                 return CartResult(status="rejected", reasons=[Reason(
                     code="INTENT_NOT_ACTIVE", detail_ka=f"მიზანი არ არის აქტიური (სტატუსი: {st}).")])
+            bad = self._replaceable(req)
+            if bad:
+                return CartResult(status="rejected", reasons=bad)
         # მაღაზიის ზარი lock-ის გარეთ: 3 წამამდე შეიძლება გაგრძელდეს
         quote, reasons = self._fetch_quote(req, tid, intent["ship_to"]["city"])
         if quote is None:
@@ -209,6 +227,9 @@ class MandateService:
             if self.status(req.intent_id) != "active":  # ზარის დროს შეიძლება გაუქმდა
                 return CartResult(status="rejected", reasons=[Reason(
                     code="INTENT_NOT_ACTIVE", detail_ka="მიზანი აღარ არის აქტიური.")])
+            bad = self._replaceable(req)
+            if bad:
+                return CartResult(status="rejected", reasons=bad)
             now = self.now()
             cart = CartMandate(
                 id=new_id("cm"), trace_id=tid, intent_id=intent["id"], intent_hash=sha256_hash(intent),
@@ -219,11 +240,13 @@ class MandateService:
                                 unit_price=i.unit_price) for i in quote.items],
                 shipping=Shipping(amount=quote.shipping.amount, delivery_eta=quote.delivery_eta,
                                   city=quote.shipping.city, address=ShipTo.model_validate(intent["ship_to"])),
-                total=quote.total, created_at=now,
+                total=quote.total, replaces_cart_id=req.replaces_cart_id, created_at=now,
                 expires_at=min(now + CART_TTL, quote.expires_at, _parse_dt(intent["expires_at"])),
             )
             signed = self._sign(cart)
             self.store.put(signed, self._state("signed"))
+            if req.replaces_cart_id and self.status(req.replaces_cart_id) == "signed":
+                self._set_status(req.replaces_cart_id, "abandoned")  # ძველი ფასით აღარ გადავიხდით
             return CartResult(status="signed", cart_id=cart.id, cart=self.get(cart.id))
 
     # ---------- Payment ----------

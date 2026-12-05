@@ -184,6 +184,16 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
     elif isinstance(total, int) and fresh_total != total:
         add("PRICE_CHANGED", "high", f"ფასი შეიცვალა: კალათაში {gel(total)}, ახლა {gel(fresh_total)}.")
 
+    # 6ა. ხელახალი შეთავაზება ფასის ცვლილების შემდეგ: ახალი ფასი ადამიანმა უნდა დაადასტუროს
+    if cart.get("replaces_cart_id"):
+        old = req.get("replaced_cart") or {}
+        old_total = (old.get("total") or {}).get("amount_minor")
+        if old.get("type") != "cart_mandate" or old.get("intent_id") != intent.get("id") \
+                or old.get("id") != cart["replaces_cart_id"] or not isinstance(old_total, int):
+            add("CHAIN_MISMATCH", "high", "ჩანაცვლებული კალათა ვერ მოიძებნა ან სხვა მიზანს ეკუთვნის.")
+        elif isinstance(total, int) and old_total != total:
+            add("PRICE_REQUOTED", "medium", f"ფასი შეიცვალა: {gel(old_total)} → {gel(total)}.")
+
     # 7. ისტორია: აგენტის მონაცემები + Firewall-ის საკუთარი, მაქსიმუმი
     h = req.get("history") or {}
     blocked = set(h.get("blocked_skus") or []) | {sku for m, sku in ctx.tainted if m == merchant_id}
