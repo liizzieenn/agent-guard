@@ -38,7 +38,7 @@ for plan in plans:
             personal_data.remove_subscription_record(user.id, plan.id)
             st.rerun()
 
-md('<div class="ag-section">AI-ის დამახსოვրած პრეფერენციები</div>')
+md('<div class="ag-section">AI-ის დამახსოვრებული პრეფერენციები</div>')
 saved = personal_data.preferences(user.id)
 if not saved:
     md('<div class="ag-empty">პრეფერენცია ჯერ არ დაგიმახსოვრებიათ. უთხარით აგენტს, მაგალითად: '
