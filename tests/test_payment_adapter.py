@@ -361,3 +361,50 @@ def test_demo_decline_is_mock_only():
     w = World(provider=TbcSandboxProvider("http://tbc", "k", "c", "s"))
     r = w.pay.post("/admin/demo/decline", json={})
     assert r.status_code == 404
+
+
+# --- TBC: sandbox-ის ჩართვა და გასაღების შემოწმება ---
+
+def test_sandbox_mode_falls_back_to_mock_without_credentials(monkeypatch):
+    from payment_adapter.api import default_provider
+    monkeypatch.setenv("TBC_MODE", "sandbox")
+    for n in ("TBC_API_KEY", "TBC_CLIENT_ID", "TBC_CLIENT_SECRET"):
+        monkeypatch.setenv(n, "")
+    assert default_provider().mode == "mock"
+    monkeypatch.setenv("TBC_API_KEY", "k")
+    monkeypatch.setenv("TBC_CLIENT_ID", "c")
+    monkeypatch.setenv("TBC_CLIENT_SECRET", "s")
+    monkeypatch.setenv("TBC_BASE_URL", "https://api.tbcbank.ge")  # ნამდვილი API აკრძალულია
+    assert default_provider().mode == "mock"
+    monkeypatch.setenv("TBC_BASE_URL", "https://test-api.tbcbank.ge/")
+    assert default_provider().mode == "sandbox"
+
+
+def _tbc(status: int, body: dict | None = None, seen: list | None = None) -> httpx.Client:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append((req.method, req.url.path, req.headers.get("apikey"), req.content.decode()))
+        return httpx.Response(status, json=body or {})
+    return httpx.Client(transport=httpx.MockTransport(handler), base_url="https://test-api.tbcbank.ge")
+
+
+def test_tbc_check_only_requests_token():
+    from payment_adapter.tbc_check import check
+    seen: list = []
+    ok, msg = check("https://test-api.tbcbank.ge", "key", "cid", "sec",
+                    http=_tbc(200, {"access_token": "t", "expires_in": 86400}, seen))
+    assert ok and "TBC_MODE=sandbox" in msg
+    assert [s[:3] for s in seen] == [("POST", "/v1/tpay/access-token", "key")]  # გადახდა არ იქმნება
+    assert "client_id=cid" in seen[0][3]
+
+
+def test_tbc_check_explains_failures():
+    from payment_adapter.tbc_check import check
+    assert not check("https://api.tbcbank.ge", "k", "c", "s")[0]  # ნამდვილი API-ს არც კი ვეხებით
+    assert "TBC_API_KEY" in check("https://test-api.tbcbank.ge", "", "", "")[1]
+    ok, msg = check("https://test-api.tbcbank.ge", "bad", "", "", http=_tbc(401))
+    assert not ok and "401" in msg
+    ok, msg = check("https://test-api.tbcbank.ge", "good", "", "", http=_tbc(400))
+    assert not ok and "API Key მუშაობს" in msg
+    ok, msg = check("https://test-api.tbcbank.ge", "good", "c", "s", http=_tbc(400))
+    assert not ok and "client_id/client_secret არასწორია" in msg

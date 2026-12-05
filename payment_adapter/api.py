@@ -20,6 +20,7 @@ GET /pay/return               TBC-დან დაბრუნების გ�
 """
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Callable
 
@@ -57,9 +58,14 @@ def default_provider() -> Provider:
     if mode == "mock":
         return MockProvider()
     if mode == "sandbox":
-        return TbcSandboxProvider(config.env("TBC_BASE_URL", "https://test-api.tbcbank.ge"),
-                                  config.env("TBC_API_KEY", ""), config.env("TBC_CLIENT_ID", ""),
-                                  config.env("TBC_CLIENT_SECRET", ""))
+        try:
+            return TbcSandboxProvider(config.env("TBC_BASE_URL", "https://test-api.tbcbank.ge").strip().rstrip("/"),
+                                      config.env("TBC_API_KEY", "").strip(), config.env("TBC_CLIENT_ID", "").strip(),
+                                      config.env("TBC_CLIENT_SECRET", "").strip())
+        except ValueError as exc:  # არასრული/არასწორი კონფიგი: დემო არ ჩერდება, mock-ზე გადავდივართ
+            print(f"[payment_adapter] TBC_MODE=sandbox ვერ ჩაირთო ({exc}). ვიყენებ mock-ს. "
+                  "შეამოწმე: python -m payment_adapter.tbc_check", file=sys.stderr)
+            return MockProvider()
     raise RuntimeError(f"TBC_MODE must be mock or sandbox, got {mode!r}")
 
 
