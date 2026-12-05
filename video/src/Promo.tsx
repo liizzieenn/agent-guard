@@ -21,7 +21,7 @@ const T = 16; // გადასვლის სიგრძე კადრე�
 
 // ---------- I. პრობლემა ----------
 
-const Intro: React.FC = () => (
+export const Intro: React.FC = () => (
   <Scene dark>
     <AbsoluteFill style={{ justifyContent: "center", padding: "0 180px" }}>
       <Blur at={4} style={{ fontSize: 44, color: "#9AA0A8", fontWeight: 600 }}>2026.</Blur>
@@ -32,7 +32,7 @@ const Intro: React.FC = () => (
   </Scene>
 );
 
-const SmsBad: React.FC = () => (
+export const SmsBad: React.FC = () => (
   <Scene dark>
     <AbsoluteFill style={{ flexDirection: "row", alignItems: "center", padding: "0 160px", gap: 140 }}>
       <div style={{ flex: 1 }}>
@@ -54,7 +54,7 @@ const PROBLEMS: React.ReactNode[] = [
   <>ბანკმა არ იცის, <span style={{ color: "#9AA0A8" }}>რა დაავალე აგენტს.</span></>,
 ];
 
-const Problem: React.FC = () => {
+export const Problem: React.FC = () => {
   const f = useF();
   const per = s(2.3);
   const i = Math.min(PROBLEMS.length - 1, Math.floor(f / per));
@@ -81,7 +81,7 @@ const Problem: React.FC = () => {
 };
 
 /** უკან გადახვევა: იგივე მაღაზიის სცენა უკუღმა, VHS ხაზებით. */
-const Rewind: React.FC = () => {
+export const Rewind: React.FC = () => {
   const f = useCurrentFrame();
   const { durationInFrames: d } = useVideoConfig();
   const back = Math.round(interpolate(f, [0, d - 10], [SHOP_SCENE_FRAMES - 1, 0], { ...clamp, easing: ease }));
@@ -107,7 +107,7 @@ const Rewind: React.FC = () => {
 
 // ---------- II. გადაწყვეტა ----------
 
-const Brand: React.FC = () => (
+export const Brand: React.FC = () => (
   <Scene>
     <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", textAlign: "center" }}>
       <Wordmark at={2} size={290} />
@@ -118,7 +118,7 @@ const Brand: React.FC = () => (
   </Scene>
 );
 
-const SmsGood: React.FC = () => (
+export const SmsGood: React.FC = () => (
   <Scene dark>
     <AbsoluteFill style={{ flexDirection: "row", alignItems: "center", padding: "0 160px", gap: 140 }}>
       <div style={{ flex: 1 }}>
@@ -136,7 +136,7 @@ const SmsGood: React.FC = () => (
   </Scene>
 );
 
-const Real: React.FC = () => (
+export const Real: React.FC = () => (
   <Scene dark>
     <AbsoluteFill style={{ padding: "110px 160px 0" }}>
       <Chapter n="✓" label="ეს რეალური სისტემაა, არა სლაიდი" dark />
@@ -158,10 +158,10 @@ const Count: React.FC<{ to: number; at: number }> = ({ to, at }) => {
 const PROOF: { n: number; label: string }[] = [
   { n: 3, label: "ხელმოწერილი დოკუმენტი ყოველ ყიდვაზე" },
   { n: 0, label: "ბარათის მონაცემი აგენტთან" },
-  { n: 210, label: "ავტომატური ტესტი" },
+  { n: 342, label: "ავტომატური ტესტი" },
 ];
 
-const Proof: React.FC = () => (
+export const Proof: React.FC = () => (
   <Scene>
     <AbsoluteFill style={{ justifyContent: "center", padding: "0 160px" }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 80, width: "100%" }}>
@@ -179,7 +179,7 @@ const Proof: React.FC = () => (
   </Scene>
 );
 
-const End: React.FC = () => {
+export const End: React.FC = () => {
   const line = useP(s(2.2), 20);
   return (
     <Scene>
