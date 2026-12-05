@@ -11,5 +11,7 @@ python -m uvicorn audit.api:app --port 8004 &
 python -m merchants.server store_a &
 python -m merchants.server store_b &
 python -m merchants.server store_c &
+(cd my-store && python -m uvicorn server.app:create_app --factory --port 8000) &   # ანრის მაღაზია „ყველაფერი"
+python -m merchants.my_store &   # მისი connector ჩვენი აგენტისთვის (8104)
 python -m streamlit run ui/app.py --server.port 8501 --server.headless true &
 wait

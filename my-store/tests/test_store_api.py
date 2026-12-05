@@ -191,7 +191,26 @@ def test_reject_refund_requires_note(app):
 def pay_on_mock_bank(client, payment_url, action="approve"):
     path = re.sub(r"^https?://[^/]+", "", payment_url)
     assert client.get(path).status_code == 200
-    return client.post(path, data={"action": action}, follow_redirects=False)
+    card = TEST_CARD if action == "approve" else {}
+    return client.post(path, data={"action": action, **card}, follow_redirects=False)
+
+
+TEST_CARD = {"card_number": "4111 1111 1111 1111", "card_expiry": "12/39", "card_cvc": "123"}
+
+
+def test_mock_bank_requires_valid_card(app):
+    user = client_for(app, "cardcheck@shop.ge")
+    body = place(user, [{"product_id": 2, "quantity": 1}], method="card").json()
+    path = re.sub(r"^https?://[^/]+", "", body["payment_url"])
+    for bad in ({}, {**TEST_CARD, "card_number": "4111 1111 1111 1112"}, {**TEST_CARD, "card_expiry": "01/20"},
+                {**TEST_CARD, "card_cvc": "1"}):
+        r = user.post(path, data={"action": "approve", **bad}, follow_redirects=False)
+        assert r.status_code == 400 and "class=\"err\"" in r.text
+    assert user.get(f"/api/orders/{body['order']['id']}").json()["order"]["payment_status"] == "pending"
+    r = user.post(path, data={"action": "approve", **TEST_CARD, "card_number": "4000000000000002"},
+                  follow_redirects=False)
+    assert r.status_code == 303
+    assert user.get(f"/api/orders/{body['order']['id']}").json()["order"]["payment_status"] == "failed"
 
 
 def test_card_payment_success_and_cancel_refunds(app):

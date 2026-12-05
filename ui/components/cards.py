@@ -9,6 +9,7 @@ import streamlit as st
 from agent.loop import Session
 from ui import stores
 from ui.components.address import address_card, can_change, change_panel
+from ui.components.card_form import card_form
 from ui.components.icons import icon
 from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
@@ -91,6 +92,9 @@ def intent_card(agent, intent: dict) -> None:
         rows.append(("ბარათზე დაიბლოკება", hold))
     elif funding.get("mode") == "on_delivery":
         rows.append(("ბარათზე დაიბლოკება", '<span class="ag-muted">არაფერი · თანხას კურიერი მიიღებს</span>'))
+    elif funding.get("mode") == "merchant_checkout":
+        rows.append(("ბარათზე დაიბლოკება", ('<span class="ag-muted">არაფერი · ბარათს გადახდისას შეიყვანთ, '
+                                            'თანხას მაღაზიის ბანკი ჩამოჭრის</span>')))
     with st.container(key="card_intent"):
         title("shield-check", "დაადასტურეთ მიზანი და მისამართი")
         md(f'<div class="ag-quote">„{esc(intent["natural_language_ka"])}“</div>')
@@ -210,5 +214,7 @@ def action_cards(agent, s: Session) -> None:
         payment_card(agent, s, p["payment"])
     elif p["kind"] == "bundle":
         bundle_card(agent, p)
+    elif p["kind"] == "card":
+        card_form(agent, p)
     if can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
         change_panel(agent, s)

@@ -8,6 +8,7 @@
 import streamlit as st
 
 from agent.loop import Session
+from common.redact import redact_cards
 from ui import history
 from ui.components.cards import action_cards
 from ui.components.feed import firewall_feed
@@ -50,7 +51,8 @@ def live() -> None:
                 act(agent.send, EXAMPLE, user_text=EXAMPLE)
     text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(ss.session.pending))
     if text and agent is not None:
-        act(agent.send, text, user_text=text)
+        shown, _ = redact_cards(text)  # ბარათის ნომერი არც ჩატის ისტორიაში ინახება
+        act(agent.send, text, user_text=shown)
 
 
 def archived(chat_id: str) -> None:

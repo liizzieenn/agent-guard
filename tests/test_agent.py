@@ -18,13 +18,14 @@ from firewall.api import MandateDocSource
 from mandate.api import create_app as mandate_app
 from mandate.ports import DecisionVerifier, HttpDecisionVerifier, McpQuoteSource
 from mandate.service import MandateService
-from merchants.server import build_server
+from merchants.server import CATALOG, build_server
 
 UI_TOKEN, SVC_TOKEN = "ui-t", "svc-t"
 
 
 def build_system():
-    servers = {mid: build_server(mid) for mid in MERCHANTS}
+    # mock-მაღაზიები; ნამდვილი „ყველაფერი" (store_main) ცალკე ტესტშია: tests/test_my_store.py
+    servers = {mid: build_server(mid) for mid in MERCHANTS if mid in CATALOG}
     quotes = McpQuoteSource(servers)
     # verifier-ს ქვემოთ ვაყენებთ, როცა Firewall-ის კლიენტი მზად იქნება (ორმხრივი დამოკიდებულება)
     svc = MandateService("mandate-k1", b"k", quotes, decisions=cast(DecisionVerifier, None))

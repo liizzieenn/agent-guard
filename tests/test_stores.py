@@ -48,7 +48,7 @@ def test_normalize_rejects(raw):
 
 
 def test_new_user_trusts_default_stores(nino):
-    assert stores.trusted_ids(nino.id) == ["store_a", "store_b"]
+    assert stores.trusted_ids(nino.id) == ["store_a", "store_b", "store_main"]
     store_c = ids(nino)["store_c"]
     assert not store_c.trusted and store_c.status == "active" and store_c.website == "kids-outlet.test"
 
@@ -57,8 +57,8 @@ def test_toggle_is_per_user_and_persists(nino):
     lizi = auth.register("ლიზი", "lizi@example.ge", PASSWORD)
     stores.set_trusted(nino.id, "store_a", False)
     stores.set_trusted(nino.id, "store_c", True)
-    assert stores.trusted_ids(nino.id) == ["store_b", "store_c"]
-    assert stores.trusted_ids(lizi.id) == ["store_a", "store_b"]  # სხვას არ ეხება
+    assert stores.trusted_ids(nino.id) == ["store_b", "store_c", "store_main"]
+    assert stores.trusted_ids(lizi.id) == ["store_a", "store_b", "store_main"]  # სხვას არ ეხება
     with pytest.raises(stores.StoreError):
         stores.set_trusted(nino.id, "usr_unknown", True)
 
@@ -66,7 +66,7 @@ def test_toggle_is_per_user_and_persists(nino):
 def test_add_known_website_trusts_integrated_store(nino):
     s = stores.add(nino.id, "", "https://www.kids-outlet.test/sale")
     assert s.id == "store_c" and s.trusted and s.status == "active" and not s.mine
-    assert stores.trusted_ids(nino.id) == ["store_a", "store_b", "store_c"]
+    assert stores.trusted_ids(nino.id) == ["store_a", "store_b", "store_c", "store_main"]
 
 
 def test_add_unknown_website_is_pending_and_private(nino):
@@ -204,8 +204,8 @@ def test_store_card_adds_to_trusted_in_db(nino):
     assert "კიდს აუთლეტი" in text and "kids-outlet.test" in text and "ფასდაკლებით" in text
     at.button(key="store_yes").click().run()
     assert not at.exception and "store_yes" not in keys(at)
-    assert stores.trusted_ids(nino.id) == ["store_a", "store_b", "store_c"]
-    assert at.session_state["session"].trusted == ["store_a", "store_b", "store_c"]
+    assert stores.trusted_ids(nino.id) == ["store_a", "store_b", "store_c", "store_main"]
+    assert at.session_state["session"].trusted == ["store_a", "store_b", "store_c", "store_main"]
 
 
 def test_stores_page_toggle_and_add(nino):
@@ -213,7 +213,7 @@ def test_stores_page_toggle_and_add(nino):
     at.switch_page("pages/stores.py").run()
     assert not at.exception
     at.toggle(key="trust_store_a").set_value(False).run()
-    assert stores.trusted_ids(nino.id) == ["store_b"]
+    assert stores.trusted_ids(nino.id) == ["store_b", "store_main"]
     at.text_input(key="store_name").input("ჩემი მაღაზია")
     at.text_input(key="store_site").input("https://my-shop.test")
     at.button(key="store_add").click().run()

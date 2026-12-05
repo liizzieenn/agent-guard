@@ -12,6 +12,9 @@
 - მისამართი: შენახულს აგენტი მხოლოდ სთავაზობს (offer_saved_address); არჩევანს მომხმარებელი აკეთებს UI-ში
   (choose_address) და მიზანში ის ბაზიდან იწერება. დადასტურებულ მისამართს მხოლოდ მომხმარებელი ცვლის UI-დან
   (change_address): ძველი მიზანი უქმდება, ახალს ისევ ადასტურებს. LLM-ს მისი შეცვლის tool არ აქვს.
+- ნამდვილი მაღაზია („ყველაფერი", checkout=merchant): მომხმარებლის მაღაზიის სესია (Session.store_accounts) და
+  ბარათი (Session.card) მხოლოდ მეხსიერებაშია: UI ავსებს, აგენტის კოდი adapter-ს გადასცემს. LLM-ის ისტორიაში,
+  ჟურნალში და შენახულ საუბარში (ui/history.py) არ ხვდება. ბარათს მომხმარებელი UI-ის ფორმაში წერს (provide_card).
 - v0.2: კალათისთვის აგენტი მხოლოდ quote_id-ს აგზავნის (ფასს Mandate service მაღაზიიდან იღებს),
   გადახდისთვის კი მხოლოდ cart_id-ს Payment adapter-ზე. Firewall-ს adapter იძახებს და არა აგენტი.
 """
@@ -21,7 +24,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from common.merchants import PAYMENT_METHODS_KA, merchant_name, merchant_website, payment_methods
+from common.merchants import (
+    PAYMENT_METHODS_KA,
+    merchant_checkout,
+    merchant_name,
+    merchant_website,
+    needs_account,
+    payment_methods,
+)
+from common.redact import redact_cards
 
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
@@ -40,10 +51,11 @@ PENDING_TEXT = {
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
     "bundle": "ამ ნივთზე აქციაა ნაკრებით. გადაწყვიტეთ, გინდათ თუ არა მეორე ნივთიც.",
     "address": "წინა ყიდვიდან შენახული მისამართი გაქვთ. გამოვიყენო, თუ სხვაზე მოგიტანოთ?",
+    "card": "გადახდისთვის ბარათის მონაცემები მჭირდება. შეიყვანეთ ფორმაში, მე მათ ვერ ვხედავ.",
 }
 ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
 # მისამართის შეცვლა შეიძლება გადახდამდე: მიზნის, ბარათის და გადახდის დასტურის მოლოდინშიც
-CHANGE_ADDRESS_DURING = {"intent", "funding", "payment"}
+CHANGE_ADDRESS_DURING = {"intent", "funding", "payment", "card"}
 
 
 def _tools(merchant_ids: list[str]) -> list[dict]:
@@ -144,6 +156,9 @@ class Session:
     saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
     chosen_address: dict | None = None  # მომხმარებელმა UI-ში აირჩია; propose_intent(use_saved_address) იყენებს
     ui_note: str | None = None          # UI-ში მომხდარი (მაგ. მისამართის შეცვლა): LLM შემდეგ შეტყობინებაში ნახავს
+    # საიდუმლოები: მხოლოდ მეხსიერებაში, არ ინახება (ui/history.py) და LLM-ს არ ეჩვენება
+    store_accounts: dict[str, str] = field(default_factory=dict, repr=False)  # merchant_id → მაღაზიის სესია
+    card: dict | None = field(default=None, repr=False)  # {number, expiry, cvc, holder}; გადახდის შემდეგ იშლება
 
     def log(self, kind: str, **data) -> None:
         self.events.append({"kind": kind, **data})
@@ -182,6 +197,10 @@ class ShoppingAgent:
     # ---------- საჯარო API (UI) ----------
 
     async def send(self, s: Session, text: str) -> str:
+        text, had_card = redact_cards(text)  # ბარათის ნომერი LLM-ს და ისტორიას არ უნდა მიაღწიოს
+        if had_card:
+            s.log("card_in_chat_redacted")
+            text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
         if s.ui_note:
             text, s.ui_note = f"{s.ui_note}\n{text}", None
         s.messages.append({"role": "user", "content": text})
@@ -344,10 +363,28 @@ class ShoppingAgent:
         return "მისამართი შევცვალე. გადაამოწმეთ ახალი მიზანი ბარათზე და დაადასტურეთ, მერე გავაგრძელებ."
 
     def allowed(self, s: Session) -> list[str]:
-        """მიზანში ჩასაწერი მაღაზიები: სანდოები, რომლებთანაც აგენტს კავშირი აქვს (რიგი: აგენტის სიით)."""
-        if s.trusted is None:
-            return self.merchants.ids
-        return [m for m in self.merchants.ids if m in s.trusted]
+        """მიზანში ჩასაწერი მაღაზიები: სანდოები, რომლებთანაც აგენტს კავშირი აქვს (რიგი: აგენტის სიით).
+        ანგარიშიან მაღაზიაში მხოლოდ მაშინ, თუ მომხმარებელს ანგარიში დაკავშირებული აქვს."""
+        ids = self.merchants.ids if s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
+        return [m for m in ids if not needs_account(m) or m in s.store_accounts]
+
+    def needs_login(self, s: Session) -> list[str]:
+        """სანდო მაღაზიები, რომლებშიც ყიდვას ანგარიშის დაკავშირება აკლია."""
+        ids = self.merchants.ids if s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
+        return [m for m in ids if needs_account(m) and m not in s.store_accounts]
+
+    async def provide_card(self, s: Session, card: dict | None) -> str:
+        """UI: მომხმარებელმა ბარათი შეიყვანა (None: უარი). მონაცემები LLM-ს არ გადაეცემა, მხოლოდ ბოლო 4 ციფრი."""
+        assert s.pending and s.pending["kind"] == "card"
+        cart_id, s.pending = s.pending["cart_id"], None
+        if card is None:
+            s.log("card_declined_by_user")
+            return await self.send(s, "[UI] მომხმარებელმა ბარათის შეყვანაზე უარი თქვა. გადახდა არ მოხდა.")
+        s.card = card
+        digits = "".join(ch for ch in str(card.get("number", "")) if ch.isdigit())
+        s.log("card_added", last4=digits[-4:])
+        return await self.send(s, f"[UI] მომხმარებელმა ბარათი შეიყვანა (…{digits[-4:]}). "
+                                  f"გაიმეორე request_payment(cart_id=\"{cart_id}\").")
 
     # ---------- ციკლი ----------
 
@@ -466,11 +503,17 @@ class ShoppingAgent:
     def _discover(self, s: Session) -> dict:
         trusted = self.allowed(s)
         asked = {e.get("merchant_id") for e in s.events if e.get("kind") in ("store_suggested", "store_declined")}
-        other = [m for m in self.merchants.ids if m not in trusted and m not in asked]
+        login = self.needs_login(s)
+        other = [m for m in self.merchants.ids if m not in trusted and m not in asked and m not in login]
         ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m),
                          "payment_methods": payment_methods(m)}
-        return {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
-                "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
+        out = {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
+               "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
+        if login:
+            out["needs_login"] = [ref(m) for m in login]
+            out["note"] += (" needs_login: სანდოა, მაგრამ ყიდვას მომხმარებლის ანგარიში სჭირდება ამ მაღაზიაში. "
+                            "უთხარი, რომ დარეგისტრირდეს მაღაზიის საიტზე და „ანგარიშის“ გვერდზე დააკავშიროს.")
+        return out
 
     def _suggest_store(self, s: Session, a: dict) -> dict:
         mid = a["merchant_id"]
@@ -534,7 +577,10 @@ class ShoppingAgent:
             items.append(item)
         # ქალაქს ვიღებთ დადასტურებული მიზნიდან და არა LLM-ისგან
         city = s.require_intent()["ship_to"]["city"]
-        q = await self.merchants.call(a["merchant_id"], "create_quote", {"items": items, "city": city})
+        args: dict = {"items": items, "city": city}
+        if needs_account(a["merchant_id"]):  # ფასი ამ მომხმარებლისთვის (მაგ. გამომწერის აქციები); LLM ამას ვერ ხედავს
+            args["account"] = s.store_accounts.get(a["merchant_id"])
+        q = await self.merchants.call(a["merchant_id"], "create_quote", args)
         s.quotes[q["quote_id"]] = q
         keys = ("quote_id", "merchant_id", "items", "shipping", "total", "delivery_eta", "expires_at")
         out = {k: q[k] for k in keys}
@@ -587,7 +633,21 @@ class ShoppingAgent:
     def _request_payment(self, s: Session, cart_id: str) -> dict:
         if cart_id not in s.carts:
             raise ToolError("კალათა ხელმოწერილი არ არის.")
-        res = self.guard.pay(cart_id)  # adapter: Firewall /decide → Payment მანდატი → გადახდა
+        checkout = None
+        mid = s.carts[cart_id]["merchant"]["id"]
+        if merchant_checkout(mid) == "merchant":  # ნამდვილი მაღაზია: მისი ანგარიშით და ბანკით
+            if mid not in s.store_accounts:
+                raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")
+            card_needed = s.require_intent()["constraints"].get("payment_method", "card_prepaid") == "card_prepaid"
+            if card_needed and s.card is None:
+                s.pending = {"kind": "card", "cart_id": cart_id, "merchant_id": mid,
+                             "amount": s.carts[cart_id]["total"]}
+                s.log("card_requested", cart_id=cart_id)
+                return {"status": "needs_card", "note": "მომხმარებელი ბარათს UI-ის ფორმაში შეიყვანს (შენ მას ვერ "
+                                                       "ნახავ). შეჩერდი და დაელოდე."}
+            checkout = {"account": s.store_accounts[mid], "card": s.card if card_needed else None}
+        res = self.guard.pay(cart_id, checkout)  # adapter: Firewall /decide → Payment მანდატი → გადახდა
+        s.card = None  # ერთჯერადი: adapter-მა უკვე მიიღო (ask_human-ის დროს მასთან ინახება)
         decision = res.get("decision") or {}
         s.log("payment", status=res["status"], verdict=decision.get("verdict"))
         if res["status"] == "requires_human":

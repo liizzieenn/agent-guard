@@ -20,7 +20,7 @@ from agent.clients import ToolError
 from agent.loop import Session
 from common import config
 from common.merchants import MERCHANTS, merchant_urls
-from ui import addresses, auth, history, stores
+from ui import addresses, auth, history, store_accounts, stores
 from ui.format import ORDER_DONE
 
 COOKIE = "ag_session"
@@ -187,12 +187,14 @@ def verify_mandate(doc: dict) -> dict | None:
 
 
 def sync_user_data() -> None:
-    """აგენტს ბაზიდან: სანდო მაღაზიები და შენახული მისამართები (სხვა გვერდზე შეცვლილიც მაშინვე მოქმედებს)."""
+    """აგენტს ბაზიდან: სანდო მაღაზიები, შენახული მისამართები და მაღაზიების ანგარიშები (სხვა გვერდზე
+    შეცვლილიც მაშინვე მოქმედებს). ანგარიშების სესიები მხოლოდ მეხსიერებაშია: Session-ის ამ ველს history არ ინახავს."""
     user = current_user()
     if user is not None:
         s = st.session_state.session
         s.trusted = stores.trusted_ids(user.id)
         s.saved_addresses = [a.for_agent() for a in addresses.for_user(user.id)]
+        s.store_accounts = store_accounts.tokens(user.id)
 
 
 def remember_address() -> None:

@@ -7,7 +7,7 @@
   border-left-width: 4px !important;
 }
 .st-key-card_intent { border-left-color: var(--ag-blue) !important; }
-.st-key-card_funding { border-left-color: #6366F1 !important; }
+.st-key-card_funding, .st-key-card_card { border-left-color: #6366F1 !important; }
 /* გადახდის დასტური: ეკრანის მთავარი მოქმედება, ყველაზე შესამჩნევი ბარათი */
 .st-key-card_payment { border-left-color: var(--ag-amber) !important; border-color: rgba(217, 119, 6, .35) !important;
                        background: linear-gradient(180deg, #FFFBEB, var(--ag-card) 70%) !important;
@@ -20,7 +20,7 @@
 .ag-title { display: flex; align-items: center; gap: .55rem; font-size: 1.08rem; font-weight: 700; color: var(--ag-ink); }
 .ag-title .ag-ico { width: 1.3rem; height: 1.3rem; }
 .st-key-card_intent .ag-title .ag-ico { color: var(--ag-blue); }
-.st-key-card_funding .ag-title .ag-ico { color: #6366F1; }
+.st-key-card_funding .ag-title .ag-ico, .st-key-card_card .ag-title .ag-ico { color: #6366F1; }
 .st-key-card_payment .ag-title .ag-ico { color: var(--ag-amber); }
 .st-key-card_done .ag-title .ag-ico { color: var(--ag-emerald); }
 [class*="st-key-card_block"] .ag-title .ag-ico { color: var(--ag-red); }

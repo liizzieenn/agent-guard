@@ -13,6 +13,7 @@
       │  „შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე"
       ▼
 Shopping Agent (agent/) ──MCP──► მაღაზია A :8101 / მაღაზია B :8102 / მაღაზია C :8103 (merchants/)
+      │                    └─MCP──► „ყველაფერი" connector :8104 ──HTTP──► my-store :8000 (ანრის მაღაზია)
       │        ▲                         │ ყოველი პასუხი
       │        └── sanitized ◄── Agent Firewall :8002 (firewall/)  /firewall/inspect
       ▼
@@ -29,7 +30,8 @@ Audit log :8004 (audit/)  hash-chain
 | `common/` | კანონიკური JSON, HMAC, ID-ები, შეცდომის ფორმა | ✅ |
 | `contracts/` | კომპონენტებს შორის JSON მაგალითები (ერთადერთი წყარო) | ✅ v0.2 (Mandate-ის ნაწილი), დანარჩენი v0.1 |
 | `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2: injection დეტექტორი და წესები (ლიზი), ტესტებით |
-| `merchants/` | ორი mock ქართული მაღაზია MCP-ზე | 🚧 სტაბი (+ `get_quote`) |
+| `merchants/` | სამი mock მაღაზია MCP-ზე + `my_store.py`: connector ნამდვილ მაღაზიასთან | ✅ ტესტებით |
+| `my-store/` | „ყველაფერი" (ანრი): ცალკე ონლაინ მაღაზია, ანგარიშები, ადმინი, აქციები, გამოწერა, mock ბანკი | ✅ თავისი ტესტებით |
 | `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
 | `audit/` | hash-chain audit log | 🚧 სტაბი |
 | `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
@@ -124,6 +126,8 @@ python -m uvicorn audit.api:app --port 8004
 python -m merchants.server store_a                  # MCP: http://127.0.0.1:8101/mcp
 python -m merchants.server store_b                  # MCP: http://127.0.0.1:8102/mcp
 python -m merchants.server store_c                  # MCP: http://127.0.0.1:8103/mcp (ნაგულისხმევად არასანდო)
+(cd my-store && python -m uvicorn server.app:create_app --factory --port 8000)   # „ყველაფერი": http://127.0.0.1:8000
+python -m merchants.my_store                        # მისი connector: http://127.0.0.1:8104/mcp
 python -m streamlit run ui/app.py
 python -m agent.cli                                 # აგენტი ტერმინალში (საჭიროა ANTHROPIC_API_KEY)
 ```
@@ -136,6 +140,9 @@ python -m agent.cli                                 # აგენტი ტე�
 - **გადახდის გზა**: აგენტი მისამართის შემდეგ კითხულობს, როგორ გადაიხდით. „პატარა მთა“ იღებს მხოლოდ ბარათით
   წინასწარ, „ბავშვთა სამყარო“ სამივე გზას, „კიდს აუთლეტი“ ბარათით წინასწარ და ბარათით კურიერთან. კურიერთან
   გადახდისას ბარათზე არაფერი იბლოკება და შეკვეთის სტატუსია `pay_on_delivery`.
+- **ნამდვილი მაღაზია „ყველაფერი“**: დარეგისტრირდით http://127.0.0.1:8000-ზე, Agent Guard-ის „ანგარიშზე“
+  დააკავშირეთ, მერე სთხოვეთ აგენტს მაგ. ტერმოსი. გადახდისას ჩატის ქვეშ ბარათის ფორმა ჩნდება (სატესტო:
+  4111 1111 1111 1111, ნებისმიერი მომავალი ვადა). შეკვეთა მაღაზიაში თქვენს ანგარიშზე ჩანს (`/account.html`).
 - **აქცია**: „ბავშვთა სამყაროში“ ქურთუკი + ქუდი −15%. აგენტი ნაკრებს სთავაზობს, თანხმობისას ახალ მიზანს
   (2 ნივთი, ახალი ბიუჯეტი) ბარათზე ადასტურებთ.
 
@@ -143,7 +150,7 @@ python -m agent.cli                                 # აგენტი ტე�
 
 | ნაწილი | დემოში |
 |---|---|
-| მაღაზიები | mock (გამოგონილი ქართული მაღაზიები, MCP — რეალური პროტოკოლი) |
+| მაღაზიები | „ყველაფერი“ ნამდვილი, ცალკე მომუშავე მაღაზიაა (ანრი); დანარჩენი სამი mock (MCP — რეალური პროტოკოლი) |
 | გადახდა | `TBC_MODE=mock` ნაგულისხმევად; `sandbox` TBC-ის სატესტო გარემოსთვის |
 | LLM | რეალური (Claude API) |
 | მანდატები, Firewall, audit | რეალური ლოგიკა |

@@ -11,13 +11,14 @@ v0.2-ის მთავარი წესები:
   Intent აქტიური რჩება და შეიძლება სხვა კალათის არჩევა.
 """
 from datetime import datetime, timedelta
+from typing import Literal
 
 from common.clock import Clock, utcnow
 from common.config import PreauthMode
 from common.crypto import hmac_sign, hmac_verify, sha256_hash, signed_part
 from common.errors import ServiceError
 from common.ids import new_id
-from common.merchants import MERCHANTS, merchant_name
+from common.merchants import MERCHANTS, merchant_checkout, merchant_name
 from common.models import Money
 
 from .models import (
@@ -44,6 +45,10 @@ def _err(code: str, ka: str, en: str, status: int = 409, **kw) -> ServiceError:
 def hold_amount_minor(max_total_minor: int, pct: int) -> int:
     """max_total × (1 + pct/100), მთელ თეთრებში, ზემოთ დამრგვალებით."""
     return -(-max_total_minor * (100 + pct) // 100)
+
+
+_PROVIDER: dict[str, Literal["courier", "merchant_checkout"]] = {
+    "on_delivery": "courier", "merchant_checkout": "merchant_checkout"}
 
 
 class MandateService:
@@ -105,6 +110,8 @@ class MandateService:
                        f"Unknown merchant(s): {', '.join(unknown)}", status=422, trace_id=req.trace_id)
         if c.payment_method in ON_DELIVERY:  # კურიერთან: ბარათზე არაფერი იბლოკება
             funding = Funding(mode="on_delivery")
+        elif all(merchant_checkout(m) == "merchant" for m in c.allowed_merchants):
+            funding = Funding(mode="merchant_checkout")  # ბარათს მაღაზიის ბანკი ჭრის: ჩვენი hold ზედმეტია
         elif self.preauth_mode == "intent":
             funding = Funding(mode="preauth_hold", hold_amount=Money(
                 amount_minor=hold_amount_minor(c.max_total.amount_minor, p.over_budget_ask_up_to_pct),
@@ -327,8 +334,7 @@ class MandateService:
                 payee=Payee(merchant_id=cart["merchant"]["id"], name_ka=cart["merchant"]["name_ka"]),
                 amount=cart["total"],
                 funding=PaymentFunding(mode=intent["funding"]["mode"], hold_id=hold_id,
-                                       provider="courier" if intent["funding"]["mode"] == "on_delivery"
-                                       else "tbc_checkout"),
+                                       provider=_PROVIDER.get(intent["funding"]["mode"], "tbc_checkout")),
                 firewall_decision_id=req.decision_id, human_approval_id=d.human_approval_id,
                 created_at=now, expires_at=min(now + PAYMENT_TTL, _parse_dt(cart["expires_at"])),
             )

@@ -22,6 +22,8 @@ $services = @(
     @{ Name = "store_a";  Args = @("-m", "merchants.server", "store_a") },
     @{ Name = "store_b";  Args = @("-m", "merchants.server", "store_b") },
     @{ Name = "store_c";  Args = @("-m", "merchants.server", "store_c") },
+    @{ Name = "my_store"; Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8000"); Dir = "my-store" },
+    @{ Name = "store_main"; Args = @("-m", "merchants.my_store") },
     @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.headless", "true") }
 )
 
@@ -30,12 +32,14 @@ try {
     foreach ($s in $services) {
         $log = Join-Path $root "logs\$($s.Name).log"
         $err = Join-Path $root "logs\$($s.Name).err.log"
-        $p = Start-Process -FilePath $python -ArgumentList $s.Args -WorkingDirectory $root `
+        $dir = if ($s.Dir) { Join-Path $root $s.Dir } else { $root }
+        $p = Start-Process -FilePath $python -ArgumentList $s.Args -WorkingDirectory $dir `
             -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
         $procs += $p
         Write-Host ("started {0,-9} pid {1}" -f $s.Name, $p.Id)
     }
     Write-Host ""
+    Write-Host "Store    http://127.0.0.1:8000  (my-store)"
     Write-Host "Mandate  http://127.0.0.1:8001/docs"
     Write-Host "Firewall http://127.0.0.1:8002/docs"
     Write-Host "Payment  http://127.0.0.1:8003/docs"

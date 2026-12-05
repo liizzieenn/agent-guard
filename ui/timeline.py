@@ -76,6 +76,12 @@ def describe(e: dict) -> Line | None:
         return Line("📍", "თქვენ ახალი მისამართი აირჩიეთ")
     if kind == "address_changed":
         return Line("🔁", "მისამართი შეიცვალა: ძველი მიზანი გაუქმდა, ახალი დასტურს ელოდება", "warn")
+    if kind == "card_requested":
+        return Line("💳", "მაღაზია ბარათით გადახდას ელოდება: მონაცემებს თქვენ შეიყვანთ")
+    if kind == "card_added":
+        return Line("💳", f"ბარათი შეიყვანეთ (…{e.get('last4', '')}); აგენტი მას ვერ ხედავს", "ok")
+    if kind == "card_declined_by_user":
+        return Line("✋", "ბარათის შეყვანა გააუქმეთ, გადახდა არ მოხდა", "warn")
     if kind == "payment_abandoned":
         return Line("✋", "გადახდა შეჩერდა: მისამართის შეცვლის გამო კალათა გაუქმდა", "warn")
     if kind == "hold":

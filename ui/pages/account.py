@@ -9,9 +9,10 @@ from dataclasses import asdict
 
 import streamlit as st
 
-from ui import addresses, auth, history, stores
+from ui import addresses, auth, history, store_accounts, stores
 from ui.components.frame import frame
 from ui.components.header import page_header
+from ui.components.store_link import linked_stores
 from ui.format import address, tbilisi_time
 from ui.markup import esc, initial, md, pill
 from ui.state import open_chat, refresh_user, require_user, reset, sign_out
@@ -46,7 +47,8 @@ def my_data(user: auth.User) -> None:
                        data=json.dumps({"user": {"name": user.name, "email": user.email, "created_at": user.created_at},
                                         **history.export(user.id),
                                         "stores": [asdict(s) for s in stores.for_user(user.id)],
-                                        "addresses": [asdict(a) for a in addresses.for_user(user.id)]},
+                                        "addresses": [asdict(a) for a in addresses.for_user(user.id)],
+                                        "linked_stores": [asdict(a) for a in store_accounts.for_user(user.id)]},
                                        ensure_ascii=False, indent=2),
                        file_name="agent-guard-data.json", mime="application/json", icon=":material/download:")
     if not chats:
@@ -131,5 +133,6 @@ me = require_user()
 page_header("user-check", "ანგარიში", "თქვენი პროფილი და ყველაფერი, რაც თქვენზე ინახება: ნახვა, ჩამოტვირთვა, წაშლა.")
 profile(me)
 my_addresses(me)
+linked_stores(me.id)
 my_data(me)
 danger_zone(me)

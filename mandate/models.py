@@ -75,8 +75,9 @@ class HitlPolicy(_Strict):
 
 class Funding(_Strict):
     """intent რეჟიმში preauth_hold (hold_amount = max_total × (1 + pct/100)), cart რეჟიმში pay_on_cart.
-    on_delivery: გადახდა კურიერთან (ბარათით ან ნაღდით), ბარათზე არაფერი იბლოკება და TBC არ მონაწილეობს."""
-    mode: Literal["preauth_hold", "pay_on_cart", "on_delivery"]
+    on_delivery: გადახდა კურიერთან (ბარათით ან ნაღდით), ბარათზე არაფერი იბლოკება და TBC არ მონაწილეობს.
+    merchant_checkout: მაღაზია ბარათს თავისი ბანკით ჭრის (common/merchants.py checkout="merchant"), ჩვენი hold არ არის."""
+    mode: Literal["preauth_hold", "pay_on_cart", "on_delivery", "merchant_checkout"]
     hold_amount: Money | None = None
 
 
@@ -171,9 +172,9 @@ class Payee(_Strict):
 
 
 class PaymentFunding(_Strict):
-    mode: Literal["preauth_hold", "pay_on_cart", "on_delivery"]
+    mode: Literal["preauth_hold", "pay_on_cart", "on_delivery", "merchant_checkout"]
     hold_id: str | None = None
-    provider: Literal["tbc_checkout", "mock", "courier"] = "tbc_checkout"
+    provider: Literal["tbc_checkout", "mock", "courier", "merchant_checkout"] = "tbc_checkout"
 
 
 class PaymentMandate(_Strict):

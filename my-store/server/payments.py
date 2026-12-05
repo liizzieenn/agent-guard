@@ -219,7 +219,7 @@ class MockProvider:
         finally:
             conn.close()
 
-    def decide(self, pay_id: str, approve: bool) -> str:
+    def decide(self, pay_id: str, approve: bool, card_mask: str = "411111******1111") -> str:
         """"ბანკის გვერდზე" ღილაკის დაჭერა. აბრუნებს return_url-ს."""
         conn = self._conn()
         try:
@@ -229,7 +229,7 @@ class MockProvider:
                 if approve and row["save_card"]:
                     rec_id = "mockrec-" + secrets.token_hex(8)
                     conn.execute("INSERT INTO mock_tbc_cards (rec_id, card_mask) VALUES (?, ?)",
-                                 (rec_id, "411111******1111"))
+                                 (rec_id, card_mask))
                 conn.execute("UPDATE mock_tbc_payments SET status = ?, rec_id = ? WHERE pay_id = ?",
                              ("Succeeded" if approve else "Failed", rec_id, pay_id))
             return row["return_url"]

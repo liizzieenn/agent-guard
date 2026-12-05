@@ -6,6 +6,12 @@ Mandate service მანდატში მხოლოდ აქ ჩამო�
 რომელს ენდობა კონკრეტული მომხმარებელი, ეს UI-ის ბაზაშია (ui/stores.py). default_trusted: ახალ მომხმარებელს
 თავიდანვე სანდოებში აქვს; დანარჩენს აგენტი „იპოვის" და შესთავაზებს (discover_stores → suggest_store).
 საიტები გამოგონილია (.test დომენი რეზერვირებულია და რეალურ საიტს არ ემთხვევა).
+
+store_main („ყველაფერი", ანრის my-store/) ნამდვილი, ცალკე მომუშავე მაღაზიაა თავისი ბაზით და ანგარიშებით:
+  checkout="merchant"   შეკვეთასა და ბარათით გადახდას მაღაზია თავად ამუშავებს (მისი ბანკის გვერდი), ჩვენი
+                        payment adapter მხოლოდ Firewall-ის allow-ის შემდეგ აგზავნის შეკვეთას (payment_adapter/store_checkout.py)
+  needs_account=True    მომხმარებელს ამ მაღაზიაში თავისი ანგარიში უნდა ჰქონდეს დაკავშირებული (ui/store_accounts.py)
+  site_env              მაღაზიის საიტის მისამართი; MCP connector (merchants/my_store.py) მის API-ს მიმართავს
 """
 from common.config import env
 
@@ -27,6 +33,11 @@ MERCHANTS: dict[str, dict] = {
     "store_c": {"name_ka": "კიდს აუთლეტი", "website": "kids-outlet.test", "port": 8103,
                 "url_env": "STORE_C_MCP_URL", "default_trusted": False,
                 "payment_methods": ["card_prepaid", "card_on_delivery"]},
+    "store_main": {"name_ka": "ყველაფერი", "website": "127.0.0.1:8000", "port": 8104,
+                   "url_env": "STORE_MAIN_MCP_URL", "default_trusted": True,
+                   "payment_methods": ["card_prepaid", "cash_on_delivery"],
+                   "checkout": "merchant", "needs_account": True,
+                   "site_env": "MY_STORE_URL", "site_url": "http://127.0.0.1:8000"},
 }
 
 
@@ -44,3 +55,18 @@ def payment_methods(merchant_id: str) -> list[str]:
 
 def merchant_urls() -> dict[str, str]:
     return {mid: env(m["url_env"], f"http://127.0.0.1:{m['port']}/mcp") for mid, m in MERCHANTS.items()}
+
+
+def merchant_checkout(merchant_id: str) -> str:
+    """agent_guard: ფულს ჩვენი adapter ჭრის (TBC hold). merchant: შეკვეთასა და გადახდას მაღაზია ამუშავებს."""
+    return MERCHANTS.get(merchant_id, {}).get("checkout", "agent_guard")
+
+
+def needs_account(merchant_id: str) -> bool:
+    return bool(MERCHANTS.get(merchant_id, {}).get("needs_account"))
+
+
+def site_url(merchant_id: str) -> str:
+    """ნამდვილი მაღაზიის საიტი (checkout=merchant), მაგ. http://127.0.0.1:8000."""
+    m = MERCHANTS.get(merchant_id, {})
+    return env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""

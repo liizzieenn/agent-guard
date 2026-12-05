@@ -17,7 +17,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 2
+VERSION = 3
 
 TABLES = {
     "users": """(
@@ -78,6 +78,14 @@ TABLES = {
     created_at   TEXT NOT NULL,
     last_used_at TEXT NOT NULL            -- ბოლოს დადასტურებულ მიზანში: სიაში ზემოთ ეს ჩანს
 )""",
+    "store_accounts": """(
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    merchant_id TEXT NOT NULL,            -- common/merchants.py (needs_account=True), მაგ. store_main
+    token_enc   TEXT NOT NULL,            -- მაღაზიის სესია, დაშიფრული (Fernet). პაროლს არ ვინახავთ
+    label       TEXT NOT NULL,            -- „ნინო · n***@mail.ge": UI-სთვის
+    linked_at   TEXT NOT NULL,
+    PRIMARY KEY (user_id, merchant_id)
+)""",
 }
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS chats_by_user ON chats(user_id, updated_at)",
@@ -121,7 +129,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
             _rebuild(conn, "chats")
             if "mandates" in existing:
                 _rebuild(conn, "mandates")
-        # 1 → 2: ახალი ცხრილი addresses, ქვემოთ CREATE … IF NOT EXISTS ქმნის
+        # 1 → 2: ახალი ცხრილი addresses; 2 → 3: store_accounts. ორივეს ქვემოთ CREATE … IF NOT EXISTS ქმნის
         for name, ddl in TABLES.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
         for sql in INDEXES:

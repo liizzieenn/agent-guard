@@ -111,8 +111,12 @@ class Guard:
         r = self.payment.post(f"/holds/{intent_id}/release")
         return None if r.status_code == 404 else _json(r)
 
-    def pay(self, cart_id: str) -> dict:
-        return _json(self.payment.post("/payments", json={"cart_id": cart_id}, headers={"Idempotency-Key": cart_id}))
+    def pay(self, cart_id: str, checkout: dict | None = None) -> dict:
+        """checkout (ნამდვილი მაღაზია): {"account": მაღაზიის სესია, "card": ბარათი}. LLM-ს არასოდეს ეჩვენება."""
+        body: dict = {"cart_id": cart_id}
+        if checkout:
+            body["checkout"] = checkout
+        return _json(self.payment.post("/payments", json=body, headers={"Idempotency-Key": cart_id}))
 
     def resume_payment(self, payment_id: str, decision_id: str) -> dict:  # მხოლოდ UI
         return _json(self.payment.post(f"/payments/{payment_id}/resume", json={"decision_id": decision_id}))
