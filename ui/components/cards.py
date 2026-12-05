@@ -1,5 +1,5 @@
-"""მოქმედების ბარათები ჩატის ქვეშ: ნაპოვნი მაღაზია, მიზნის, ბარათის და გადახდის დასტური, გადახდილია,
-Firewall-ის ბლოკი.
+"""მოქმედების ბარათები ჩატის ქვეშ: ნაპოვნი მაღაზია, შენახული მისამართი, მიზნის, ბარათის და გადახდის დასტური,
+გადახდილია, Firewall-ის ბლოკი, მისამართის შეცვლა (ბოლო ორი: components/address.py).
 
 ადამიანის ყველა დასტური აქ ხდება ღილაკებით. LLM-ს ამის tool არ აქვს. სტილი: styles/cards.css.
 agent=None: შენახული საუბარი ისტორიიდან, ღილაკების გარეშე.
@@ -8,6 +8,7 @@ import streamlit as st
 
 from agent.loop import Session
 from ui import stores
+from ui.components.address import address_card, can_change, change_panel
 from ui.components.icons import icon
 from ui.format import day, deadline, gel, store
 from ui.markup import address_html, esc, kv, md, money
@@ -153,12 +154,18 @@ def action_cards(agent, s: Session) -> None:
         done_card(s)
     p = s.pending
     if not p or agent is None:
+        if agent is not None and can_change(s):
+            change_panel(agent, s)
         return
     if p["kind"] == "store":
         store_card(agent, p)
+    elif p["kind"] == "address":
+        address_card(agent, p)
     elif p["kind"] == "intent":
         intent_card(agent, p["intent"])
     elif p["kind"] == "funding":
         funding_card(agent, p["hold"])
     elif p["kind"] == "payment":
         payment_card(agent, s, p["payment"])
+    if can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
+        change_panel(agent, s)

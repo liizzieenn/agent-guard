@@ -60,6 +60,16 @@ def describe(e: dict) -> Line | None:
         return Line("➕", f"„{store(e.get('merchant_id', ''))}“ დაემატა თქვენს სანდო მაღაზიებს", "ok")
     if kind == "store_declined":
         return Line("✋", f"„{store(e.get('merchant_id', ''))}“ სანდოებში არ დაემატა", "warn")
+    if kind == "address_offered":
+        return Line("📍", "აგენტმა შენახული მისამართი შემოგთავაზათ")
+    if kind == "address_reused":
+        return Line("📍", "თქვენ აირჩიეთ შენახული მისამართი", "ok")
+    if kind == "address_new":
+        return Line("📍", "თქვენ ახალი მისამართი აირჩიეთ")
+    if kind == "address_changed":
+        return Line("🔁", "მისამართი შეიცვალა: ძველი მიზანი გაუქმდა, ახალი დასტურს ელოდება", "warn")
+    if kind == "payment_abandoned":
+        return Line("✋", "გადახდა შეჩერდა: მისამართის შეცვლის გამო კალათა გაუქმდა", "warn")
     if kind == "hold":
         hold = e.get("hold", {})
         return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")

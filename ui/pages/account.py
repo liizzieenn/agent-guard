@@ -1,4 +1,5 @@
-"""გვერდი „ანგარიში": პროფილი, ჩემი მონაცემები (ნახვა, ჩამოტვირთვა, წაშლა), გასვლა, ანგარიშის წაშლა.
+"""გვერდი „ანგარიში": პროფილი, ჩემი მისამართები (შეცვლა, წაშლა), ჩემი მონაცემები (ნახვა, ჩამოტვირთვა, წაშლა),
+გასვლა, ანგარიშის წაშლა.
 
 ყველაფერი მხოლოდ შესული მომხმარებლის მონაცემებზე მუშაობს (ui/history.py, ui/auth.py: user_id-ით).
 სტილი: styles/auth.css.
@@ -8,10 +9,10 @@ from dataclasses import asdict
 
 import streamlit as st
 
-from ui import auth, history, stores
+from ui import addresses, auth, history, stores
 from ui.components.frame import frame
 from ui.components.header import page_header
-from ui.format import tbilisi_time
+from ui.format import address, tbilisi_time
 from ui.markup import esc, initial, md, pill
 from ui.state import open_chat, refresh_user, require_user, reset, sign_out
 
@@ -44,7 +45,8 @@ def my_data(user: auth.User) -> None:
     st.download_button("ყველა მონაცემის ჩამოტვირთვა (JSON)", key="export",
                        data=json.dumps({"user": {"name": user.name, "email": user.email, "created_at": user.created_at},
                                         **history.export(user.id),
-                                        "stores": [asdict(s) for s in stores.for_user(user.id)]},
+                                        "stores": [asdict(s) for s in stores.for_user(user.id)],
+                                        "addresses": [asdict(a) for a in addresses.for_user(user.id)]},
                                        ensure_ascii=False, indent=2),
                        file_name="agent-guard-data.json", mime="application/json", icon=":material/download:")
     if not chats:
@@ -72,6 +74,40 @@ def my_data(user: auth.User) -> None:
             st.rerun()
 
 
+def my_addresses(user: auth.User) -> None:
+    """დადასტურებული მისამართები ავტომატურად ინახება; აქ მათი შეცვლა და წაშლა შეიძლება."""
+    md('<div class="ag-section">ჩემი მისამართები</div>')
+    saved = addresses.for_user(user.id)
+    if not saved:
+        md('<div class="ag-empty">მისამართი ინახება, როცა პირველ ყიდვას დაადასტურებთ. შემდეგ ჯერზე აგენტი '
+           'მას შემოგთავაზებთ.</div>')
+        return
+    for a in saved:
+        who, where = address(a.ship_to())
+        with st.container(key=f"arow_{a.id}"):
+            text, drop = st.columns([6, 1.2], vertical_alignment="center")
+            text.markdown(f'<div class="ag-row"><b>{esc(who)}</b><span>{esc(where)}</span></div>',
+                          unsafe_allow_html=True)
+            if drop.button("წაშლა", key=f"adel_{a.id}", icon=":material/delete:", width="stretch"):
+                addresses.delete(user.id, a.id)
+                st.rerun()
+            with st.expander("შეცვლა"), st.form(f"aedit_{a.id}", border=False):
+                c1, c2 = st.columns(2)
+                fields = {"recipient_ka": c1.text_input("მიმღები", a.recipient_ka, key=f"ar_{a.id}"),
+                          "phone": c2.text_input("ტელეფონი", a.phone, key=f"ap_{a.id}"),
+                          "city": c1.text_input("ქალაქი", a.city, key=f"ac_{a.id}"),
+                          "address_ka": c2.text_input("მისამართი", a.address_ka, key=f"aa_{a.id}"),
+                          "note_ka": st.text_input("შენიშვნა კურიერისთვის", a.note_ka, key=f"an_{a.id}")}
+                if st.form_submit_button("შენახვა", key=f"asave_{a.id}", type="primary"):
+                    try:
+                        addresses.update(user.id, a.id, fields)
+                        st.rerun()
+                    except addresses.AddressError as exc:
+                        st.error(str(exc))
+    st.caption("შეცვლა მომდევნო ყიდვებზე მოქმედებს. უკვე დადასტურებული მიზნის მისამართს „აგენტის“ გვერდზე, "
+               "ჩატის ქვეშ ცვლით.")
+
+
 def danger_zone(user: auth.User) -> None:
     md('<div class="ag-section">ანგარიში</div>')
     if st.button("გასვლა", key="logout_account", icon=":material/logout:"):
@@ -94,5 +130,6 @@ frame()
 me = require_user()
 page_header("user-check", "ანგარიში", "თქვენი პროფილი და ყველაფერი, რაც თქვენზე ინახება: ნახვა, ჩამოტვირთვა, წაშლა.")
 profile(me)
+my_addresses(me)
 my_data(me)
 danger_zone(me)

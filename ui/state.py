@@ -20,7 +20,7 @@ from agent.clients import ToolError
 from agent.loop import Session
 from common import config
 from common.merchants import MERCHANTS, merchant_urls
-from ui import auth, history, stores
+from ui import addresses, auth, history, stores
 
 COOKIE = "ag_session"
 
@@ -185,17 +185,33 @@ def verify_mandate(doc: dict) -> dict | None:
         return None
 
 
-def sync_trusted() -> None:
-    """აგენტს მომხმარებლის სანდო მაღაზიები ბაზიდან (გვერდზე „მაღაზიები" შეცვლილი სიაც მაშინვე მოქმედებს)."""
+def sync_user_data() -> None:
+    """აგენტს ბაზიდან: სანდო მაღაზიები და შენახული მისამართები (სხვა გვერდზე შეცვლილიც მაშინვე მოქმედებს)."""
     user = current_user()
     if user is not None:
-        st.session_state.session.trusted = stores.trusted_ids(user.id)
+        s = st.session_state.session
+        s.trusted = stores.trusted_ids(user.id)
+        s.saved_addresses = [a.for_agent() for a in addresses.for_user(user.id)]
+
+
+def remember_address() -> None:
+    """დადასტურებული მიზნის მისამართი „ჩემს მისამართებში" (მეორე ყიდვისას აგენტი შესთავაზებს)."""
+    user, s = current_user(), st.session_state.session
+    if user is None or not s.intent or not s.intent.get("approved_by") or not s.intent.get("ship_to"):
+        return
+    if st.session_state.get("remembered_intent") == s.intent["id"]:
+        return
+    try:
+        addresses.remember(user.id, s.intent["ship_to"])
+        st.session_state.remembered_intent = s.intent["id"]
+    except addresses.AddressError:
+        pass  # მანდატის მისამართი უკვე შემოწმებულია; ასეთი შემთხვევა პრაქტიკულად არ ხდება
 
 
 def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> None:
     """აგენტის ასინქრონული ქმედება → პასუხი ჩატში → გადახატვა."""
     ss = st.session_state
-    sync_trusted()
+    sync_user_data()
     if user_text:
         ss.chat.append(("user", user_text))
     ss.error = None
@@ -206,6 +222,7 @@ def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> Non
             ss.chat.append(("assistant", reply))
     except Exception as exc:  # noqa: BLE001 — ნებისმიერი შეცდომა ჩატის ქვეშ ჩანს
         ss.error = friendly(exc)
+    remember_address()
     persist()
     st.rerun()
 
