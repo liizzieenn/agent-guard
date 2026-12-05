@@ -58,7 +58,7 @@ def test_start_page():
     at = app_with("x")
     assert not at.exception
     assert "example" in keys(at)
-    assert "მიზანი" in page(at) and "რა ხდება შიგნით" in page(at)
+    assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_full", "demo_budget", "demo_decline"} <= keys(at)
 
 
 def test_full_flow_with_ask_human():

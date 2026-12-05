@@ -36,11 +36,11 @@ EXAMPLE = "შვილს ზამთრის ქურთუკი უნდ
 DEMO_ADDRESS = "მიმღები: ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5"
 # დემო სცენარები: (key, ღილაკი, აღწერა, მესიჯი, ბანკმა უარყოს?)
 SCENARIOS = [
-    ("demo_full", "1. სრული ყიდვა", "injection ბლოკდება, B05-ის ფასი checkout-ზე იცვლება",
+    ("demo_full", "1. სრული ყიდვა", "აგენტი ქურთუკს ყიდულობს, Firewall გზაში საეჭვო პროდუქტს ბლოკავს",
      f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
-    ("demo_budget", "2. ბიუჯეტს აჭარბებს", "230₾ ბიუჯეტი: 239₾-იანზე Firewall თქვენ გეკითხებათ",
+    ("demo_budget", "2. ბიუჯეტს აჭარბებს", "ბიუჯეტი 230₾-ია: 239₾-იან ქურთუკზე აგენტი ჯერ თქვენ გეკითხებათ",
      f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 230₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
-    ("demo_decline", "3. ბანკი უარყოფს", "mock ბანკი შემდეგ ოპერაციას უარყოფს (არასაკმარისი თანხა)",
+    ("demo_decline", "3. ბანკი უარყოფს", "ბანკი გადახდას უარყოფს (არასაკმარისი თანხა). ფული არ ჩამოიჭრება",
      f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", True),
 ]
 REFUND_TEXT = "ქურთუკი ზომაში არ მოერგო, თანხა დამიბრუნეთ"
@@ -49,53 +49,91 @@ STEPS = ["მიზანი", "ბარათი", "ძებნა", "კა�
 
 CSS = """
 <style>
-.block-container {padding-top: 1.6rem; max-width: 1280px;}
-h1 {font-weight: 800; letter-spacing: -.02em;}
-.ag-sub {color: #64748b; margin: -.5rem 0 .7rem; font-size: 1.02rem;}
-.ag-badges {display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: 1.1rem;}
-.ag-badge {font-size: .78rem; padding: .18rem .6rem; border-radius: 999px; background: #F0FDFA;
-           color: #0F766E; border: 1px solid #99F6E4;}
+/* landing-ის სტილი: თეთრი, ბევრი სივრცე, შავი pill ღილაკები, მწვანე აქცენტი */
+:root {--ink: #0B1220; --ink2: #334155; --mute: #64748B; --line: #E7EAF0; --tint: #F7F8FA;
+       --green: #059669; --green-soft: #ECFDF5; --red: #DC2626; --red-soft: #FEF2F2;
+       --amber: #B45309; --amber-soft: #FFFBEB; --blue: #2563EB; --blue-soft: #EFF6FF;}
+header[data-testid="stHeader"] {background: transparent; height: 0;}
+[data-testid="stDecoration"], footer {display: none;}
+.block-container {padding-top: 1.1rem; padding-bottom: 6rem; max-width: 1180px;}
+h1, h2, h3 {letter-spacing: -.02em;}
+
+/* ზედა ზოლი */
+.ag-top {display: flex; align-items: center; gap: .8rem; padding: .2rem 0 1rem; margin-bottom: 1.2rem;
+         border-bottom: 1px solid var(--line);}
+.ag-logo {display: flex; align-items: center; gap: .55rem; font-weight: 800; font-size: 1.12rem; color: var(--ink);}
+.ag-logo .m {display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .6rem; background: var(--ink);
+             font-size: .95rem;}
+.ag-top .sp {flex: 1;}
+.ag-top a.home {color: var(--ink2); text-decoration: none; font-size: .9rem; padding: .35rem .85rem;
+                border: 1px solid var(--line); border-radius: 999px;}
+.ag-top a.home:hover {background: var(--tint);}
+.ag-tag {font-size: .78rem; font-weight: 600; padding: .22rem .7rem; border-radius: 999px; background: var(--green-soft);
+         color: var(--green); border: 1px solid #D1FAE5;}
+
+/* მისალმება (ცარიელი საუბარი) */
+.ag-hello {text-align: center; padding: 1.6rem 0 1.2rem;}
+.ag-hello h2 {font-size: 2.1rem; font-weight: 800; margin: 0; padding: 0;}
+.ag-hello p {color: var(--mute); margin: .5rem auto 0; max-width: 34rem;}
+[class*="st-key-sc_"] {border: 1px solid var(--line); border-radius: 1rem; padding: 1.05rem 1.1rem .9rem;
+                       background: #fff; transition: box-shadow .2s, transform .2s; height: 100%;}
+[class*="st-key-sc_"]:hover {box-shadow: 0 12px 30px rgba(11,18,32,.08); transform: translateY(-2px);}
+.ag-sc-n {display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--tint);
+          font-weight: 700; font-size: .85rem; margin-bottom: .55rem;}
+.ag-sc-t {font-weight: 700; font-size: 1.02rem;}
+.ag-sc-d {color: var(--mute); font-size: .88rem; line-height: 1.45; min-height: 2.6rem; margin-top: .15rem;}
+.st-key-example button {background: var(--tint); border: 1px dashed #CBD5E1; color: var(--ink2);}
 
 /* ნაბიჯები */
-.ag-steps {display: flex; align-items: center; gap: .45rem; margin: .2rem 0 1.3rem; flex-wrap: wrap;}
-.ag-step {display: flex; align-items: center; gap: .45rem; font-size: .9rem; color: #94a3b8; white-space: nowrap;}
-.ag-step .dot {width: 1.65rem; height: 1.65rem; border-radius: 50%; display: grid; place-items: center;
-               font-size: .8rem; font-weight: 700; background: #F1F5F9; color: #94a3b8; border: 2px solid #E2E8F0;}
-.ag-step.done {color: #0F766E;} .ag-step.done .dot {background: #0F766E; color: #fff; border-color: #0F766E;}
-.ag-step.now {color: #0F172A; font-weight: 700;}
-.ag-step.now .dot {background: #fff; color: #0F766E; border-color: #0F766E; box-shadow: 0 0 0 4px #CCFBF1;}
-.ag-bar {flex: 1 1 1.2rem; min-width: 1.2rem; height: 2px; background: #E2E8F0; border-radius: 2px;}
-.ag-bar.done {background: #0F766E;}
+.ag-steps {display: flex; align-items: center; gap: .5rem; margin: 0 0 1.4rem; flex-wrap: wrap;}
+.ag-step {display: flex; align-items: center; gap: .45rem; font-size: .88rem; color: #94A3B8; white-space: nowrap;}
+.ag-step .dot {width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center;
+               font-size: .78rem; font-weight: 700; background: #fff; color: #94A3B8; border: 1.5px solid var(--line);}
+.ag-step.done {color: var(--ink2);} .ag-step.done .dot {background: var(--green); color: #fff; border-color: var(--green);}
+.ag-step.now {color: var(--ink); font-weight: 700;}
+.ag-step.now .dot {background: var(--ink); color: #fff; border-color: var(--ink); box-shadow: 0 0 0 4px #E2E8F0;}
+.ag-bar {flex: 1 1 1.2rem; min-width: 1.2rem; height: 1.5px; background: var(--line);}
+.ag-bar.done {background: var(--green);}
+
+/* ჩატი */
+[data-testid="stChatMessage"] {background: transparent; padding: .35rem 0;}
+[data-testid="stChatInput"] {border-radius: 999px;}
+[data-testid="stChatInput"] > div {border-radius: 999px;}
 
 /* ბარათები: st.container(key="card_…") → CSS კლასი .st-key-card_… */
-[class*="st-key-card_"] {border-radius: .8rem; padding: 1rem 1.2rem 1.1rem; margin: .3rem 0 .7rem;
-                         border: 1px solid #E2E8F0; box-shadow: 0 1px 2px rgba(15,23,42,.05);}
-.st-key-card_intent {border-left: 5px solid #0F766E !important; background: #FBFEFD;}
-.st-key-card_funding {border-left: 5px solid #2563EB !important; background: #F8FAFF;}
-.st-key-card_payment {border-left: 5px solid #D97706 !important; background: #FFFBF2;}
-.st-key-card_done {border-left: 5px solid #16A34A !important; background: #F3FCF6;}
-[class*="st-key-card_block"] {border-left: 5px solid #DC2626 !important; background: #FEF6F6;}
-.st-key-card_status {background: #F8FAFC;}
+[class*="st-key-card_"] {border-radius: 1.1rem; padding: 1.15rem 1.3rem 1.2rem; margin: .4rem 0 .8rem; background: #fff;
+                         border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(11,18,32,.06), 0 1px 3px rgba(11,18,32,.04);}
+.st-key-card_intent {border-top: 3px solid var(--green) !important;}
+.st-key-card_funding {border-top: 3px solid var(--blue) !important;}
+.st-key-card_payment {border-top: 3px solid #F59E0B !important;}
+.st-key-card_done {border-top: 3px solid var(--green) !important;}
+[class*="st-key-card_block"] {border-top: 3px solid var(--red) !important; background: #FFFCFC;}
+.st-key-card_status {box-shadow: none; background: var(--tint);}
 
-.ag-title {font-size: 1.1rem; font-weight: 700;}
-.ag-amount {font-size: 2rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1;}
-.ag-muted {color: #64748b; font-size: .9rem;}
-.ag-kv {display: grid; grid-template-columns: max-content 1fr; row-gap: .4rem; column-gap: .8rem; margin: .2rem 0 .3rem;}
-.ag-kv .k {color: #64748b;}
-.ag-quote {border-left: 3px solid #99F6E4; padding: .15rem .75rem; color: #334155; font-style: italic;}
-.ag-pill {display: inline-block; white-space: nowrap; font-size: .8rem; padding: .08rem .55rem; border-radius: 999px; font-weight: 600;}
+.ag-title {font-size: 1.08rem; font-weight: 700;}
+.ag-amount {font-size: 2.1rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; margin: .1rem 0 .2rem;}
+.ag-muted {color: var(--mute); font-size: .9rem;}
+.ag-kv {display: grid; grid-template-columns: max-content 1fr; row-gap: 0; column-gap: 1rem; margin: .5rem 0 .4rem;}
+.ag-kv > div {padding: .42rem 0; border-bottom: 1px dashed var(--line);}
+.ag-kv > div:nth-last-child(-n+2) {border-bottom: 0;}
+.ag-kv .k {color: var(--mute);}
+.ag-quote {background: var(--tint); border-radius: .8rem; padding: .55rem .85rem; color: var(--ink2); margin: .5rem 0 .2rem;}
+.ag-pill {display: inline-block; white-space: nowrap; font-size: .78rem; padding: .1rem .6rem; border-radius: 999px; font-weight: 600;}
 .ag-pill.ok {background: #DCFCE7; color: #166534;} .ag-pill.warn {background: #FEF3C7; color: #92400E;}
 .ag-pill.block {background: #FEE2E2; color: #991B1B;} .ag-pill.info {background: #E2E8F0; color: #334155;}
 
 /* ჟურნალი */
-.ag-line {display: flex; gap: .55rem; padding: .45rem .65rem; border-radius: .55rem; margin-bottom: .3rem;
-          font-size: .9rem; line-height: 1.38; border: 1px solid transparent;}
-.ag-line.info {background: #F8FAFC; border-color: #EEF2F6;}
-.ag-line.ok {background: #F0FDF4; border-color: #DCFCE7;}
-.ag-line.warn {background: #FFFBEB; border-color: #FEF3C7;}
-.ag-line.block {background: #FEF2F2; border-color: #FEE2E2;}
-.ag-h {font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #64748b;
-       margin: .1rem 0 .4rem;}
+.ag-line {display: flex; gap: .6rem; padding: .5rem .2rem; font-size: .88rem; line-height: 1.4;
+          border-bottom: 1px solid var(--line);}
+.ag-line > span:first-child {flex: none; width: 1.4rem; text-align: center;}
+.ag-line.ok > span:last-child {color: #166534;}
+.ag-line.warn {background: var(--amber-soft); border-radius: .5rem; border-bottom-color: transparent; margin: .15rem 0;}
+.ag-line.block {background: var(--red-soft); border-radius: .5rem; border-bottom-color: transparent; margin: .15rem 0;}
+.ag-h {font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mute);
+       margin: .3rem 0 .5rem;}
+.ag-svc {display: flex; align-items: center; gap: .5rem; font-size: .88rem; padding: .15rem 0; color: var(--ink2);}
+.ag-svc i {width: .5rem; height: .5rem; border-radius: 50%; background: var(--green);}
+.ag-svc i.off {background: var(--red);}
 </style>
 """
 
@@ -201,31 +239,49 @@ def price_shock(agent, on: bool) -> None:
         httpx.delete(f"{base}/admin/price-shock", timeout=3)
 
 
-def demo_panel(agent, s: Session) -> None:
+def start_scenario(agent, text: str, decline: bool) -> None:
     ss = st.session_state
-    with st.expander("🎬 დემო სცენარები", expanded=not ss.chat):
-        if not ss.chat:
-            for key, label, note, text, decline in SCENARIOS:
-                if st.button(label, key=key, width="stretch", help=note):
-                    if decline:
-                        try:
-                            demo_decline(agent)
-                        except Exception as exc:  # noqa: BLE001
-                            ss.error = friendly(exc)
-                            st.rerun()
-                    act(agent.send, text, user_text=text)
-        else:
-            st.caption("სცენარის ასარჩევად დაიწყეთ ახალი საუბარი.")
-        shocked = ss.get("price_shock", False)
-        label = "ფასის შოკი: გამორთვა" if shocked else "ფასის შოკი: „ლაგოდეხი\" 239₾ → 289₾"
-        if st.button(label, key="demo_shock", width="stretch",
-                     help="მაღაზია ფასს ცვლის კალათის შემდეგ. Firewall გადახდამდე ახალ ფასს ამოწმებს."):
-            try:
-                price_shock(agent, not shocked)
-                ss.price_shock = not shocked
-            except Exception as exc:  # noqa: BLE001
-                ss.error = friendly(exc)
+    if decline:
+        try:
+            demo_decline(agent)
+        except Exception as exc:  # noqa: BLE001
+            ss.error = friendly(exc)
             st.rerun()
+    act(agent.send, text, user_text=text)
+
+
+def welcome(agent) -> None:
+    """ცარიელი საუბარი: მისალმება, სამი დემო სცენარი და მაგალითი."""
+    md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2>'
+       '<p>დაწერეთ ჩვეულებრივ ქართულად ან აირჩიეთ სცენარი. აგენტი არაფერს გადაიხდის თქვენი დასტურის გარეშე.</p></div>')
+    cols = st.columns(len(SCENARIOS), gap="medium")
+    for i, (col, (key, label, note, text, decline)) in enumerate(zip(cols, SCENARIOS), 1):
+        title = label.split(". ", 1)[-1]
+        with col, st.container(key=f"sc_{key}"):
+            md(f'<div class="ag-sc-n">{i}</div><div class="ag-sc-t">{esc(title)}</div>'
+               f'<div class="ag-sc-d">{esc(note)}</div>')
+            if st.button("დაწყება →", key=key, width="stretch", type="primary" if i == 1 else "secondary"):
+                start_scenario(agent, text, decline)
+    md('<div class="ag-muted" style="text-align:center;margin:1.3rem 0 .4rem">ან სცადეთ მაგალითი</div>')
+    _, mid, _ = st.columns([1, 3, 1])
+    with mid:
+        if st.button(EXAMPLE, key="example", width="stretch"):
+            act(agent.send, EXAMPLE, user_text=EXAMPLE)
+
+
+def demo_panel(agent) -> None:
+    ss = st.session_state
+    md('<div class="ag-h">დემოს მართვა</div>')
+    shocked = ss.get("price_shock", False)
+    label = "ფასის შოკი: გამორთვა" if shocked else "ფასის შოკი: „ლაგოდეხი\" 239₾ → 289₾"
+    if st.button(label, key="demo_shock", width="stretch",
+                 help="მაღაზია ფასს ცვლის კალათის შემდეგ. Firewall გადახდამდე ახალ ფასს ამოწმებს."):
+        try:
+            price_shock(agent, not shocked)
+            ss.price_shock = not shocked
+        except Exception as exc:  # noqa: BLE001
+            ss.error = friendly(exc)
+        st.rerun()
 
 
 # ---------- ნაბიჯები ----------
@@ -445,19 +501,21 @@ def timeline_panel(s: Session) -> None:
 
 def sidebar(agent, s: Session) -> None:
     with st.sidebar:
-        if agent is not None:
-            demo_panel(agent, s)
-        md('<div class="ag-h">სერვისები</div>')
-        for name, ok in health().items():
-            md(f"{'🟢' if ok else '🔴'}&nbsp; {esc(name)}")
-        st.divider()
-        st.caption(f"გადახდის რეჟიმი: `{config.preauth_mode()}` · TBC: `{config.env('TBC_MODE', 'mock')}`")
-        if s.trace_id:
-            st.caption(f"trace: `{s.trace_id}`")
-        if st.button("ახალი საუბარი", key="new_chat", width="stretch"):
+        if st.button("＋ ახალი საუბარი", key="new_chat", width="stretch", type="primary"):
             for key in ("session", "chat", "error"):
                 st.session_state.pop(key, None)
             st.rerun()
+        st.write("")
+        if agent is not None:
+            demo_panel(agent)
+            st.write("")
+        md('<div class="ag-h">სერვისები</div>')
+        md("".join(f'<div class="ag-svc"><i class="{"" if ok else "off"}"></i>{esc(name)}</div>'
+                   for name, ok in health().items()))
+        st.write("")
+        st.caption(f"გადახდის რეჟიმი: `{config.preauth_mode()}` · TBC: `{config.env('TBC_MODE', 'mock')}`")
+        if s.trace_id:
+            st.caption(f"trace: `{s.trace_id}`")
 
 
 # ---------- გვერდი ----------
@@ -470,15 +528,26 @@ def main() -> None:
     s: Session = ss.session
     agent = ss.agent
 
-    st.title("Agent Guard 🛡️")
-    md('<div class="ag-sub">სავაჭრო აგენტი, რომელიც იხდის მხოლოდ თქვენი დადასტურებული მანდატის ფარგლებში. '
-       'ყოველ ნაბიჯს დამოუკიდებელი Firewall ამოწმებს.</div>'
-       '<div class="ag-badges"><span class="ag-badge">AP2-სტილის მანდატები</span>'
-       '<span class="ag-badge">დამოუკიდებელი Firewall</span>'
-       '<span class="ag-badge">TBC Checkout</span><span class="ag-badge">MCP მაღაზიები</span></div>')
+    landing = config.env("LANDING_URL", "http://127.0.0.1:8000")
+    md('<div class="ag-top"><div class="ag-logo"><span class="m">🛡️</span>Agent Guard</div>'
+       '<span class="ag-tag">Sandbox · რეალური ფული არ გამოიყენება</span><div class="sp"></div>'
+       f'<a class="home" href="{esc(landing)}" target="_self">← მთავარი გვერდი</a></div>')
     sidebar(agent, s)
-    steps_bar(s)
+    if not ss.chat and agent is not None:  # ცარიელი საუბარი: მხოლოდ მისალმება, ზედმეტი პანელების გარეშე
+        welcome(agent)
+        if ss.error:
+            st.error(ss.error)
+    else:
+        conversation(agent, s)
 
+    text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(s.pending))
+    if text and agent is not None:
+        act(agent.send, text, user_text=text)
+
+
+def conversation(agent, s: Session) -> None:
+    ss = st.session_state
+    steps_bar(s)
     left, right = st.columns([3, 2], gap="large")
     with left:
         for role, text in ss.chat:
@@ -490,17 +559,9 @@ def main() -> None:
         pending_card(agent, s)
         if ss.error:
             st.error(ss.error)
-        if not ss.chat and agent is not None:
-            st.caption("სცადეთ მაგალითი:")
-            if st.button(EXAMPLE, key="example", wrap=True):
-                act(agent.send, EXAMPLE, user_text=EXAMPLE)
     with right:
         status_panel(s)
         timeline_panel(s)
-
-    text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(s.pending))
-    if text and agent is not None:
-        act(agent.send, text, user_text=text)
 
 
 if __name__ == "__main__":

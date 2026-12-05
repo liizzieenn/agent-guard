@@ -10,5 +10,6 @@ python -m uvicorn payment_adapter.api:app --port 8003 &
 python -m uvicorn audit.api:app --port 8004 &
 python -m merchants.server store_a &
 python -m merchants.server store_b &
+python -m http.server 8000 --bind 127.0.0.1 --directory landing &
 python -m streamlit run ui/app.py --server.port 8501 --server.headless true &
 wait
