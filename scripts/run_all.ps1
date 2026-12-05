@@ -1,0 +1,62 @@
+# Start all Agent Guard services locally on Windows (PowerShell 5.1+ or 7).
+# Usage (from the repo root, venv activated):   .\scripts\run_all.ps1
+# Ctrl+C stops every service. Logs go to .\logs\<name>.log
+# Note: this file is ASCII-only on purpose (PowerShell 5.1 misreads UTF-8 without BOM).
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$python = Join-Path $root ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) { $python = "python" }
+
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+New-Item -ItemType Directory -Force -Path (Join-Path $root "logs") | Out-Null
+
+$services = @(
+    @{ Name = "mandate";  Args = @("-m", "uvicorn", "mandate.api:app", "--port", "8001") },
+    @{ Name = "firewall"; Args = @("-m", "uvicorn", "firewall.api:app", "--port", "8002") },
+    @{ Name = "payment";  Args = @("-m", "uvicorn", "payment_adapter.api:app", "--port", "8003") },
+    @{ Name = "audit";    Args = @("-m", "uvicorn", "audit.api:app", "--port", "8004") },
+    @{ Name = "store_a";  Args = @("-m", "merchants.server", "store_a") },
+    @{ Name = "store_b";  Args = @("-m", "merchants.server", "store_b") },
+    @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.headless", "true") }
+)
+
+$procs = @()
+try {
+    foreach ($s in $services) {
+        $log = Join-Path $root "logs\$($s.Name).log"
+        $err = Join-Path $root "logs\$($s.Name).err.log"
+        $p = Start-Process -FilePath $python -ArgumentList $s.Args -WorkingDirectory $root `
+            -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+        $procs += $p
+        Write-Host ("started {0,-9} pid {1}" -f $s.Name, $p.Id)
+    }
+    Write-Host ""
+    Write-Host "Mandate  http://127.0.0.1:8001/docs"
+    Write-Host "Firewall http://127.0.0.1:8002/docs"
+    Write-Host "Payment  http://127.0.0.1:8003/docs"
+    Write-Host "Audit    http://127.0.0.1:8004/docs"
+    Write-Host "Stores   http://127.0.0.1:8101/mcp  http://127.0.0.1:8102/mcp"
+    Write-Host "UI       http://127.0.0.1:8501"
+    Write-Host "Logs in .\logs   Press Ctrl+C to stop."
+    while ($true) {
+        foreach ($p in $procs) {
+            if ($p.HasExited) { Write-Warning "process $($p.Id) exited (code $($p.ExitCode)); see .\logs" }
+        }
+        $procs = @($procs | Where-Object { -not $_.HasExited })
+        if ($procs.Count -eq 0) { break }
+        Start-Sleep -Seconds 2
+    }
+}
+finally {
+    foreach ($p in $procs) {
+        if (-not $p.HasExited) {
+            # /T kills the child tree (uvicorn/streamlit workers), /F forces it
+            taskkill /PID $p.Id /T /F 2>$null | Out-Null
+        }
+    }
+    Write-Host "all services stopped"
+}

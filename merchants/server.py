@@ -1,11 +1,13 @@
 """მაღაზიის MCP სერვერი — სტაბი. მფლობელი: წევრი 3.
 
-გაშვება: STORE=store_a python -m merchants.server   (პორტი 8101)
-         STORE=store_b python -m merchants.server   (პორტი 8102)
+გაშვება (Windows-ზეც და Linux/macOS-ზეც ერთნაირად):
+    python -m merchants.server store_a   (პორტი 8101)
+    python -m merchants.server store_b   (პორტი 8102)
 TODO (წევრი 3): სრული კატალოგი prep/catalog.md-დან (30 პროდუქტი, injection-ები A01-ში და სხვ.),
 create_quote ჰეშით, get_quote, checkout (მხოლოდ payment adapter), order_status, request_refund.
 """
 import os
+import sys
 from datetime import timedelta
 
 from mcp.server.mcpserver import MCPServer
@@ -81,4 +83,7 @@ def build_server(store: str) -> MCPServer:
 
 
 if __name__ == "__main__":
-    build_server(STORE).run(transport="streamable-http", port=PORTS[STORE])
+    store = sys.argv[1] if len(sys.argv) > 1 else STORE
+    if store not in PORTS:
+        sys.exit(f"unknown store {store!r}; use one of {', '.join(PORTS)}")
+    build_server(store).run(transport="streamable-http", port=PORTS[store])

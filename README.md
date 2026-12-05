@@ -67,15 +67,55 @@ AP2-ის იდეაზე დაფუძნებული სამი დ
 
 ## გაშვება
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env        # შეავსეთ გასაღებები
-pytest                      # ტესტები
-./scripts/run_all.sh        # ყველა სერვისი ლოკალურად
+საჭიროა Python 3.11 ან უფრო ახალი.
+
+### Windows (PowerShell, VS Code)
+
+```powershell
+# 1. ერთხელ: სკრიპტების გაშვების ნებართვა ამ მომხმარებლისთვის
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+
+# 2. გარემო
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env        # შეავსეთ გასაღებები .env-ში
+
+# 3. ტესტები და გაშვება
+python -m pytest
+.\scripts\run_all.ps1            # ყველა სერვისი; ლოგები .\logs-ში; Ctrl+C აჩერებს
 ```
 
-ცალკე: `uvicorn mandate.api:app --port 8001`, Swagger: http://127.0.0.1:8001/docs
+- თუ `Activate.ps1` შეცდომას აგდებს „running scripts is disabled", ნაბიჯი 1 გამოტოვებულია. ნებართვის შეცვლის
+  გარეშე მხოლოდ ამ ფანჯრისთვის: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+- `py` არის Python Launcher; თუ `py -3.11` არ მუშაობს, ნახეთ `py -0` (დაყენებული ვერსიები) ან გამოიყენეთ `python`.
+- VS Code: `Ctrl+Shift+P` → „Python: Select Interpreter" → `.venv\Scripts\python.exe`. ტერმინალი venv-ს თავად ჩართავს.
+- ქართული ტექსტი კონსოლში: `.env`-ში და `run_all.ps1`-ში ჩართულია `PYTHONUTF8=1`. თუ ტერმინალში მაინც
+  „????" ჩანს, გაუშვით `chcp 65001` ან გამოიყენეთ Windows Terminal.
+- თუ პორტი დაკავებულია (`[WinError 10048]`): `Get-NetTCPConnection -LocalPort 8001 | Select OwningProcess`, შემდეგ `Stop-Process -Id <pid>`.
+
+### Linux / macOS
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+pytest
+./scripts/run_all.sh
+```
+
+### ცალკე სერვისები (ყველა OS-ზე ერთნაირად)
+
+```
+python -m uvicorn mandate.api:app --port 8001       # Swagger: http://127.0.0.1:8001/docs
+python -m uvicorn firewall.api:app --port 8002
+python -m uvicorn payment_adapter.api:app --port 8003
+python -m uvicorn audit.api:app --port 8004
+python -m merchants.server store_a                  # MCP: http://127.0.0.1:8101/mcp
+python -m merchants.server store_b                  # MCP: http://127.0.0.1:8102/mcp
+python -m streamlit run ui/app.py
+python -m agent.cli                                 # აგენტი ტერმინალში (საჭიროა ANTHROPIC_API_KEY)
+```
 
 ## რეალური vs mock
 
