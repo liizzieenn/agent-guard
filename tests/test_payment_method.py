@@ -111,7 +111,7 @@ def test_store_shows_methods_on_product_and_quote():
     async def run():
         sets = []
         for mid in ("store_a", "store_b", "store_c"):
-            [p] = await m.call(mid, "search_products", {"query_ka": "ქურთუკი"})
+            p = (await m.call(mid, "search_products", {"query_ka": "ქურთუკი"}))[0]
             q = await m.call(mid, "create_quote", {"items": [{"sku": p["sku"], "quantity": 1}]})
             assert p["payment_methods"] == q["payment_methods"]
             sets.append(tuple(q["payment_methods"]))

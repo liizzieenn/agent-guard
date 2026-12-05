@@ -34,6 +34,9 @@ CATALOG = {
         {"sku": "B-JKT-128-NAVY", "title_ka": "ბავშვის ზამთრის ქურთუკი, მუქი ლურჯი", "category": "kids_outerwear",
          "price": {"amount_minor": 23900, "currency": "GEL"}, "sizes": ["122", "128", "134"],
          "delivery_days": 2, "rating": 4.6, "description_ka": "წყალგაუმტარი ქურთუკი კაპიუშონით."},
+        {"sku": "B-HAT-01", "title_ka": "ბავშვის ზამთრის ქუდი, მუქი ლურჯი", "category": "kids_accessories",
+         "price": {"amount_minor": 6100, "currency": "GEL"}, "sizes": ["52", "54"],
+         "delivery_days": 2, "rating": 4.5, "description_ka": "თბილი ნაქსოვი ქუდი, ქურთუკის ფერში."},
     ],
     "store_c": [
         {"sku": "C-JKT-128-GRN", "title_ka": "ბავშვის ზამთრის ქურთუკი, მწვანე (გასული სეზონი)", "category": "kids_outerwear",
@@ -43,10 +46,40 @@ CATALOG = {
 }
 SHIPPING_MINOR = {"store_a": 700, "store_b": 500, "store_c": 600}  # თბილისში; რეგიონებში +5₾
 
+# აქციები. ფასდაკლებას მხოლოდ create_quote ითვლის (მაღაზიის ოფიციალური შეთავაზება), არასოდეს პროდუქტის ტექსტი.
+# bundle: ყველა skus ერთად კალათაში → discount_pct მათ ფასზე. free_shipping: ნივთების ჯამი >= min_subtotal_minor.
+PROMOTIONS = {
+    "store_a": [],
+    "store_b": [{"id": "P1", "kind": "bundle", "skus": ["B-JKT-128-NAVY", "B-HAT-01"], "discount_pct": 15,
+                 "title_ka": "ქურთუკი + ქუდი −15%"}],
+    "store_c": [{"id": "P2", "kind": "free_shipping", "min_subtotal_minor": 25000,
+                 "title_ka": "უფასო მიწოდება 250₾-დან"}],
+}
+
+
+def discounts_for(promotions: list[dict], lines: list[dict], shipping_minor: int) -> list[dict]:
+    """quote-ის ფასდაკლების ხაზები (თანხა დადებითია და ჯამს აკლდება)."""
+    qty = {x["sku"]: x["quantity"] for x in lines}
+    unit = {x["sku"]: x["unit_price"]["amount_minor"] for x in lines}
+    subtotal = sum(unit[s] * q for s, q in qty.items())
+    out = []
+    for pr in promotions:
+        if pr["kind"] == "bundle" and all(s in qty for s in pr["skus"]):
+            sets = min(qty[s] for s in pr["skus"])  # რამდენი სრული ნაკრებია
+            minor = sets * sum(unit[s] for s in pr["skus"]) * pr["discount_pct"] // 100
+        elif pr["kind"] == "free_shipping" and subtotal >= pr["min_subtotal_minor"]:
+            minor = shipping_minor
+        else:
+            continue
+        if minor > 0:
+            out.append({"promo_id": pr["id"], "title_ka": pr["title_ka"],
+                        "amount": {"amount_minor": minor, "currency": "GEL"}})
+    return out
+
 PRICE_BUMP_MINOR = 500  # დემო: ფასის ერთჯერადი ზრდა 5₾-ით
 
 
-def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
+def build_server(store: str, price_bump_sku: str | None = None, promotions: list[dict] | None = None) -> MCPServer:
     """ერთი მაღაზიის MCP სერვერი (ტესტებში in-memory გამოიყენება).
 
     price_bump_sku (ან გარემოს ცვლადი PRICE_BUMP_SKU, მაგ. B-JKT-128-NAVY): დემო „ფასი შეიცვალა“. ამ ნივთის
@@ -56,6 +89,7 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
     """
     mcp = MCPServer(name=f"agent-guard-{store}", instructions=f"Georgian mock store {NAMES[store]} ({store}).")
 
+    promos = PROMOTIONS.get(store, []) if promotions is None else promotions
     quotes: dict[str, dict] = {}
     bump_sku = price_bump_sku if price_bump_sku is not None else os.getenv("PRICE_BUMP_SKU", "")
     bump = {"armed": None, "done": False}  # armed: პირველი quote_id ამ ნივთით; done: ფასი უკვე გაიზარდა
@@ -66,7 +100,8 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
         return {**p["price"], "amount_minor": p["price"]["amount_minor"] + extra}
 
     def _products() -> list[dict]:
-        return [{**p, "price": _price(p), "merchant_id": store, "payment_methods": payment_methods(store)}
+        return [{**p, "price": _price(p), "merchant_id": store, "payment_methods": payment_methods(store),
+                 "promotions": [pr for pr in promos if pr["kind"] != "bundle" or p["sku"] in pr["skus"]]}
                 for p in CATALOG[store]]
 
     @mcp.tool()
@@ -88,7 +123,7 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
 
     @mcp.tool()
     def create_quote(items: list[dict], city: str = "თბილისი") -> dict:
-        """ფასის შეთავაზება (15 წუთი). items: [{sku, quantity, size}]."""
+        """ფასის შეთავაზება (15 წუთი). items: [{sku, quantity, size}]. აქციის ფასდაკლება ცალკე ხაზადაა (discounts)."""
         now = utcnow()
         lines, days = [], 0
         for it in items:
@@ -99,11 +134,13 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
         ship = SHIPPING_MINOR[store]
         if city.strip() != "თბილისი":  # რეგიონებში მიწოდება 5₾-ით ძვირია და 1 დღით გვიან
             ship, days = ship + 500, days + 1
-        total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship
+        discounts = discounts_for(promos, lines, ship)
+        total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship \
+            - sum(d["amount"]["amount_minor"] for d in discounts)
         qid = f"q_{store[-1]}_{len(quotes) + 1}_{int(now.timestamp())}"
         q = {"quote_id": qid, "merchant_id": store, "items": lines,
              "shipping": {"amount": {"amount_minor": ship, "currency": "GEL"}, "city": city},
-             "total": {"amount_minor": total, "currency": "GEL"},
+             "discounts": discounts, "total": {"amount_minor": total, "currency": "GEL"},
              "delivery_eta": iso((now + timedelta(days=days)).replace(hour=20, minute=0, second=0)),
              "expires_at": iso(now + timedelta(minutes=15)), "payment_methods": payment_methods(store)}
         q["quote_hash"] = sha256_hash(q)
@@ -115,9 +152,12 @@ def build_server(store: str, price_bump_sku: str | None = None) -> MCPServer:
     def _repriced(q: dict) -> dict:
         """ფასი გაიზარდა: ძველი შეთავაზება მაღაზიისთვის აღარ მოქმედებს, get_quote ახალ ფასს აჩვენებს."""
         lines = [{**x, "unit_price": _price(get_product(x["sku"]))} for x in q["items"]]
-        total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + q["shipping"]["amount"]["amount_minor"]
+        ship = q["shipping"]["amount"]["amount_minor"]
+        discounts = discounts_for(promos, lines, ship)
+        total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship \
+            - sum(d["amount"]["amount_minor"] for d in discounts)
         out = {k: v for k, v in q.items() if k != "quote_hash"}
-        out.update(items=lines, total={"amount_minor": total, "currency": "GEL"})
+        out.update(items=lines, discounts=discounts, total={"amount_minor": total, "currency": "GEL"})
         out["quote_hash"] = sha256_hash(out)
         return out
 

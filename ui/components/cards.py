@@ -18,11 +18,19 @@ def title(icon_name: str, text: str) -> None:
     md(f'<div class="ag-title">{icon(icon_name)}<span>{esc(text)}</span></div>')
 
 
+def _item_text(item: dict) -> str:
+    size = item.get("attributes", {}).get("size") or item.get("size")
+    qty = f" × {item['quantity']}" if item.get("quantity", 1) > 1 else ""
+    return esc(item["title_ka"]) + (f", ზომა {esc(size)}" if size else "") + qty
+
+
 def cart_rows(cart: dict) -> list[tuple[str, str]]:
-    item = cart["items"][0]
-    size = item.get("attributes", {}).get("size")
-    return [("ნივთი", esc(item["title_ka"]) + (f", ზომა {esc(size)}" if size else "")),
-            ("მაღაზია", esc(cart["merchant"]["name_ka"])),
+    """კალათის ხაზები: ყველა ნივთი, აქციის ფასდაკლება (მაღაზიის quote-იდან), მაღაზია, მიწოდება, მისამართი."""
+    items = cart["items"]
+    rows = [("ნივთი" if len(items) == 1 else f"ნივთი {n}", _item_text(item)) for n, item in enumerate(items, 1)]
+    rows += [("ფასდაკლება", f'{esc(d["title_ka"])} · <b class="ag-num">−{gel(d["amount"])}</b>')
+             for d in cart.get("discounts") or []]
+    return rows + [("მაღაზია", esc(cart["merchant"]["name_ka"])),
             ("მიწოდება", esc(day(cart["shipping"]["delivery_eta"]))),
             ("მისამართი", address_html(cart["shipping"].get("address")))]
 
@@ -43,6 +51,25 @@ def store_card(agent, p: dict) -> None:
             act(agent.decide_store, True)
         if b.button("არა, მადლობა", key="store_no", width="stretch"):
             act(agent.decide_store, False)
+
+
+def bundle_card(agent, p: dict) -> None:
+    """აქციის ნაკრები: აგენტი თავისით არაფერს ამატებს, მეორე ნივთს მხოლოდ ეს ღილაკი წყვეტს."""
+    q = p["quote"]
+    rows = [("აქცია", f"<b>{esc(p['title_ka'])}</b>")]
+    rows += [("დაემატება", _item_text(i)) for i in p.get("extra_items", [])]
+    rows += [("ერთი ნივთი", money(p["single_total"])),
+             ("ნაკრებით", f'{money(q["total"], bold=True)} · დაზოგავთ <b class="ag-num">{gel(p["saved"])}</b>')]
+    with st.container(key="card_bundle"):
+        title("tag", "ნაკრები ფასდაკლებით")
+        kv(rows)
+        st.caption("ფასდაკლება მაღაზიის ოფიციალური შეთავაზებიდანაა. თუ დაეთანხმებით, მიზანი განახლდება "
+                   "(მეტი ნივთი და ახალი ბიუჯეტი) და ახალ მიზანს ბარათზე დაადასტურებთ.")
+        a, b, _ = st.columns([2, 2, 1])
+        if a.button("დიახ, ნაკრები", type="primary", key="bundle_yes", width="stretch"):
+            act(agent.decide_bundle, True)
+        if b.button("არა, მხოლოდ ერთი", key="bundle_no", width="stretch"):
+            act(agent.decide_bundle, False)
 
 
 def intent_card(agent, intent: dict) -> None:
@@ -176,3 +203,5 @@ def action_cards(agent, s: Session) -> None:
         funding_card(agent, p["hold"])
     elif p["kind"] == "payment":
         payment_card(agent, s, p["payment"])
+    elif p["kind"] == "bundle":
+        bundle_card(agent, p)

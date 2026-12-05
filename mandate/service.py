@@ -22,7 +22,7 @@ from common.models import Money
 
 from .models import (
     CART_TERMINAL, INTENT_TERMINAL, ON_DELIVERY, PAYMENT_TERMINAL, ApprovalMethod, ApprovedBy, CartItem, CartMandate,
-    CartRequest, CartResult, Funding, IntentMandate, MerchantRef, Payee, PaymentFunding, PaymentMandate,
+    CartRequest, CartResult, Discount, Funding, IntentMandate, MerchantRef, Payee, PaymentFunding, PaymentMandate,
     PaymentRequest, ProposeIntentRequest, Quote, QuoteRef, Reason, Shipping, ShipTo, VerifyReason, VerifyResult,
 )
 from .ports import DecisionVerifier, QuoteSource, Unavailable
@@ -190,9 +190,10 @@ class MandateService:
             return rej("SHIP_CITY_MISMATCH",
                        f"შეთავაზება ქალაქ „{quote.shipping.city}“-შია, მისამართი კი „{ship_city}“-ში.")
         currencies = {quote.total.currency, quote.shipping.amount.currency}
-        currencies |= {i.unit_price.currency for i in quote.items}
+        currencies |= {i.unit_price.currency for i in quote.items} | {d.amount.currency for d in quote.discounts}
         computed = sum(i.unit_price.amount_minor * i.quantity for i in quote.items)
         computed += quote.shipping.amount.amount_minor
+        computed -= sum(d.amount.amount_minor for d in quote.discounts)  # აქციის ხაზები მაღაზიის quote-იდან
         if len(currencies) != 1 or computed != quote.total.amount_minor:
             return rej("QUOTE_TOTAL_MISMATCH", "შეთავაზების ჯამი ნივთებისა და მიწოდების ჯამს არ ემთხვევა.")
         return quote, []
@@ -244,6 +245,7 @@ class MandateService:
                                 unit_price=i.unit_price) for i in quote.items],
                 shipping=Shipping(amount=quote.shipping.amount, delivery_eta=quote.delivery_eta,
                                   city=quote.shipping.city, address=ShipTo.model_validate(intent["ship_to"])),
+                discounts=[Discount.model_validate(d.model_dump()) for d in quote.discounts],
                 total=quote.total, replaces_cart_id=req.replaces_cart_id, created_at=now,
                 expires_at=min(now + CART_TTL, quote.expires_at, _parse_dt(intent["expires_at"])),
             )

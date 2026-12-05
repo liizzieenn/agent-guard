@@ -60,6 +60,14 @@ def describe(e: dict) -> Line | None:
         return Line("➕", f"„{store(e.get('merchant_id', ''))}“ დაემატა თქვენს სანდო მაღაზიებს", "ok")
     if kind == "store_declined":
         return Line("✋", f"„{store(e.get('merchant_id', ''))}“ სანდოებში არ დაემატა", "warn")
+    if kind == "bundle_offered":
+        return Line("🏷️", "აგენტმა აქციის ნაკრები შემოგთავაზათ და გეკითხებათ")
+    if kind == "bundle_accepted":
+        return Line("🏷️", "თქვენ ნაკრებს დაეთანხმეთ" + (", მიზანი განახლდება" if e.get("new_intent") else ""), "ok")
+    if kind == "bundle_declined":
+        return Line("✋", "თქვენ ნაკრებზე უარი თქვით: მხოლოდ ერთი ნივთი", "warn")
+    if kind == "intent_replaced":
+        return Line("🔁", "ახალი მიზანი დადასტურდა, ძველი გაუქმდა", "ok")
     if kind == "hold":
         hold = e.get("hold", {})
         return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")

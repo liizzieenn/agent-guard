@@ -21,6 +21,7 @@
     },
     "city": "თბილისი"
   },
+  "discounts": [],
   "total": {
     "amount_minor": 26500,
     "currency": "GEL"

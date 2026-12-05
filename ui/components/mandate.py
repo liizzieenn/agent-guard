@@ -47,7 +47,7 @@ def voucher(s: Session) -> None:
             rows.append(("დაბლოკილი", money(hold)))
         cart = last_cart(s)
         if cart:
-            rows += [("კალათა", esc(cart["items"][0]["title_ka"])), ("მაღაზია", esc(cart["merchant"]["name_ka"])),
+            rows += [("კალათა", esc(" + ".join(i["title_ka"] for i in cart["items"]))), ("მაღაზია", esc(cart["merchant"]["name_ka"])),
                      ("ჯამი", money(cart["total"], bold=True))]
         if s.payment:
             rows.append(("გადახდა", _payment_pill(s.payment)))
@@ -91,7 +91,7 @@ def mandate_record(rec: MandateRecord, check: tuple[str, str], n: int) -> bool:
             rows.append(("დაბლოკილი", money(hold)))
         cart = rec.carts[-1] if rec.carts else None
         if cart:
-            rows += [("ნივთი", esc(cart["items"][0]["title_ka"])), ("მაღაზია", esc(cart["merchant"]["name_ka"])),
+            rows += [("ნივთი", esc(" + ".join(i["title_ka"] for i in cart["items"]))), ("მაღაზია", esc(cart["merchant"]["name_ka"])),
                      ("ჯამი", money(cart["total"], bold=True))]
         if rec.payment:
             order = rec.payment.get("order_id")

@@ -21,6 +21,28 @@
     "backend": "mandate_service"
   },
   {
+    "name": "create_quote",
+    "input": [
+      "merchant_id*",
+      "sku*",
+      "quantity*",
+      "size",
+      "bundle_with[{sku, size, quantity}]"
+    ],
+    "returns": "quote.json (discounts[]: {promo_id, amount})",
+    "backend": "merchant MCP"
+  },
+  {
+    "name": "offer_bundle",
+    "input": [
+      "quote_id* (ნაკრები)",
+      "single_quote_id* (ერთი ნივთი)"
+    ],
+    "returns": "{status: pending_user}; UI: bundle ბარათი → decide_bundle → ახალი intent (max_items, max_total) → ძველი revoke ახლის დასტურის შემდეგ",
+    "backend": "agent (HITL)",
+    "note": "მხოლოდ კალათამდე. ფასდაკლება მხოლოდ მაღაზიის quote.discounts-იდან"
+  },
+  {
     "name": "request_cart_mandate",
     "input": [
       "intent_id*",

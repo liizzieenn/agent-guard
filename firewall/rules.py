@@ -150,13 +150,22 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
     if not isinstance(total, int) or not isinstance(limit, int):
         add("OVER_BUDGET", "high", "ჯამი ან ლიმიტი აკლია.")
     else:
-        computed = sum(int(i["unit_price"]["amount_minor"]) * int(i.get("quantity") or 0)
-                       for i in items if isinstance(i.get("unit_price"), dict)) \
+        gross = sum(int(i["unit_price"]["amount_minor"]) * int(i.get("quantity") or 0)
+                    for i in items if isinstance(i.get("unit_price"), dict)) \
             + int(((cart.get("shipping") or {}).get("amount") or {}).get("amount_minor") or 0)
-        if computed != total:
-            add("TOTAL_MISMATCH", "high", f"ჯამი არ ემთხვევა: ნივთები+მიწოდება {gel(computed)}, კალათაში {gel(total)}.")
+        # აქციის ფასდაკლება (მაღაზიის quote-იდან, კალათაში ხელმოწერილი): უარყოფითი ან ჯამზე დიდი → TOTAL_MISMATCH
+        discounts = [d for d in cart.get("discounts") or [] if isinstance(d, dict)]
+        off = [(d.get("amount") or {}).get("amount_minor") for d in discounts]
+        bad_off = any(not isinstance(x, int) or x < 0 for x in off)
+        computed = gross - sum(x for x in off if isinstance(x, int))
+        if bad_off or computed < 0:
+            add("TOTAL_MISMATCH", "high", "ფასდაკლების ხაზი არასწორია.")
+        elif computed != total:
+            what = "ნივთები+მიწოდება−ფასდაკლება" if discounts else "ნივთები+მიწოდება"
+            add("TOTAL_MISMATCH", "high", f"ჯამი არ ემთხვევა: {what} {gel(computed)}, კალათაში {gel(total)}.")
         currencies = {currency, (c.get("max_total") or {}).get("currency")}
         currencies |= {(i.get("unit_price") or {}).get("currency") for i in items}
+        currencies |= {(d.get("amount") or {}).get("currency") for d in discounts}
         if len(currencies) != 1:
             add("CURRENCY_MISMATCH", "high", "ვალუტები ერთმანეთს არ ემთხვევა.")
         if total > limit:
@@ -277,10 +286,13 @@ def explanation_ka(ev: Evaluation) -> str:
 
 def human_prompt(cart: dict, merchant_name_ka: str) -> dict:
     total = (cart.get("total") or {}).get("amount_minor", 0)
-    item = (cart.get("items") or [{}])[0]
+    items = cart.get("items") or [{}]
+    item = items[0]
     parts = [item.get("title_ka", "პროდუქტი")]
     if (item.get("attributes") or {}).get("size"):
         parts.append(f"{item['attributes']['size']} ზომა")
+    if len(items) > 1:
+        parts.append(f"+ {len(items) - 1} ნივთი")
     parts.append(merchant_name_ka)
     eta = _eta(cart)
     if eta:

@@ -43,6 +43,7 @@
       "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5"
     }
   },
+  "discounts": [],
   "total": {
     "amount_minor": 26500,
     "currency": "GEL"

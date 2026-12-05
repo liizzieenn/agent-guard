@@ -62,7 +62,7 @@ def dump_session(s: Session) -> dict:
     return {"user_id": s.user_id, "llm": json.loads(json.dumps(s.messages, default=_plain)), "trace_id": s.trace_id, "intent": s.intent, "quotes": s.quotes, "carts": s.carts,
             "payment": s.payment, "pending": s.pending, "events": s.events,
             "products": [[m, sku, p] for (m, sku), p in s.products.items()],
-            "blocked": [list(k) for k in s.blocked]}
+            "blocked": [list(k) for k in s.blocked], "bundle": s.bundle}
 
 
 def load_session(d: dict) -> Session:
@@ -70,7 +70,7 @@ def load_session(d: dict) -> Session:
                    carts=d.get("carts", {}), payment=d.get("payment"), pending=d.get("pending"),
                    events=d.get("events", []),
                    products={(m, sku): p for m, sku, p in d.get("products", [])},
-                   blocked={(m, sku) for m, sku in d.get("blocked", [])})
+                   blocked={(m, sku) for m, sku in d.get("blocked", [])}, bundle=d.get("bundle"))
 
 
 def chat_status(s: Session) -> str:

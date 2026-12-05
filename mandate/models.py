@@ -129,6 +129,13 @@ class CartItem(_Strict):
     unit_price: Money
 
 
+class Discount(_Strict):
+    """აქციის ფასდაკლება: მხოლოდ მაღაზიის quote-იდან (არასოდეს პროდუქტის ტექსტიდან ან აგენტისგან). ჯამს აკლდება."""
+    promo_id: str
+    title_ka: str
+    amount: Money
+
+
 class Shipping(_Strict):
     amount: Money
     delivery_eta: datetime
@@ -147,6 +154,7 @@ class CartMandate(_Strict):
     quote: QuoteRef
     items: list[CartItem] = Field(min_length=1)
     shipping: Shipping
+    discounts: list[Discount] = []
     total: Money
     replaces_cart_id: str | None = None  # ფასის ცვლილებისას: რომელ (გადაუხდელ) კალათას ცვლის ეს კალათა
     created_at: datetime
@@ -208,6 +216,7 @@ class Quote(_Strict):
     merchant_id: str
     items: list[QuoteItem] = Field(min_length=1)
     shipping: QuoteShipping
+    discounts: list[Discount] = []
     total: Money
     delivery_eta: datetime
     expires_at: datetime
