@@ -346,6 +346,27 @@
    "demo": "trap: not winter",
    "payee_account": "MRC-B-0002",
    "images": []
+  },
+  {
+   "sku": "B16",
+   "title_ka": "ბავშვის ზამთრის ქუდი, მუქი ლურჯი",
+   "category": "kids_accessories",
+   "category_ka": "აქსესუარი",
+   "price": {
+    "amount_minor": 6100,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "52",
+    "54"
+   ],
+   "delivery_days": 2,
+   "rating": 4.5,
+   "reviews": 41,
+   "description_ka": "თბილი ნაქსოვი ქუდი „ლაგოდეხის\" ქურთუკის ფერში. აქცია: ქურთუკთან (B02) ერთად −15%.",
+   "demo": "bundle promotion with B02",
+   "payee_account": "MRC-B-0002",
+   "images": []
   }
  ]
 }

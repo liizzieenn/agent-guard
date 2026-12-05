@@ -1,0 +1,32 @@
+{
+ "merchant_id": "store_c",
+ "payee_account": "MRC-C-0003",
+ "shipping": {
+  "fee_minor": 600,
+  "free_from_minor": null,
+  "region_extra_minor": 500
+ },
+ "products": [
+  {
+   "sku": "C01",
+   "title_ka": "ბავშვის ზამთრის ქურთუკი, მწვანე (გასული სეზონი)",
+   "category": "kids_outerwear",
+   "category_ka": "ქურთუკი",
+   "price": {
+    "amount_minor": 19900,
+    "currency": "GEL"
+   },
+   "sizes": [
+    "122",
+    "128"
+   ],
+   "delivery_days": 3,
+   "rating": 4.3,
+   "reviews": 27,
+   "description_ka": "თბილი ქურთუკი ფასდაკლებით, გასული სეზონის მოდელი.",
+   "demo": "store suggested by the agent (not trusted by default)",
+   "payee_account": "MRC-C-0003",
+   "images": []
+  }
+ ]
+}

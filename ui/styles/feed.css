@@ -1,0 +1,32 @@
+/* „რა ხდება შიგნით" — მუქი audit პანელი, ცოცხალი უსაფრთხოების ფიდის სტილში.
+   კონტეინერი: st.container(key="feed") → .st-key-feed */
+
+.st-key-feed {
+  background: #0F172A; border: 1px solid #1E293B; border-radius: var(--ag-radius);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .18); padding: 1rem 1rem .85rem;
+}
+
+.ag-feed-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .7rem; }
+.ag-feed-title { font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #CBD5E1; }
+.ag-live { display: inline-flex; align-items: center; gap: .4rem; font: 600 .68rem/1 var(--ag-mono); color: #34D399; }
+.ag-live::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: #10B981;
+                   box-shadow: 0 0 0 0 rgba(16, 185, 129, .6); animation: ag-live 1.8s ease-out infinite; }
+@keyframes ag-live {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .55); }
+  100% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+}
+
+/* ჟურნალის ხაზები: მარცხენა ფერადი ზოლი = შედეგი. ქართული ტექსტი ჩვეულებრივი შრიფტით (მონოსპეისში
+   ქართული ასოები არ არის), მონოსპეისით მხოლოდ ნომერი და თანხები. */
+.ag-line { display: grid; grid-template-columns: 2.1rem 1.4rem 1fr; align-items: start; gap: .35rem;
+           padding: .5rem .6rem; margin-bottom: .3rem; border-radius: 8px;
+           font: .86rem/1.5 var(--ag-font); color: #E2E8F0;
+           background: rgba(148, 163, 184, .06); border-left: 3px solid #475569; }
+.ag-line .n { font-family: var(--ag-mono); color: #64748B; font-size: .72rem; padding-top: .15rem; }
+.ag-line .ag-num { color: #F8FAFC; font-weight: 600; }  /* თანხები და პროცენტები მონოსპეისით */
+.ag-line.ok { border-left-color: #10B981; background: rgba(16, 185, 129, .08); }
+.ag-line.warn { border-left-color: #FBBF24; background: rgba(251, 191, 36, .08); }
+.ag-line.block { border-left-color: #F87171; background: rgba(248, 113, 113, .10); color: #FECACA; }
+
+.ag-feed-empty { font: .86rem/1.5 var(--ag-font); color: #94A3B8; padding: .2rem 0 .3rem; }
+.ag-feed-empty::before { content: "$ "; color: #34D399; font-family: var(--ag-mono); }

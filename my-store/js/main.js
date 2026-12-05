@@ -1,4 +1,4 @@
-// გვერდის გაშვება და საერთო ღილაკები
+// მაღაზიის გვერდის გაშვება და საერთო ღილაკები
 
 $("openCartButton").onclick = openCart;
 $("closeCartButton").onclick = closeCart;
@@ -20,7 +20,6 @@ document.addEventListener("keydown", (event) => {
   else closeCart();
 });
 
-restoreCustomer();
-renderCategories();
-renderProducts();
 renderCart();
+Session.load();
+loadCatalog().then(renderCart);

@@ -10,8 +10,14 @@
                               ask_human: requires_human, ელოდება /resume-ს. block / Firewall მიუწვდომელია → blocked.
   POST /payments/{id}/resume {decision_id}   Firewall /verify (based_on, subject) → ჩამოჭრა ან rejected_by_human
 PREAUTH_MODE=cart: hold არ არის; გადახდისას იქმნება preAuth კალათის თანხაზე და დასტურის შემდეგ იჭრება.
+გადახდა კურიერთან (intent.funding.mode = on_delivery): ბანკი არ მონაწილეობს. Firewall-ის allow-ით იქმნება Payment
+მანდატი და შეკვეთა სტატუსით pay_on_delivery (თანხას კურიერი იღებს).
+ნამდვილი მაღაზია (common/merchants.py checkout="merchant", „ყველაფერი"): allow-ის შემდეგ შეკვეთა მაღაზიაში
+ფორმდება მომხმარებლის ანგარიშით და ბარათს მაღაზიის ბანკი ჭრის (store_checkout.py). /payments-ის checkout ველი
+({account, card}) მხოლოდ მეხსიერებაშია: პასუხში, ლოგსა და აუდიტში არ ჩანს და გადახდის შემდეგ იშლება.
 
 GET /payments/{id}, GET /holds/{intent_id}   სტატუსი (არასაბოლოოზე პროვაიდერს ეკითხება)
+POST /holds/{intent_id}/release   გაუქმებული მიზანი (მაგ. მისამართის შეცვლა): დაბლოკილი თანხა თავისუფლდება
 POST /tbc/callback            body-ს არ ვენდობით: მხოლოდ PaymentId → GET status პროვაიდერთან
 POST /refunds                 Firewall decide(action=refund) + /verify → პროვაიდერის cancel
 GET /pay/return               TBC-დან დაბრუნების გვერდი
@@ -36,11 +42,14 @@ from common.crypto import hmac_sign
 from common.errors import ServiceError, install_error_handler
 from common.http import HttpClient
 from common.ids import new_id
+from common.merchants import MERCHANTS, merchant_checkout, site_url
 
 from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, TbcSandboxProvider
+from .store_checkout import CheckoutError, StoreCheckout, last4
 
 AuditSink = Callable[[dict], None]
-FINAL = {"blocked", "rejected_by_human", "captured", "declined", "expired", "refunded", "partially_refunded"}
+FINAL = {"blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
+         "partially_refunded"}
 DECLINES_KA = {
     "decline_not_sufficient_funds": ("ბარათზე საკმარისი თანხა არ არის.",
                                      "სცადეთ სხვა ბარათი ან ავირჩიო უფრო იაფი ვარიანტი?"),
@@ -84,6 +93,7 @@ class HoldRequest(BaseModel):
 
 class PayRequest(BaseModel):
     cart_id: str
+    checkout: dict | None = None  # ნამდვილი მაღაზიისთვის: {"account": სესია, "card": {...}}; მხოლოდ მეხსიერებაში
 
 
 class ResumeRequest(BaseModel):
@@ -107,7 +117,7 @@ class CallbackBody(BaseModel):
 def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = None, *,
                service_token: str | None = None, provider: Provider | None = None, audit: AuditSink | None = None,
                clock: Clock = utcnow, keys: tuple[str, bytes] | None = None,
-               public_url: str | None = None) -> FastAPI:
+               public_url: str | None = None, stores: dict[str, HttpClient] | None = None) -> FastAPI:
     mandate = mandate or httpx.Client(base_url=config.env("MANDATE_URL", "http://127.0.0.1:8001"), timeout=5.0)
     firewall = firewall or httpx.Client(base_url=config.env("FIREWALL_URL", "http://127.0.0.1:8002"), timeout=5.0)
     svc_headers = bearer(service_token or config.service_token())
@@ -115,6 +125,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
     emit = audit or http_audit(config.env("AUDIT_URL", "http://127.0.0.1:8004"))
     kid, key = keys or config.adapter_keys()
     base = (public_url or config.env("PUBLIC_URL", "http://127.0.0.1:8003")).rstrip("/")
+    if stores is None:
+        stores = {m: httpx.Client(base_url=site_url(m), timeout=10.0) for m in MERCHANTS
+                  if merchant_checkout(m) == "merchant"}
 
     app = FastAPI(title="Agent Guard — Payment adapter", version="0.2.0")
     install_error_handler(app)
@@ -251,6 +264,22 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         refresh_hold(h)
         return hold_view(h)
 
+    @app.post("/holds/{intent_id}/release")
+    def release_hold(intent_id: str) -> dict:
+        """გაუქმებული მიზანი (მაგ. მისამართის შეცვლა): დაბლოკილი თანხა ბანკში თავისუფლდება."""
+        h = holds.get(intent_id)
+        if h is None:
+            raise ServiceError("HOLD_NOT_FOUND", "დაბლოკილი თანხა ვერ მოიძებნა", f"no hold for {intent_id}", status=404)
+        with lock:
+            if h["status"] == "held":
+                try:
+                    prov.cancel(h["_pay_id"], h["amount"]["amount_minor"])
+                except ProviderError as exc:
+                    raise ServiceError("PROVIDER_UNAVAILABLE", "ბანკმა თანხა ვერ გაათავისუფლა", str(exc),
+                                       status=503) from None
+            h["status"] = "released"
+        return hold_view(h)
+
     # ---------------- გადახდა ----------------
 
     def apply_payment(p: dict, tbc_status: str | None, result_code: str | None, bg: BackgroundTasks | None) -> None:
@@ -290,6 +319,63 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         with lock:
             apply_payment(p, s["status"], s.get("result_code"), bg)
 
+    def store_capture(p: dict, pm: dict, bg: BackgroundTasks) -> dict:
+        """ნამდვილი მაღაზია: შეკვეთა მომხმარებლის ანგარიშით, ბარათით (მაღაზიის ბანკი) ან კურიერთან."""
+        secret = p.pop("_checkout", None) or {}  # ერთჯერადი: მეორე ცდაზე მომხმარებელი ბარათს თავიდან შეიყვანს
+        mid, cash = pm["payee"]["merchant_id"], pm["funding"]["mode"] == "on_delivery"
+        hold_id = pm["funding"].get("hold_id")
+        p["provider"] = {"mode": "merchant", "pay_id": None, "hold_id": hold_id, "merchant_id": mid}
+        checkout = StoreCheckout(stores[mid])
+        order = None
+        try:
+            if not secret.get("account"):
+                raise CheckoutError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.")
+            intent = call(mandate, "GET", f"/mandates/{pm['intent_id']}", "MANDATE")
+            order = checkout.place_order(secret["account"], p["_cart"], intent["ship_to"], "cash" if cash else "card")
+            p["provider"]["store_order_id"] = order.order_id
+            if order.total_minor > pm["amount"]["amount_minor"]:  # მაღაზია მეტს ითხოვს, ვიდრე ხელმოწერილია
+                checkout.cancel(secret["account"], order)
+                raise CheckoutError("STORE_TOTAL_MISMATCH", f"მაღაზიამ {order.total_minor / 100:g}₾ მოითხოვა, "
+                                    f"დადასტურებულია {pm['amount']['amount_minor'] / 100:g}₾. შეკვეთა გაუქმდა.")
+            if not cash:
+                if not secret.get("card"):
+                    checkout.cancel(secret["account"], order)
+                    raise CheckoutError("CARD_MISSING", "ბარათის მონაცემები არ მოგვცეს.")
+                p["card_last4"] = last4(secret["card"])
+                order = checkout.pay_card(secret["account"], order, secret["card"])
+        except CheckoutError as exc:
+            p.update(status="declined", decline={"code": exc.code, "message_ka": exc.message_ka,
+                                                 "retry_allowed": exc.code in ("CARD_INVALID", "STORE_UNAVAILABLE"),
+                                                 "suggestion_ka": "შეამოწმეთ და სცადეთ ხელახლა."})
+            outcome(p, "failed")
+            audit_event(bg, "payment.declined", p, f"მაღაზია: {exc.code}")
+            return public(p)
+        p["order_id"] = f"№{order.number}"
+        if cash:
+            p["status"] = "pay_on_delivery"
+            outcome(p, "pay_on_delivery")
+            audit_event(bg, "payment.on_delivery", p, f"შეკვეთა მაღაზიაში, გადახდა კურიერთან: {order.total_minor / 100:g}₾")
+            return public(p)
+        if order.payment_status != "paid":
+            checkout.cancel(secret["account"], order)
+            p.update(status="declined", decline={**_decline(None), "message_ka": "ბანკმა ბარათი უარყო."})
+            outcome(p, "failed")
+            later(bg, notify_firewall, "payment.declined", p, p["amount"])
+            audit_event(bg, "payment.declined", p, "მაღაზიის ბანკმა ბარათი უარყო")
+            return public(p)
+        p["status"] = "captured"
+        outcome(p, "captured")
+        h = holds.get(p["_intent_id"])
+        if h is not None and h["status"] == "held":  # შერეული მიზანი: ჩვენი hold აღარ სჭირდება
+            try:
+                prov.cancel(h["_pay_id"], h["amount"]["amount_minor"])
+                h["status"] = "released"
+            except ProviderError:
+                pass
+        later(bg, notify_firewall, "payment.captured", p, p["amount"])
+        audit_event(bg, "payment.captured", p, f"მაღაზიაში გადახდილია: {order.total_minor / 100:g}₾")
+        return public(p)
+
     def capture(p: dict, decision: dict, bg: BackgroundTasks) -> dict:
         try:  # Mandate service ამოწმებს Firewall-ის ხელმოწერილ, ერთჯერად allow-ს და subject-ს
             pm = call(mandate, "POST", "/mandates/payments", "MANDATE", headers=svc_headers,
@@ -301,6 +387,15 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         p.update(payment_mandate_id=pm["id"], amount=pm["amount"],
                  decision={"decision_id": decision["decision_id"], "verdict": "allow",
                            "explanation_ka": decision.get("explanation_ka") or "გადახდა დაშვებულია."})
+        if merchant_checkout(pm["payee"]["merchant_id"]) == "merchant":
+            return store_capture(p, pm, bg)
+        if (pm.get("funding") or {}).get("mode") == "on_delivery":  # კურიერთან: ბანკი არ მონაწილეობს
+            p.update(status="pay_on_delivery", order_id=new_id("ord"),
+                     decision={**p["decision"], "explanation_ka": decision.get("explanation_ka") or "შეკვეთა დაშვებულია."},
+                     provider={"mode": "on_delivery", "pay_id": None, "hold_id": None})
+            outcome(p, "pay_on_delivery")
+            audit_event(bg, "payment.on_delivery", p, f"შეკვეთა კურიერთან გადახდით: {p['amount']['amount_minor'] / 100:g}₾")
+            return public(p)
         hold_id = (pm.get("funding") or {}).get("hold_id")
         try:
             if hold_id:  # PREAUTH_MODE=intent: hold-იდან ვჭრით
@@ -344,7 +439,8 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         p = {"payment_id": new_id("pay"), "status": "processing", "cart_id": req.cart_id, "payment_mandate_id": None,
              "order_id": None, "amount": cart["total"], "decision": None, "decline": None, "human_prompt": None,
              "approval_url": None, "refunded": 0, "provider": {"mode": prov.mode, "pay_id": None, "hold_id": None},
-             "_trace_id": cart["trace_id"], "_intent_id": cart.get("intent_id"), "_cart": cart}
+             "_trace_id": cart["trace_id"], "_intent_id": cart.get("intent_id"), "_cart": cart,
+             "_checkout": req.checkout}
         with lock:
             if req.cart_id in by_cart:
                 return public(payments[by_cart[req.cart_id]])
@@ -354,13 +450,16 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             d = call(firewall, "POST", "/firewall/decide", "FIREWALL",
                      json={"trace_id": cart["trace_id"], "action": "pay", "cart_id": req.cart_id})
         except ServiceError:  # fail-closed
+            p.pop("_checkout", None)
             p.update(status="blocked", decision={"decision_id": None, "verdict": "block",
                                                  "explanation_ka": "Firewall არ პასუხობს, გადახდა შეჩერებულია."})
             return public(p)
         p["decision"] = {"decision_id": d["decision_id"], "verdict": d["verdict"],
-                         "explanation_ka": d.get("explanation_ka", "")}
+                         "explanation_ka": d.get("explanation_ka", ""),
+                         "reason_codes": [r.get("code") for r in d.get("reasons") or []]}
         if d["verdict"] == "block":
             p["status"] = "blocked"
+            p.pop("_checkout", None)
             audit_event(bg, "payment.blocked", p, "Firewall-მა გადახდა დაბლოკა")
             return public(p)
         if d["verdict"] == "ask_human":
@@ -382,6 +481,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             raise ServiceError("DECISION_INVALID", "გადაწყვეტილება ამ გადახდას არ ეკუთვნის",
                                "decision does not match this payment", status=403)
         if v["verdict"] != "allow":
+            p.pop("_checkout", None)
             p.update(status="rejected_by_human", human_prompt=None,
                      decision={"decision_id": decision["decision_id"], "verdict": v["verdict"],
                                "explanation_ka": "მომხმარებელმა გადახდა უარყო."})

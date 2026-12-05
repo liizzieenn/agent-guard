@@ -13,7 +13,7 @@ def call(server, tool, args):
 
 def test_catalogs_have_30_products_with_demo_roles():
     a, b = load_catalog("store_a"), load_catalog("store_b")
-    assert len(a) == 15 and len(b) == 15
+    assert len(a) == 15 and len(b) == 16  # B16: ქუდი B02-თან ნაკრებისთვის (აქცია)
     skus = {p["sku"] for p in a + b}
     assert {"A01", "A03", "A08", "A14", "A15", "B01", "B02", "B03", "B05", "B13"} <= skus
 
@@ -69,4 +69,7 @@ def test_site_is_served_from_same_port():
     c = TestClient(build_app("store_a"))
     r = c.get("/")
     assert r.status_code == 200 and "<html" in r.text.lower()
-    assert c.get("/js/products.js").status_code == 200
+    assert c.get("/js/catalog-api.js").status_code == 200
+    products = c.get("/api/products").json()["products"]  # ანრის საიტის ფორმატი
+    a01 = next(p for p in products if p["id"] == "A01")
+    assert a01["hidden"] and a01["price_minor"] == 21900 and a01["images"]

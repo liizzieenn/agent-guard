@@ -1,0 +1,41 @@
+/* გვერდის „ჩარჩო": ზედა მენიუ, ჩატის შეტყობინებები, ღილაკები, მაგალითის ჩიპი, ჩატის ველი, არქივის ზოლი.
+   data-testid სელექტორები Streamlit 1.68-ზეა შემოწმებული; key-იანი ელემენტებისთვის .st-key-… */
+
+/* ---- ჩატი: აგენტი მარცხნივ თეთრ ბარათზე, თქვენ მარჯვნივ ლურჯ ფონზე ---- */
+[data-testid="stChatMessage"] { background: var(--ag-card); border: 1px solid var(--ag-border);
+                                border-radius: var(--ag-radius); box-shadow: var(--ag-shadow); padding: .8rem 1rem;
+                                max-width: 88%; box-sizing: border-box; }
+[data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {
+  background: #E0F2FE; border-color: #BAE6FD; box-shadow: none; margin-left: auto; flex-direction: row-reverse; }
+[data-testid="stChatMessageAvatarCustom"] { border-radius: 10px; }
+
+/* ---- ღილაკები ---- */
+.stApp button[kind="primary"] { box-shadow: 0 4px 14px rgba(2, 132, 199, .25); font-weight: 600; }
+.stApp button { transition: transform .15s ease, box-shadow .2s ease, border-color .2s ease; }
+
+/* ---- მაგალითის ჩიპი: ინტერაქტიული ბარათი ---- */
+.st-key-example button { width: 100%; justify-content: flex-start; text-align: left; padding: .85rem 1rem .85rem 2.6rem;
+                         background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
+                         box-shadow: var(--ag-shadow); color: var(--ag-text); position: relative; }
+.st-key-example button::before { content: "✦"; position: absolute; left: 1rem; top: 50%; transform: translateY(-50%);
+                                 color: var(--ag-blue); font-size: .95rem; }
+.st-key-example button:hover { transform: translateY(-2px); border-color: rgba(2, 132, 199, .45);
+                               box-shadow: var(--ag-shadow-hover); color: var(--ag-ink); }
+.st-key-example button p { text-align: left; }
+
+/* ---- შენახული საუბრის ზოლი („აგენტი", ისტორიიდან გახსნისას) ---- */
+.st-key-archive_bar { background: var(--ag-blue-soft); border: 1px solid rgba(2, 132, 199, .22);
+                      border-radius: var(--ag-radius); padding: .55rem .75rem .55rem 1rem; margin-bottom: 1rem; }
+.st-key-archive_bar [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.ag-archive { display: flex; align-items: center; gap: .55rem; color: var(--ag-blue-ink); font-weight: 600; font-size: .92rem; }
+
+/* ---- ჩატის ველი: მცურავი „აბი" ---- */
+[data-testid="stBottom"] > div, [data-testid="stBottomBlockContainer"] { background: transparent; }
+[data-testid="stChatInput"] { border-radius: 16px !important; border: 1px solid var(--ag-border) !important;
+                              background: var(--ag-card) !important; box-shadow: 0 8px 30px rgba(15, 23, 42, .08); }
+[data-testid="stChatInput"]:focus-within { border-color: var(--ag-blue) !important;
+                                           box-shadow: 0 0 0 4px rgba(2, 132, 199, .12), 0 8px 30px rgba(15, 23, 42, .08); }
+[data-testid="stChatInputSubmitButton"] { background: var(--ag-blue) !important; color: #fff !important;
+                                          border-radius: 12px !important; }
+[data-testid="stChatInputSubmitButton"]:disabled { background: #CBD5E1 !important; }
+[data-testid="stChatInputSubmitButton"] svg { fill: #fff !important; color: #fff !important; }

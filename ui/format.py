@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from common.merchants import merchant_name
+from common.merchants import PAYMENT_METHODS_KA, merchant_name
 
 TBILISI = ZoneInfo("Asia/Tbilisi")
 MONTHS = ["იან", "თებ", "მარ", "აპრ", "მაი", "ივნ", "ივლ", "აგვ", "სექ", "ოქტ", "ნოე", "დეკ"]
@@ -67,8 +67,17 @@ def store(merchant_id: str) -> str:
     return merchant_name(merchant_id)
 
 
+# გადახდილია ან შეკვეთა გაფორმდა (გადახდა კურიერთან): ორივე დასრულებული შეკვეთაა
+ORDER_DONE = {"captured", "pay_on_delivery"}
+
+
+def payment_method(code: str | None) -> str:
+    return PAYMENT_METHODS_KA.get(code or "card_prepaid", code or "")
+
+
 PAYMENT_STATUS_KA = {
     "captured": "გადახდილია",
+    "pay_on_delivery": "შეკვეთილია, გადახდა კურიერთან",
     "requires_human": "ელოდება თქვენს დასტურს",
     "blocked": "დაბლოკილია",
     "rejected_by_human": "თქვენ უარყავით",

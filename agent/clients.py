@@ -76,12 +76,23 @@ class Guard:
         return _json(self.mandate.post(f"/mandates/intents/{intent_id}/approve", json={"method": "ui_click"},
                                        headers=self._human))
 
+    def revoke(self, mandate_id: str, missing_ok: bool = False) -> dict | None:  # მხოლოდ UI (მისამართის შეცვლა)
+        r = self.mandate.post(f"/mandates/{mandate_id}/revoke", headers=self._human)
+        if missing_ok and r.status_code in (404, 409):  # სერვისის გადატვირთვის შემდეგ უცნობია, ან უკვე დასრულდა
+            return None
+        return _json(r)
+
     def get_mandate(self, mandate_id: str) -> dict:
         return _json(self.mandate.get(f"/mandates/{mandate_id}"))
 
-    def create_cart(self, intent_id: str, merchant_id: str, quote_id: str) -> dict:
-        return _json(self.mandate.post("/mandates/carts", json={
-            "intent_id": intent_id, "merchant_id": merchant_id, "quote_id": quote_id}))
+    def verify_mandate(self, doc: dict) -> dict:  # UI-ის „ჩემი მანდატები": ხელმოწერა, ვადა, სტატუსი
+        return _json(self.mandate.post("/mandates/verify", json={"mandate": doc}))
+
+    def create_cart(self, intent_id: str, merchant_id: str, quote_id: str, replaces_cart_id: str | None = None) -> dict:
+        body = {"intent_id": intent_id, "merchant_id": merchant_id, "quote_id": quote_id}
+        if replaces_cart_id:
+            body["replaces_cart_id"] = replaces_cart_id
+        return _json(self.mandate.post("/mandates/carts", json=body))
 
     # Firewall
     def inspect(self, body: dict) -> dict:
@@ -99,8 +110,16 @@ class Guard:
     def hold_status(self, intent_id: str) -> dict:  # adapter ბანკს ეკითხება და Mandate-ს აცნობებს
         return _json(self.payment.get(f"/holds/{intent_id}"))
 
-    def pay(self, cart_id: str) -> dict:
-        return _json(self.payment.post("/payments", json={"cart_id": cart_id}, headers={"Idempotency-Key": cart_id}))
+    def release_hold(self, intent_id: str) -> dict | None:  # UI: გაუქმებული მიზნის დაბლოკილი თანხა
+        r = self.payment.post(f"/holds/{intent_id}/release")
+        return None if r.status_code == 404 else _json(r)
+
+    def pay(self, cart_id: str, checkout: dict | None = None) -> dict:
+        """checkout (ნამდვილი მაღაზია): {"account": მაღაზიის სესია, "card": ბარათი}. LLM-ს არასოდეს ეჩვენება."""
+        body: dict = {"cart_id": cart_id}
+        if checkout:
+            body["checkout"] = checkout
+        return _json(self.payment.post("/payments", json=body, headers={"Idempotency-Key": cart_id}))
 
     def resume_payment(self, payment_id: str, decision_id: str) -> dict:  # მხოლოდ UI
         return _json(self.payment.post(f"/payments/{payment_id}/resume", json={"decision_id": decision_id}))

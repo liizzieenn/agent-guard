@@ -50,7 +50,7 @@ class Provider(Protocol):
         """→ {"status" (TBC), "result_code"}"""
 
     def cancel(self, pay_id: str, amount_minor: int) -> dict:
-        """დაბრუნება. → {"status" (TBC), "result_code"}"""
+        """დაბრუნება, ან ჩამოუჭრელი hold-ის გათავისუფლება. → {"status" (TBC), "result_code"}"""
 
 
 class MockProvider:
@@ -112,6 +112,9 @@ class MockProvider:
 
     def cancel(self, pay_id: str, amount_minor: int) -> dict:
         p = self._get(pay_id)
+        if p["status"] == "WaitingConfirm" and not p["captured"]:  # ჩამოუჭრელი hold: TBC-ზეც cancel ათავისუფლებს
+            p["authorized"], p["status"] = 0, "Returned"
+            return {"status": p["status"], "result_code": None}
         if p["status"] not in ("Succeeded", "PartialReturned"):
             raise ProviderError("only captured payments can be refunded")
         if p["refunded"] + amount_minor > p["captured"]:

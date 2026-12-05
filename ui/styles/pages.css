@@ -1,0 +1,51 @@
+/* „ჩემი მანდატები", „უსაფრთხოება", „ჩვენ შესახებ". ui/pages/*.py */
+
+.ag-section { font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+              color: var(--ag-muted); margin: 1.6rem 0 .7rem; }
+.ag-empty { background: var(--ag-card); border: 1px dashed var(--ag-border); border-radius: var(--ag-radius);
+            padding: 1.2rem 1.3rem; color: var(--ag-muted); margin-bottom: .6rem; }
+.ag-todo { color: var(--ag-amber); background: var(--ag-amber-soft); border-radius: 6px; padding: .05rem .4rem;
+           font-size: .8rem; font-weight: 600; }
+
+/* ---- მანდატები: შეჯამება ---- */
+.ag-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin-bottom: 1.2rem; }
+.ag-stat { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
+           box-shadow: var(--ag-shadow); padding: .9rem 1.1rem; }
+.ag-stat .v { font-size: 1.6rem; font-weight: 700; color: var(--ag-ink); }
+.ag-stat .k { font-size: .84rem; color: var(--ag-muted); }
+
+/* ---- ბარათების ბადე (უსაფრთხოება, გუნდი) ---- */
+.ag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .9rem; }
+.ag-grid.team { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.ag-feature, .ag-member { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
+                          box-shadow: var(--ag-shadow); padding: 1.1rem 1.2rem; transition: transform .2s ease, box-shadow .2s ease; }
+.ag-feature:hover, .ag-member:hover { transform: translateY(-2px); box-shadow: var(--ag-shadow-hover); }
+.ag-feature .t, .ag-member .t { font-weight: 700; color: var(--ag-ink); margin: .65rem 0 .3rem; }
+.ag-feature .d, .ag-member .d { color: var(--ag-muted); font-size: .9rem; line-height: 1.55; }
+.ag-feature-ico { width: 2.4rem; height: 2.4rem; border-radius: 12px; display: grid; place-items: center;
+                  color: var(--ag-blue); background: var(--ag-blue-soft); }
+.ag-feature-ico .ag-ico { width: 1.25rem; height: 1.25rem; }
+
+/* ---- როგორ მუშაობს: 5 ნაბიჯი ისრებით ---- */
+.ag-flow { display: flex; align-items: stretch; gap: .5rem; flex-wrap: wrap; }
+.ag-flow-step { flex: 1 1 140px; display: flex; flex-direction: column; gap: .2rem; background: var(--ag-card);
+                border: 1px solid var(--ag-border); border-radius: var(--ag-radius); box-shadow: var(--ag-shadow); padding: .85rem 1rem; }
+.ag-flow-step .n { font-size: .72rem; color: var(--ag-blue); font-weight: 700; }
+.ag-flow-step b { color: var(--ag-ink); }
+.ag-flow-step span { color: var(--ag-muted); font-size: .85rem; }
+.ag-flow-arrow { align-self: center; color: #94A3B8; font-size: 1.2rem; }
+
+/* ---- ჩვენ შესახებ ---- */
+.ag-about { display: grid; grid-template-columns: 2fr 1fr; gap: .9rem; }
+.ag-about-main, .ag-about-side { display: flex; gap: .9rem; align-items: flex-start; background: var(--ag-card);
+                                 border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
+                                 box-shadow: var(--ag-shadow); padding: 1.2rem 1.3rem; }
+.ag-about-main > .ag-ico, .ag-about-side > .ag-ico { width: 1.6rem; height: 1.6rem; color: var(--ag-blue); margin-top: .15rem; }
+.ag-about .t { font-weight: 700; color: var(--ag-ink); margin-bottom: .3rem; }
+.ag-about p { color: var(--ag-text); line-height: 1.6; margin: 0; }
+.ag-avatar { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+             color: #fff; background: linear-gradient(135deg, #0284C7, #10B981); }
+.ag-member .r { color: var(--ag-blue-ink); font-size: .86rem; font-weight: 600; }
+.ag-chips { display: flex; flex-wrap: wrap; gap: .45rem; }
+.ag-chips span { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 999px;
+                 padding: .3rem .8rem; font-size: .86rem; color: var(--ag-text); }

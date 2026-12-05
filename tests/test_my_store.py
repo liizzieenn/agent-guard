@@ -1,0 +1,223 @@
+"""ჩვენი აგენტი ანრის ნამდვილ მაღაზიაში („ყველაფერი", my-store/): connector (merchants/my_store.py),
+შეკვეთა და ბარათი მაღაზიის ბანკზე (payment_adapter/store_checkout.py), ანგარიშის დაკავშირება (ui/store_accounts.py).
+
+მაღაზია იმავე პროცესში ეშვება თავისი ბაზით (tmp_path), ჩვენი სერვისები კი ისე, როგორც tests/test_agent.py-ში.
+მაღაზიის მონაცემებს ჩვენი კოდი მხოლოდ მისი საჯარო API-ით ეხება.
+"""
+import asyncio
+import dataclasses
+import json
+import sys
+from pathlib import Path
+from typing import cast
+
+import pytest
+from fastapi.testclient import TestClient
+from streamlit.testing.v1 import AppTest
+
+import firewall.api as firewall_api
+import payment_adapter.api as adapter_api
+from agent.clients import Guard, Merchants
+from agent.loop import Session, ShoppingAgent
+from common.redact import redact_cards
+from firewall.api import MandateDocSource
+from mandate.api import create_app as mandate_app
+from mandate.ports import DecisionVerifier, HttpDecisionVerifier, McpQuoteSource
+from mandate.service import MandateService
+from merchants.my_store import build_my_store, category_of
+from payment_adapter.store_checkout import split_street
+from tests.test_agent import SVC_TOKEN, UI_TOKEN, FakeLLM
+from ui import auth, store_accounts
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "my-store"))
+from server.app import create_app as store_app  # pyright: ignore[reportMissingImports]  (ანრის მაღაზია, my-store/)
+from server.config import load_settings  # pyright: ignore[reportMissingImports]
+
+APP = str(Path(__file__).resolve().parent.parent / "ui" / "app.py")
+STORE_PASSWORD = "store-pass-123"
+GOOD_CARD = {"number": "4111111111111111", "expiry": "12/39", "cvc": "123", "holder": "NINO BERIDZE"}
+DECLINED_CARD = {**GOOD_CARD, "number": "4000000000000002"}
+THERMOS = {"natural_language_ka": "ტერმოსი მინდა, 50 ლარამდე", "category": "accessories", "query_ka": "ტერმოსი",
+           "max_total_gel": 50, "max_items": 1, "recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56",
+           "city": "თბილისი", "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5", "payment_method": "card_prepaid"}
+
+
+@pytest.fixture
+def store(tmp_path):
+    settings = dataclasses.replace(load_settings(), database_path=tmp_path / "store.sqlite3",
+                                   uploads_dir=tmp_path / "uploads", public_url="http://testserver",
+                                   admin_email="", admin_password="", payment_mode="mock")
+    return store_app(settings)
+
+
+@pytest.fixture(autouse=True)
+def tmp_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_DB", str(tmp_path / "agent_guard.db"))
+    monkeypatch.delenv("AG_SECRET_KEY", raising=False)
+
+
+def store_user(store, identifier="nino@shop.ge") -> TestClient:
+    """მომხმარებელი, რომელიც მაღაზიაში თვითონ დარეგისტრირდა."""
+    c = TestClient(store)
+    r = c.post("/api/auth/register", json={"name": "ნინო", "identifier": identifier, "password": STORE_PASSWORD})
+    assert r.status_code == 200, r.text
+    return c
+
+
+def build(store):
+    """ჩვენი სერვისები + „ყველაფერი" (connector და adapter ერთსა და იმავე მაღაზიას მიმართავენ)."""
+    servers = {"store_main": build_my_store(TestClient(store))}
+    quotes = McpQuoteSource(servers)
+    svc = MandateService("mandate-k1", b"k", quotes, decisions=cast(DecisionVerifier, None))
+    mandate = TestClient(mandate_app(svc, ui_token=UI_TOKEN, service_token=SVC_TOKEN))
+    fw = TestClient(firewall_api.create_app(source=MandateDocSource(mandate, quotes), keys=("fw-k1", b"fw"),
+                                            audit=lambda e: None, ui_token=UI_TOKEN))
+    svc.decisions = HttpDecisionVerifier(fw)
+    adapter = adapter_api.create_app(mandate, fw, service_token=SVC_TOKEN, stores={"store_main": TestClient(store)},
+                                     audit=lambda e: None)
+    return Guard(mandate, fw, TestClient(adapter), ui_token=UI_TOKEN), Merchants(servers), adapter
+
+
+def buy_script(s: Session, intent: dict = THERMOS) -> list:
+    """propose → (დასტური) → ძებნა → quote → კალათა → გადახდა → (ბარათი) → გადახდა თავიდან → შეჯამება."""
+    return [[("propose_intent", intent)],
+            [("search_products", {"merchant_id": "store_main", "query_ka": "ტერმოსი"})],
+            lambda r: [("create_quote", {"merchant_id": "store_main", "sku": r[0][0]["sku"], "quantity": 1})],
+            lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
+            lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
+            lambda r: [("request_payment", {"cart_id": next(iter(s.carts))})],
+            "ნაყიდია."]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def linked_session(store) -> tuple[Session, TestClient]:
+    user = store_user(store)
+    return Session(trusted=["store_main"], store_accounts={"store_main": user.cookies["store_session"]}), user
+
+
+# ---------- connector ----------
+
+def test_connector_maps_catalog_and_quotes_from_store(store):
+    _, merchants, _ = build(store)
+    found = run(merchants.call("store_main", "search_products", {"query_ka": "ტერმოსი"}))
+    assert found[0]["sku"] == "MS-3" and found[0]["category"] == "accessories" and found[0]["price"]["amount_minor"] == 3500
+    q = run(merchants.call("store_main", "create_quote", {"items": [{"sku": "MS-3", "quantity": 2}]}))
+    store_q = TestClient(store).post("/api/cart/quote", json={"items": [{"product_id": 3, "quantity": 2}]}).json()
+    assert q["total"]["amount_minor"] == store_q["total_minor"] and q["quote_hash"]
+    assert run(merchants.call("store_main", "get_quote", {"quote_id": q["quote_id"]}))["quote_hash"] == q["quote_hash"]
+    assert category_of("უცნობი") == "other"
+
+
+@pytest.mark.parametrize("raw, street, house", [("ვაჟა-ფშაველას გამზ. 12, ბინა 5", "ვაჟა-ფშაველას გამზ.", "12, ბინა 5"),
+                                                ("ჭავჭავაძის 3ა", "ჭავჭავაძის", "3ა"), ("საბურთალო", "საბურთალო", "-")])
+def test_split_street(raw, street, house):
+    assert split_street(raw) == (street, house)
+
+
+# ---------- ყიდვა ----------
+
+def test_card_purchase_is_ordered_and_paid_in_store(store):
+    guard, merchants, adapter = build(store)
+    s, user = linked_session(store)
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(buy_script(s)))
+    run(a.send(s, "ტერმოსი მინდა"))
+    run(a.approve_intent(s, True))
+    assert s.require_intent()["funding"]["mode"] == "merchant_checkout" and s.intent_status == "active"  # hold არ არის
+    assert s.pending and s.pending["kind"] == "card" and s.payment is None
+    run(a.provide_card(s, GOOD_CARD))
+    assert s.payment and s.payment["status"] == "captured" and s.payment["card_last4"] == "1111"
+    assert s.card is None and s.intent_status == "consumed"
+    [order] = user.get("/api/orders").json()["orders"]  # შეკვეთა მომხმარებლის მაღაზიის ანგარიშზეა
+    assert order["payment_status"] == "paid" and order["payment_method"] == "card"
+    assert order["total_minor"] == s.payment["amount"]["amount_minor"] and s.payment["order_id"] == f"№{order['number']}"
+    assert order["address"]["street"] == "ვაჟა-ფშაველას გამზ." and order["customer"]["phone"] == "+995599123456"
+    # ბარათი არსად ჩანს: არც LLM-ის ისტორიაში, არც ჟურნალში, არც adapter-ის ჩანაწერში
+    dump = json.dumps([s.messages, s.events, adapter.state.payments], default=str, ensure_ascii=False)
+    assert "4111111111111111" not in dump and "store_session" not in dump
+    assert s.store_accounts["store_main"] not in json.dumps([s.messages, s.events], default=str)
+
+
+def test_declined_card_cancels_store_order(store):
+    guard, merchants, _ = build(store)
+    s, user = linked_session(store)
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(buy_script(s)))
+    run(a.send(s, "ტერმოსი"))
+    run(a.approve_intent(s, True))
+    run(a.provide_card(s, DECLINED_CARD))
+    pay = [e for e in s.events if e["kind"] == "tool" and e["name"] == "request_payment"][-1]["output"]
+    assert pay["status"] == "declined" and s.payment is None and s.intent_status == "active"  # სხვა ცდა შეიძლება
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["status"] == "cancelled" and order["payment_status"] == "failed"
+
+
+def test_cash_on_delivery_orders_without_card(store):
+    guard, merchants, _ = build(store)
+    s, user = linked_session(store)
+    script = buy_script(s, {**THERMOS, "payment_method": "cash_on_delivery"})
+    del script[5]  # ბარათი არ სჭირდება: მეორე request_payment არ არის
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(script))
+    run(a.send(s, "ტერმოსი"))
+    run(a.approve_intent(s, True))
+    assert s.payment and s.payment["status"] == "pay_on_delivery"
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["payment_method"] == "cash" and order["status"] == "new"
+
+
+def test_store_needs_linked_account(store):
+    guard, merchants, _ = build(store)
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM([[("discover_stores", {})], "დააკავშირეთ ანგარიში."]))
+    s = Session(trusted=["store_main"])
+    assert a.allowed(s) == [] and a.needs_login(s) == ["store_main"]
+    run(a.send(s, "ტერმოსი"))
+    found = s.events[0]["output"]
+    assert found["trusted"] == [] and found["needs_login"][0]["merchant_id"] == "store_main"
+
+
+def test_card_number_typed_in_chat_is_redacted(store):
+    guard, merchants, _ = build(store)
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(["ბარათს მხოლოდ ფორმაში შეიყვანთ."]))
+    s = Session()
+    run(a.send(s, "აი ჩემი ბარათი 4111 1111 1111 1111 12/39"))
+    assert "4111 1111" not in json.dumps(s.messages, ensure_ascii=False, default=str)
+    assert redact_cards("ტელ 599123456, ბარათი 4000-0000-0000-0002") == ("ტელ 599123456, ბარათი •••• 0002", True)
+
+
+# ---------- ანგარიშის დაკავშირება (UI-ის ბაზა) ----------
+
+@pytest.fixture
+def nino() -> auth.User:
+    return auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
+
+
+def test_link_stores_only_encrypted_token(store, nino, monkeypatch, tmp_path):
+    store_user(store)
+    monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
+    with pytest.raises(store_accounts.StoreAccountError, match="არ მიიღო"):
+        store_accounts.link(nino.id, "store_main", "nino@shop.ge", "wrong-password")
+    linked = store_accounts.link(nino.id, "store_main", "nino@shop.ge", STORE_PASSWORD)
+    assert linked.label == "ნინო · n***@shop.ge"
+    token = store_accounts.tokens(nino.id)["store_main"]
+    assert TestClient(store).get("/api/auth/me", headers={"Cookie": f"store_session={token}"}).json()["user"]["name"] == "ნინო"
+    raw = (tmp_path / "agent_guard.db").read_bytes()
+    assert token.encode() not in raw and STORE_PASSWORD.encode() not in raw
+    assert store_accounts.unlink(nino.id, "store_main") and store_accounts.tokens(nino.id) == {}
+    assert TestClient(store).get("/api/auth/me", headers={"Cookie": f"store_session={token}"}).json()["user"] is None
+
+
+def test_account_page_links_store(store, nino, monkeypatch):
+    store_user(store)
+    monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["user"] = nino
+    at.run()
+    at.switch_page("pages/account.py").run()
+    assert not at.exception
+    at.text_input(key="sid_store_main").input("nino@shop.ge")
+    at.text_input(key="spw_store_main").input(STORE_PASSWORD)
+    at.button(key="slink_submit_store_main").click().run()
+    assert not at.exception and "sunlink_store_main" in {b.key for b in at.button}
+    at.button(key="sunlink_store_main").click().run()
+    assert store_accounts.for_user(nino.id) == []
