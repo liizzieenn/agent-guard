@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from agent.loop import Session, ShoppingAgent
 from tests.test_agent import INTENT, INTENT_TIGHT, FakeLLM, build_system
-from ui import history
+from ui import auth, history
 from ui.components.mandate import verdict
 from ui.format import address, day, deadline, gel, tbilisi_time
 from ui.timeline import lines
@@ -40,12 +40,18 @@ def script(final: str, intent: dict) -> list:
     ]
 
 
-def app_with(final: str, intent: dict = INTENT) -> AppTest:
-    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 244₾ 6%-ით აჭარბებს → ask_human."""
+def app_with(final: str, intent: dict = INTENT, user: auth.User | None = None) -> AppTest:
+    """INTENT (250₾) → Firewall: allow. INTENT_TIGHT (230₾) → 244₾ 6%-ით აჭარბებს → ask_human.
+    მომხმარებელი უკვე შესულია (ნინო, ან გადაცემული user)."""
     guard, merchants, _, _ = build_system()
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(script(final, intent)))
+    at.session_state["user"] = user or auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
     return at.run()
+
+
+def uid(at: AppTest) -> str:
+    return at.session_state["user"].id
 
 
 def start(at: AppTest) -> AppTest:
@@ -150,7 +156,7 @@ def paid_chat() -> AppTest:
 def test_history_saves_and_reopens_chat():
     at = paid_chat()
     chat_id = at.session_state["chat_id"]
-    [row] = history.list_chats()
+    [row] = history.list_chats(uid(at))
     assert row.id == chat_id and row.status == "paid" and row.title.startswith("შვილს ზამთრის ქურთუკი")
 
     at.button(key="new_chat").click().run()  # ახალი საუბარი: ძველი სიაში რჩება
@@ -174,8 +180,8 @@ def test_mandates_page_lists_confirmed_and_verifies():
     assert "ჩემი მანდატები" in text and "ხელმოწერა შემოწმებულია" in text
     assert "250₾" in text and "244₾" in text and "ბავშვთა სამყარო" in text and "ნინო ბერიძე" in text
 
-    [rec] = history.confirmed_mandates()
-    assert rec.intent["approved_by"] and rec.carts and rec.payment["status"] == "captured"
+    [rec] = history.confirmed_mandates(uid(at))
+    assert rec.intent["approved_by"] and rec.carts and (rec.payment or {}).get("status") == "captured"
     at.button(key=f"open_{rec.chat_id}_0").click().run()  # „საუბრის გახსნა" → „აგენტი"
     assert "example" not in keys(at) and at.chat_message
 
@@ -183,8 +189,8 @@ def test_mandates_page_lists_confirmed_and_verifies():
 def test_unconfirmed_intent_is_not_a_mandate():
     at = app_with("კარგი.")
     start(at)  # მიზანი შედგა, მაგრამ არ დაგვიდასტურებია
-    assert history.list_chats()[0].status == "waiting"
-    assert history.confirmed_mandates() == []
+    assert history.list_chats(uid(at))[0].status == "waiting"
+    assert history.confirmed_mandates(uid(at)) == []
     at.switch_page("pages/mandates.py").run()
     assert "ჯერ დადასტურებული მანდატი არ გაქვთ" in page(at)
 
@@ -230,3 +236,47 @@ def test_timeline_marks_firewall_block_red():
                  {"kind": "payment", "status": "captured"}])
     assert [x.tone for x in out] == ["block", "block"]
     assert "Firewall-მა დაბლოკა A01" in out[0].text and "პატარა მთა" in out[0].text
+
+
+# ---------- შესვლა გადატვირთვის შემდეგ და საუბრის გაგრძელება ----------
+
+def test_saved_chat_can_be_continued():
+    """მიზნის ბარათამდე → ახალი საუბარი → ძველის გახსნა → „გაგრძელება" → დასტური და ყიდვა იქვე გრძელდება."""
+    at = app_with("ნაყიდია.")
+    start(at)
+    chat_id = at.session_state["chat_id"]
+    at.button(key="new_chat").click().run()
+    at.button(key=f"chat_{chat_id}").click().run()
+    assert "resume_chat" in keys(at) and "intent_yes" not in keys(at)
+
+    at.button(key="resume_chat").click().run()
+    assert at.session_state["chat_id"] == chat_id and "intent_yes" in keys(at)
+    at.button(key="intent_yes").click().run()
+    assert "გადახდილია" in page(at)
+    assert history.list_chats(uid(at))[0].status == "paid"
+
+
+def test_reload_restores_login_and_unfinished_chat(monkeypatch):
+    """ახალი ჩანართი cookie-ით: შესული რჩება და ბოლო დაუსრულებელი საუბარი ისევ მიმდინარეა."""
+    first = app_with("ნაყიდია.")
+    start(first)
+    user, chat_id = first.session_state["user"], first.session_state["chat_id"]
+    token = auth.start_session(user.id)
+    monkeypatch.setattr("ui.state._cookie_token", lambda: token)
+
+    guard, merchants, _, _ = build_system()
+    again = AppTest.from_file(APP, default_timeout=60)
+    again.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM([]))
+    again.run()
+    assert not again.exception
+    assert again.session_state["user"] == user and again.session_state["chat_id"] == chat_id
+    assert "intent_yes" in keys(again) and again.chat_message
+
+
+def test_guest_is_sent_to_login():
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.session_state["agent"] = None
+    at.run()
+    assert "login_submit" in keys(at) and "new_chat" not in keys(at)
+    at.switch_page("pages/mandates.py").run()  # დახურული გვერდი პირდაპირი ბმულითაც
+    assert "login_submit" in keys(at) and "ჩემი მანდატები" not in page(at)

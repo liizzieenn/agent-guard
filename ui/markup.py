@@ -41,3 +41,9 @@ def kv(rows: list[tuple[str, str]]) -> None:
 def address_html(ship_to: dict | None) -> str:
     who, where = address(ship_to)
     return f"<b>{esc(who)}</b><br>{esc(where)}"
+
+
+def initial(name: str) -> str:
+    """ავატარის ასო. ქართულს .upper() მთავრულად აქცევს (შრიფტში არ არის), ამიტომ მხოლოდ ლათინურს ვადიდებთ."""
+    first = name.strip()[:1] or "?"
+    return esc(first.upper() if first.isascii() else first)

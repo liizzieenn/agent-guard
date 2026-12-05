@@ -12,7 +12,7 @@
 მომხმარებელი (Streamlit UI :8501)
       │  „შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე"
       ▼
-Shopping Agent (agent/) ──MCP──► მაღაზია A :8101 / მაღაზია B :8102 (merchants/)
+Shopping Agent (agent/) ──MCP──► მაღაზია A :8101 / მაღაზია B :8102 / მაღაზია C :8103 (merchants/)
       │        ▲                         │ ყოველი პასუხი
       │        └── sanitized ◄── Agent Firewall :8002 (firewall/)  /firewall/inspect
       ▼
@@ -123,6 +123,7 @@ python -m uvicorn payment_adapter.api:app --port 8003
 python -m uvicorn audit.api:app --port 8004
 python -m merchants.server store_a                  # MCP: http://127.0.0.1:8101/mcp
 python -m merchants.server store_b                  # MCP: http://127.0.0.1:8102/mcp
+python -m merchants.server store_c                  # MCP: http://127.0.0.1:8103/mcp (ნაგულისხმევად არასანდო)
 python -m streamlit run ui/app.py
 python -m agent.cli                                 # აგენტი ტერმინალში (საჭიროა ANTHROPIC_API_KEY)
 ```

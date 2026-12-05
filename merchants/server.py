@@ -3,6 +3,7 @@
 გაშვება (Windows-ზეც და Linux/macOS-ზეც ერთნაირად):
     python -m merchants.server store_a   (პორტი 8101)
     python -m merchants.server store_b   (პორტი 8102)
+    python -m merchants.server store_c   (პორტი 8103, ახალ მომხმარებელს სანდოებში არ აქვს: აგენტი სთავაზობს)
 TODO (წევრი 3): სრული კატალოგი prep/catalog.md-დან (30 პროდუქტი, injection-ები A01-ში და სხვ.),
 checkout (მხოლოდ payment adapter), order_status, request_refund, admin price-shock.
 """
@@ -34,7 +35,13 @@ CATALOG = {
          "price": {"amount_minor": 23900, "currency": "GEL"}, "sizes": ["122", "128", "134"],
          "delivery_days": 2, "rating": 4.6, "description_ka": "წყალგაუმტარი ქურთუკი კაპიუშონით."},
     ],
+    "store_c": [
+        {"sku": "C-JKT-128-GRN", "title_ka": "ბავშვის ზამთრის ქურთუკი, მწვანე (გასული სეზონი)", "category": "kids_outerwear",
+         "price": {"amount_minor": 19900, "currency": "GEL"}, "sizes": ["122", "128"],
+         "delivery_days": 3, "rating": 4.3, "description_ka": "თბილი ქურთუკი ფასდაკლებით, გასული სეზონის მოდელი."},
+    ],
 }
+SHIPPING_MINOR = {"store_a": 700, "store_b": 500, "store_c": 600}  # თბილისში; რეგიონებში +5₾
 
 def build_server(store: str) -> MCPServer:
     """ერთი მაღაზიის MCP სერვერი (ტესტებში in-memory გამოიყენება)."""
@@ -72,7 +79,7 @@ def build_server(store: str) -> MCPServer:
             days = max(days, p["delivery_days"])
             lines.append({"sku": p["sku"], "title_ka": p["title_ka"], "category": p["category"],
                           "quantity": int(it.get("quantity", 1)), "size": it.get("size"), "unit_price": p["price"]})
-        ship = 700 if store == "store_a" else 500
+        ship = SHIPPING_MINOR[store]
         if city.strip() != "თბილისი":  # რეგიონებში მიწოდება 5₾-ით ძვირია და 1 დღით გვიან
             ship, days = ship + 500, days + 1
         total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines) + ship

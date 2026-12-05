@@ -1,0 +1,138 @@
+"""UI-ის SQLite ბაზა: კავშირი, ყველა ცხრილის სქემა ერთ ადგილას და ძველი ბაზის განახლება.
+
+ფაილი: AGENT_GUARD_DB (ნაგულისხმევად data/agent_guard.db, data/ .gitignore-შია).
+ცხრილებს იყენებენ: auth.py (users, sessions), history.py (chats, mandates), stores.py (stores, user_stores).
+პაროლი ღია ტექსტად არსად ინახება (მხოლოდ scrypt-ის ჰეში), სესიის token-იც მხოლოდ ჰეშად.
+
+სქემის ვერსია ბაზაშივეა (PRAGMA user_version). ცხრილის შეცვლისას: TABLES-ში ახალი სახე, VERSION + 1 და
+_upgrade-ში ერთი ნაბიჯი. ახალი ცხრილი ან ინდექსი თავისით ემატება (CREATE … IF NOT EXISTS).
+"""
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from common import config
+
+DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
+VERSION = 1
+
+TABLES = {
+    "users": """(
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    email         TEXT NOT NULL UNIQUE,   -- პატარა ასოებით
+    password_hash TEXT NOT NULL,          -- scrypt$n$r$p$salt$hash
+    created_at    TEXT NOT NULL
+)""",
+    "sessions": """(
+    token_hash TEXT PRIMARY KEY,          -- sha256(token); თავად token მხოლოდ ბრაუზერის cookie-შია
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+)""",
+    "chats": """(
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT REFERENCES users(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    status     TEXT NOT NULL,             -- open | waiting | paid | cancelled
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    messages   TEXT NOT NULL,             -- JSON [[role, text], ...]: ის, რაც ჩატში ჩანს
+    session    TEXT NOT NULL              -- JSON: Session-ის ასლი LLM-ის შეტყობინებებით (გაგრძელებისთვის)
+)""",
+    "mandates": """(
+    id         TEXT PRIMARY KEY,
+    chat_id    TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,             -- intent | cart
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    doc        TEXT NOT NULL              -- ხელმოწერილი მანდატი JSON-ად
+)""",
+    "stores": """(
+    id         TEXT PRIMARY KEY,          -- რეესტრის id (store_a…) ან მომხმარებლის დამატებულის usr_…
+    name_ka    TEXT NOT NULL,
+    website    TEXT NOT NULL,             -- დომენი პატარა ასოებით, www-ის გარეშე
+    status     TEXT NOT NULL,             -- active: აგენტი ყიდულობს | pending: ინტეგრაციას ელოდება
+    source     TEXT NOT NULL,             -- system: common/merchants.py | user: მომხმარებელმა დაამატა
+    added_by   TEXT REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL
+)""",
+    "user_stores": """(
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id   TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    trusted    INTEGER NOT NULL,          -- 1: სანდოა, 0: მომხმარებელმა ამოიღო (ხელახლა აღარ ემატება)
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, store_id)
+)""",
+}
+INDEXES = [
+    "CREATE INDEX IF NOT EXISTS chats_by_user ON chats(user_id, updated_at)",
+    "CREATE INDEX IF NOT EXISTS mandates_by_chat ON mandates(chat_id)",
+    "CREATE INDEX IF NOT EXISTS stores_by_website ON stores(website)",
+]
+
+
+def path() -> Path:
+    return Path(config.env("AGENT_GUARD_DB", str(DEFAULT_DB)))
+
+
+def _tables(conn: sqlite3.Connection) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def _rebuild(conn: sqlite3.Connection, name: str) -> None:
+    """ცხრილი TABLES-ის ახალი სახით, მონაცემები ინახება (საერთო სვეტები). SQLite-ის რეკომენდებული წესი:
+    ახალი ცხრილი → კოპირება → ძველის წაშლა → სახელის გადარქმევა (foreign_keys ამ დროს გამორთულია)."""
+    old = [r[1] for r in conn.execute(f"PRAGMA table_info({name})")]
+    conn.execute(f"CREATE TABLE _new_{name} {TABLES[name]}")
+    new = [r[1] for r in conn.execute(f"PRAGMA table_info(_new_{name})")]
+    cols = ", ".join(c for c in new if c in old)
+    conn.execute(f"INSERT INTO _new_{name} ({cols}) SELECT {cols} FROM {name}")
+    conn.execute(f"DROP TABLE {name}")
+    conn.execute(f"ALTER TABLE _new_{name} RENAME TO {name}")
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    """ახალი ბაზა → ყველა ცხრილი; ძველი → ნაბიჯ-ნაბიჯ VERSION-მდე. foreign_keys აქ ჯერ გამორთულია."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= VERSION:
+        return
+    with conn:
+        conn.execute("BEGIN")  # DDL-იც ერთ ტრანზაქციაში: შეცდომისას ბაზა ძველ მდგომარეობაში რჩება
+        existing = _tables(conn)
+        if version < 1 and "chats" in existing:
+            # 0 → 1 (dc547f3-ის ბაზა): chats-ს მფლობელი არ ჰქონდა, mandates-ს ON DELETE CASCADE.
+            # მფლობელის გარეშე ძველი საუბრები რჩება, მაგრამ არავის უჩანს.
+            _rebuild(conn, "chats")
+            if "mandates" in existing:
+                _rebuild(conn, "mandates")
+        for name, ddl in TABLES.items():
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
+        for sql in INDEXES:
+            conn.execute(sql)
+        broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            raise sqlite3.IntegrityError(f"ბაზის განახლება ვერ მოხერხდა: {len(broken)} არასწორი კავშირი")
+        conn.execute(f"PRAGMA user_version = {VERSION}")
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    """ერთი ტრანზაქცია: ბოლოს commit, შეცდომისას rollback."""
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(p)
+    conn.row_factory = sqlite3.Row
+    try:
+        _upgrade(conn)
+        conn.execute("PRAGMA foreign_keys = ON")  # ON DELETE CASCADE: ანგარიშის წაშლა შლის მის ყველაფერს
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")

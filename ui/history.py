@@ -1,53 +1,24 @@
-"""საუბრების ისტორია და დადასტურებული მანდატები SQLite ბაზაში.
+"""საუბრების ისტორია და დადასტურებული მანდატები, თითოეული მომხმარებლისთვის ცალკე (ცხრილები: ui/db.py).
 
-ბაზის ფაილი: AGENT_GUARD_DB (ნაგულისხმევად data/agent_guard.db, data/ .gitignore-შია).
-ორი ცხრილი:
-  chats     ერთი საუბარი = ერთი სტრიქონი: სათაური, სტატუსი, ჩატი და სესიის ასლი UI-სთვის
+  chats     ერთი საუბარი = ერთი სტრიქონი: მფლობელი, სათაური, სტატუსი, ჩატი და სესიის ასლი UI-სთვის
   mandates  ხელმოწერილი მანდატების ასლები (intent, cart) იმ საუბრიდან, სადაც შეიქმნა
 
+ყოველი წაკითხვა და წაშლა user_id-ით იფილტრება: სხვისი საუბრის id-ის ცოდნა არაფერს იძლევა.
 Mandate service მანდატებს მეხსიერებაში ინახავს და გადატვირთვისას კარგავს. ეს ბაზა მომხმარებლის
 მხარის ჩანაწერია: „ჩემი მანდატები" აქედან კითხულობს, ნამდვილობას კი სერვისთან ამოწმებს.
 """
 import json
 import re
-import sqlite3
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path
 
 from agent.loop import Session
-from common import config
-
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS chats (
-    id         TEXT PRIMARY KEY,
-    title      TEXT NOT NULL,
-    status     TEXT NOT NULL,   -- open | waiting | paid | cancelled
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    messages   TEXT NOT NULL,   -- JSON [[role, text], ...]: ის, რაც ჩატში ჩანს
-    session    TEXT NOT NULL    -- JSON: Session-ის ასლი LLM-ის შიდა შეტყობინებების გარეშე
-);
-CREATE TABLE IF NOT EXISTS mandates (
-    id         TEXT PRIMARY KEY,
-    chat_id    TEXT NOT NULL REFERENCES chats(id),
-    kind       TEXT NOT NULL,   -- intent | cart
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    doc        TEXT NOT NULL    -- ხელმოწერილი მანდატი JSON-ად
-);
-CREATE INDEX IF NOT EXISTS mandates_by_chat ON mandates(chat_id);
-"""
+from ui import db
 
 
 @dataclass
 class ChatRow:
-    """sidebar-ის სიისთვის."""
+    """sidebar-ის და „ჩემი ანგარიშის" სიისთვის."""
     id: str
     title: str
     status: str
@@ -73,45 +44,28 @@ class MandateRecord:
     chat_title: str
 
 
-# ---------- კავშირი ----------
-
-def db_path() -> Path:
-    return Path(config.env("AGENT_GUARD_DB", str(DEFAULT_DB)))
-
-
-@contextmanager
-def _db() -> Iterator[sqlite3.Connection]:
-    path = db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.executescript(SCHEMA)
-        with conn:  # commit ან rollback
-            yield conn
-    finally:
-        conn.close()
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
 def new_id() -> str:
     return "chat_" + uuid.uuid4().hex[:12]
 
 
 # ---------- Session ↔ JSON ----------
 
+def _plain(obj):
+    """LLM-ის ბლოკები (SDK-ის ობიექტები) JSON-ად, რომ საუბარი გადატვირთვის შემდეგ გაგრძელდეს."""
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump(exclude_none=True)
+    return vars(obj) if hasattr(obj, "__dict__") else str(obj)
+
+
 def dump_session(s: Session) -> dict:
-    return {"trace_id": s.trace_id, "intent": s.intent, "quotes": s.quotes, "carts": s.carts,
+    return {"user_id": s.user_id, "llm": json.loads(json.dumps(s.messages, default=_plain)), "trace_id": s.trace_id, "intent": s.intent, "quotes": s.quotes, "carts": s.carts,
             "payment": s.payment, "pending": s.pending, "events": s.events,
             "products": [[m, sku, p] for (m, sku), p in s.products.items()],
             "blocked": [list(k) for k in s.blocked]}
 
 
 def load_session(d: dict) -> Session:
-    return Session(trace_id=d.get("trace_id"), intent=d.get("intent"), quotes=d.get("quotes", {}),
+    return Session(user_id=d.get("user_id", "u_demo"), messages=d.get("llm", []), trace_id=d.get("trace_id"), intent=d.get("intent"), quotes=d.get("quotes", {}),
                    carts=d.get("carts", {}), payment=d.get("payment"), pending=d.get("pending"),
                    events=d.get("events", []),
                    products={(m, sku): p for m, sku, p in d.get("products", [])},
@@ -142,39 +96,59 @@ def _dumps(value) -> str:
 
 # ---------- ჩაწერა ----------
 
-def save(chat_id: str, messages: list[tuple[str, str]], s: Session) -> None:
+def save(user_id: str, chat_id: str, messages: list[tuple[str, str]], s: Session) -> None:
     """საუბრის და მისი მანდატების შენახვა (ან განახლება). ცარიელ საუბარს არ ვინახავთ."""
     if not messages:
         return
-    now = _now()
-    with _db() as db:
-        db.execute(
-            "INSERT INTO chats (id, title, status, created_at, updated_at, messages, session) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title, "
+    now = db.now()
+    with db.connect() as conn:
+        owner = conn.execute("SELECT user_id FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if owner is not None and owner["user_id"] != user_id:
+            raise PermissionError("ეს საუბარი სხვა მომხმარებელს ეკუთვნის")
+        conn.execute(
+            "INSERT INTO chats (id, user_id, title, status, created_at, updated_at, messages, session) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title, "
             "status = excluded.status, updated_at = excluded.updated_at, messages = excluded.messages, "
             "session = excluded.session",
-            (chat_id, title_of(messages), chat_status(s), now, now, _dumps(messages), _dumps(dump_session(s))))
+            (chat_id, user_id, title_of(messages), chat_status(s), now, now, _dumps(messages),
+             _dumps(dump_session(s))))
         docs = ([("intent", s.intent)] if s.intent else []) + [("cart", c) for c in s.carts.values()]
         for kind, doc in docs:
-            db.execute(
+            conn.execute(
                 "INSERT INTO mandates (id, chat_id, kind, created_at, updated_at, doc) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, doc = excluded.doc",
                 (doc["id"], chat_id, kind, str(doc.get("created_at") or now), now, _dumps(doc)))
 
 
+def delete_chat(user_id: str, chat_id: str) -> bool:
+    """საუბარი და მისი მანდატების ასლები. False: ასეთი საუბარი ამ მომხმარებელს არ აქვს."""
+    with db.connect() as conn:
+        return conn.execute("DELETE FROM chats WHERE id = ? AND user_id = ?", (chat_id, user_id)).rowcount > 0
+
+
+def delete_all_chats(user_id: str) -> int:
+    with db.connect() as conn:
+        return conn.execute("DELETE FROM chats WHERE user_id = ?", (user_id,)).rowcount
+
+
 # ---------- წაკითხვა ----------
 
-def list_chats(limit: int = 30) -> list[ChatRow]:
-    with _db() as db:
-        rows = db.execute("SELECT id, title, status, updated_at FROM chats ORDER BY updated_at DESC, rowid DESC "
-                          "LIMIT ?", (limit,)).fetchall()
+def list_chats(user_id: str, limit: int = 30) -> list[ChatRow]:
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id, title, status, updated_at FROM chats WHERE user_id = ? "
+                            "ORDER BY updated_at DESC, rowid DESC LIMIT ?", (user_id, limit)).fetchall()
     return [ChatRow(**dict(r)) for r in rows]
 
 
-def get_chat(chat_id: str) -> SavedChat | None:
-    with _db() as db:
-        r = db.execute("SELECT id, title, updated_at, messages, session FROM chats WHERE id = ?",
-                       (chat_id,)).fetchone()
+def latest_chat(user_id: str) -> ChatRow | None:
+    rows = list_chats(user_id, limit=1)
+    return rows[0] if rows else None
+
+
+def get_chat(user_id: str, chat_id: str) -> SavedChat | None:
+    with db.connect() as conn:
+        r = conn.execute("SELECT id, title, updated_at, messages, session FROM chats WHERE id = ? AND user_id = ?",
+                         (chat_id, user_id)).fetchone()
     if r is None:
         return None
     return SavedChat(id=r["id"], title=r["title"], updated_at=r["updated_at"],
@@ -182,13 +156,26 @@ def get_chat(chat_id: str) -> SavedChat | None:
                      session=load_session(json.loads(r["session"])))
 
 
-def confirmed_mandates() -> list[MandateRecord]:
+def export(user_id: str) -> dict:
+    """„ჩემი მონაცემები": ყველა საუბარი და მანდატის ასლი, რაც ამ მომხმარებელზე ინახება (ჩამოსატვირთად)."""
+    with db.connect() as conn:
+        chats = conn.execute("SELECT id, title, status, created_at, updated_at, messages FROM chats "
+                             "WHERE user_id = ? ORDER BY created_at", (user_id,)).fetchall()
+        mandates = conn.execute("SELECT m.chat_id, m.kind, m.doc FROM mandates m JOIN chats c ON c.id = m.chat_id "
+                                "WHERE c.user_id = ? ORDER BY m.created_at", (user_id,)).fetchall()
+    return {"chats": [{**{k: r[k] for k in ("id", "title", "status", "created_at", "updated_at")},
+                       "messages": json.loads(r["messages"])} for r in chats],
+            "mandates": [{"chat_id": r["chat_id"], "kind": r["kind"], "doc": json.loads(r["doc"])} for r in mandates]}
+
+
+def confirmed_mandates(user_id: str) -> list[MandateRecord]:
     """მომხმარებლის მიერ დადასტურებული მიზნები (approved_by შევსებულია), ახლები ზემოთ."""
-    with _db() as db:
-        intents = db.execute(
+    with db.connect() as conn:
+        intents = conn.execute(
             "SELECT m.doc, m.chat_id, c.title, c.session FROM mandates m JOIN chats c ON c.id = m.chat_id "
-            "WHERE m.kind = 'intent' ORDER BY m.created_at DESC").fetchall()
-        carts = db.execute("SELECT doc FROM mandates WHERE kind = 'cart' ORDER BY created_at").fetchall()
+            "WHERE m.kind = 'intent' AND c.user_id = ? ORDER BY m.created_at DESC", (user_id,)).fetchall()
+        carts = conn.execute("SELECT m.doc FROM mandates m JOIN chats c ON c.id = m.chat_id "
+                             "WHERE m.kind = 'cart' AND c.user_id = ? ORDER BY m.created_at", (user_id,)).fetchall()
     by_intent: dict[str, list[dict]] = {}
     for row in carts:
         cart = json.loads(row["doc"])

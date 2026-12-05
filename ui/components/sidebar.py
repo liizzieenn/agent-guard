@@ -1,21 +1,32 @@
-"""მარცხენა ზოლი: „ახალი საუბარი", საუბრების ისტორია ბაზიდან და სისტემის მდგომარეობის ერთი ხაზი.
-სტილი: styles/sidebar.css."""
+"""მარცხენა ზოლი (მხოლოდ შესულს): ვინ არის შესული და გასვლა, „ახალი საუბარი", მისი საუბრების ისტორია
+ბაზიდან და სისტემის მდგომარეობის ერთი ხაზი. სტილი: styles/sidebar.css."""
 import streamlit as st
 
 from ui import history
 from ui.format import tbilisi_time
-from ui.markup import esc, md, pill
-from ui.state import health, open_chat, reset
+from ui.markup import esc, initial, md, pill
+from ui.state import health, open_chat, require_user, reset, sign_out
 
 AGENT_PAGE = "pages/agent.py"
+LOGIN_PAGE = "pages/login.py"
 STATUS = {"paid": ("გადახდილია", "ok"), "waiting": ("ელოდება დასტურს", "warn"),
           "cancelled": ("გაუქმდა", "info"), "open": ("საუბარი", "info")}
+
+
+def _user() -> None:
+    user = require_user()
+    with st.container(key="me"):
+        md(f'<div class="ag-me"><span class="ag-avatar sm">{initial(user.name)}</span>'
+           f'<div><div class="n">{esc(user.name)}</div><div class="e">{esc(user.email)}</div></div></div>')
+        if st.button("გასვლა", key="logout", icon=":material/logout:"):
+            sign_out()
+            st.switch_page(LOGIN_PAGE)
 
 
 def _history() -> None:
     ss = st.session_state
     md('<div class="ag-h">ისტორია</div>')
-    chats = history.list_chats()
+    chats = history.list_chats(require_user().id)
     if not chats:
         md('<div class="ag-hist-empty">აქ გამოჩნდება თქვენი საუბრები.</div>')
         return
@@ -43,6 +54,7 @@ def _health() -> None:
 
 def sidebar() -> None:
     with st.sidebar:
+        _user()
         if st.button("ახალი საუბარი", key="new_chat", icon=":material/add:", width="stretch"):
             reset()
             st.switch_page(AGENT_PAGE)

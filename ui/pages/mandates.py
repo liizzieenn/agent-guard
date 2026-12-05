@@ -10,13 +10,13 @@ from ui.components.header import page_header
 from ui.components.mandate import mandate_record, verdict
 from ui.format import gel
 from ui.markup import esc, md
-from ui.state import open_chat, verify_mandate
+from ui.state import open_chat, require_user, verify_mandate
 
 frame()
 page_header("badge-check", "ჩემი მანდატები",
             "ყველაფერი, რაც დაადასტურეთ: ბიუჯეტი, მისამართი, რა იყიდა აგენტმა და ხელმოწერის შემოწმება.")
 
-records = history.confirmed_mandates()
+records = history.confirmed_mandates(require_user().id)
 paid = [r for r in records if (r.payment or {}).get("status") == "captured"]
 spent = sum((r.payment or {}).get("amount", {}).get("amount_minor", 0) for r in paid)
 stats = [("დადასტურებული მანდატი", str(len(records))), ("გადახდილი", str(len(paid))), ("სულ გადახდილი", gel(spent))]

@@ -1,4 +1,5 @@
-"""მოქმედების ბარათები ჩატის ქვეშ: მიზნის, ბარათის და გადახდის დასტური, გადახდილია, Firewall-ის ბლოკი.
+"""მოქმედების ბარათები ჩატის ქვეშ: ნაპოვნი მაღაზია, მიზნის, ბარათის და გადახდის დასტური, გადახდილია,
+Firewall-ის ბლოკი.
 
 ადამიანის ყველა დასტური აქ ხდება ღილაკებით. LLM-ს ამის tool არ აქვს. სტილი: styles/cards.css.
 agent=None: შენახული საუბარი ისტორიიდან, ღილაკების გარეშე.
@@ -6,10 +7,11 @@ agent=None: შენახული საუბარი ისტორიი
 import streamlit as st
 
 from agent.loop import Session
+from ui import stores
 from ui.components.icons import icon
 from ui.format import day, deadline, gel, store
 from ui.markup import address_html, esc, kv, md, money
-from ui.state import act, last_cart, paid
+from ui.state import act, last_cart, paid, require_user
 
 
 def title(icon_name: str, text: str) -> None:
@@ -23,6 +25,24 @@ def cart_rows(cart: dict) -> list[tuple[str, str]]:
             ("მაღაზია", esc(cart["merchant"]["name_ka"])),
             ("მიწოდება", esc(day(cart["shipping"]["delivery_eta"]))),
             ("მისამართი", address_html(cart["shipping"].get("address")))]
+
+
+def store_card(agent, p: dict) -> None:
+    """აგენტმა იპოვა მაღაზია, რომელიც მომხმარებელს სანდოებში არ აქვს. დამატებას მხოლოდ ეს ღილაკი წყვეტს."""
+    rows = [("მაღაზია", f"<b>{esc(p['name_ka'])}</b>"), ("საიტი", f"<code>{esc(p.get('website') or '—')}</code>")]
+    if p.get("reason_ka"):
+        rows.append(("რატომ", esc(p["reason_ka"])))
+    with st.container(key="card_store"):
+        title("store", "ვიპოვე კიდევ ერთი მაღაზია")
+        kv(rows)
+        st.caption("ხომ არ განიხილავთ ამ მაღაზიაში ყიდვასაც? დამატების შემდეგ აგენტი მასშიც მოძებნის. "
+                   "სიის შეცვლა ნებისმიერ დროს შეგიძლიათ გვერდზე „მაღაზიები“.")
+        a, b, _ = st.columns([2.3, 1.7, 1])
+        if a.button("დამატება სანდოებში", type="primary", key="store_yes", width="stretch"):
+            stores.set_trusted(require_user().id, p["merchant_id"], True)
+            act(agent.decide_store, True)
+        if b.button("არა, მადლობა", key="store_no", width="stretch"):
+            act(agent.decide_store, False)
 
 
 def intent_card(agent, intent: dict) -> None:
@@ -134,7 +154,9 @@ def action_cards(agent, s: Session) -> None:
     p = s.pending
     if not p or agent is None:
         return
-    if p["kind"] == "intent":
+    if p["kind"] == "store":
+        store_card(agent, p)
+    elif p["kind"] == "intent":
         intent_card(agent, p["intent"])
     elif p["kind"] == "funding":
         funding_card(agent, p["hold"])

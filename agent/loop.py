@@ -6,6 +6,9 @@
 - მაღაზიის ყოველი პასუხი ჯერ Firewall-ის /firewall/inspect-ზე გადის; LLM მხოლოდ sanitized ტექსტს ხედავს,
   დაბლოკილი SKU-ები კი create_quote-ზე უარყოფილია.
 - ადამიანის დასტური (intent / ask_human გადახდა) ციკლს აჩერებს; UI აგრძელებს.
+- მაღაზიები: მიზანში (allowed_merchants) მხოლოდ მომხმარებლის სანდო მაღაზიები ხვდება (Session.trusted, UI-დან).
+  აგენტს სხვა მაღაზიის „პოვნა" და შეთავაზება შეუძლია (discover_stores, suggest_store), სანდოებში დამატებას კი
+  მხოლოდ მომხმარებელი წყვეტს UI-ის ღილაკით (decide_store).
 - v0.2: კალათისთვის აგენტი მხოლოდ quote_id-ს აგზავნის (ფასს Mandate service მაღაზიიდან იღებს),
   გადახდისთვის კი მხოლოდ cart_id-ს Payment adapter-ზე. Firewall-ს adapter იძახებს და არა აგენტი.
 """
@@ -15,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from common.merchants import merchant_name
+from common.merchants import merchant_name, merchant_website
 
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
@@ -30,6 +33,7 @@ PENDING_TEXT = {
     "intent": "მიზანი და მისამართი შევადგინე. გადაამოწმეთ ბარათზე და დაადასტურეთ, მერე დავიწყებ ძებნას.",
     "funding": "დაადასტურეთ ბარათი ბანკის გვერდზე, მერე გავაგრძელებ.",
     "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
+    "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
 }
 
 
@@ -53,6 +57,17 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "delivery_note_ka": {"type": "string", "description": "კურიერისთვის შენიშვნა (არასავალდებულო)"}},
              "required": ["natural_language_ka", "category", "query_ka", "max_total_gel", "max_items",
                           "recipient_ka", "phone", "city", "address_ka"]}},
+        {"name": "discover_stores",
+         "description": "მომხმარებლის სანდო მაღაზიები და სხვა ნაპოვნი მაღაზიები, რომლებიც მას ჯერ სანდოებში არ აქვს. "
+                        "გამოიძახე propose_intent-მდე.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
+        {"name": "suggest_store",
+         "description": "ნაპოვნი მაღაზიის შეთავაზება მომხმარებლისთვის: ხომ არ დაამატებს სანდოებში. "
+                        "მომხმარებელი UI-ში წყვეტს. შეჩერდი და დაელოდე.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "merchant_id": mid,
+             "reason_ka": {"type": "string", "description": "ერთი წინადადება: რატომ შეიძლება გამოადგეს"}},
+             "required": ["merchant_id", "reason_ka"]}},
         {"name": "search_products", "description": "მაღაზიაში ძებნა.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "query_ka": {"type": "string"}, "size": {"type": "string"},
@@ -85,6 +100,8 @@ class Session:
     payment: dict | None = None
     pending: dict | None = None      # {"kind": "intent"|"funding"|"payment", ...} UI-სთვის
     events: list[dict] = field(default_factory=list)  # ჟურნალი UI-სთვის
+    user_id: str = "u_demo"          # შესული მომხმარებელი (UI); ხელმოწერით ჩაიწერება intent მანდატში
+    trusted: list[str] | None = None  # მომხმარებლის სანდო მაღაზიები (UI ბაზიდან); None: ყველა, რაც აგენტს აქვს
 
     def log(self, kind: str, **data) -> None:
         self.events.append({"kind": kind, **data})
@@ -169,6 +186,26 @@ class ShoppingAgent:
         return await self.send(s, f"[UI] მომხმარებელმა გადახდა დაადასტურა. შედეგი: "
                                   f"{json.dumps(s.payment, ensure_ascii=False)}")
 
+    async def decide_store(self, s: Session, approve: bool) -> str:
+        """UI: აგენტის შეთავაზებულ მაღაზიაზე მომხმარებლის პასუხი. სანდოების სიას UI ბაზაში ინახავს."""
+        assert s.pending and s.pending["kind"] == "store"
+        mid, s.pending = s.pending["merchant_id"], None
+        name = merchant_name(mid)
+        if approve:
+            if s.trusted is not None and mid not in s.trusted:
+                s.trusted.append(mid)
+            s.log("store_added", merchant_id=mid)
+            return await self.send(s, f"[UI] მომხმარებელმა „{name}“ სანდო მაღაზიებში დაამატა. "
+                                      "ის ძებნაშიც გამოიყენე.")
+        s.log("store_declined", merchant_id=mid)
+        return await self.send(s, f"[UI] მომხმარებელმა „{name}“ არ დაამატა. გააგრძელე მხოლოდ მის სანდო მაღაზიებში.")
+
+    def allowed(self, s: Session) -> list[str]:
+        """მიზანში ჩასაწერი მაღაზიები: სანდოები, რომლებთანაც აგენტს კავშირი აქვს (რიგი: აგენტის სიით)."""
+        if s.trusted is None:
+            return self.merchants.ids
+        return [m for m in self.merchants.ids if m in s.trusted]
+
     # ---------- ციკლი ----------
 
     async def _run(self, s: Session) -> str:
@@ -203,6 +240,10 @@ class ShoppingAgent:
     async def _exec(self, s: Session, name: str, a: dict) -> Any:
         if name == "propose_intent":
             return self._propose_intent(s, a)
+        if name == "discover_stores":
+            return self._discover(s)
+        if name == "suggest_store":
+            return self._suggest_store(s, a)
         if s.intent_status != "active":
             raise ToolError("ჯერ საჭიროა მომხმარებლის მიერ დადასტურებული მიზანი (propose_intent).")
         allowed = s.require_intent()["constraints"]["allowed_merchants"]
@@ -234,8 +275,10 @@ class ShoppingAgent:
         constraints = {
             "categories": [a["category"]], "item_hints": hints,
             "max_total": {"amount_minor": round(a["max_total_gel"] * 100), "currency": "GEL"},
-            "max_items": a["max_items"], "allowed_merchants": self.merchants.ids,
+            "max_items": a["max_items"], "allowed_merchants": self.allowed(s),
         }
+        if not constraints["allowed_merchants"]:
+            raise ToolError("მომხმარებელს სანდო მაღაზია არ აქვს. შესთავაზე suggest_store-ით ან სთხოვე, დაამატოს.")
         if a.get("deliver_by"):
             constraints["deliver_by"] = f"{a['deliver_by']}T20:00:00Z"
         ship_to = {"recipient_ka": a.get("recipient_ka", "").strip(), "phone": a.get("phone", "").strip(),
@@ -247,7 +290,8 @@ class ShoppingAgent:
             raise ToolError("ტელეფონის ნომერი არასრულია (მინიმუმ 9 ციფრი). ჰკითხე მომხმარებელს.")
         if a.get("delivery_note_ka"):
             ship_to["note_ka"] = a["delivery_note_ka"].strip()
-        body = {"natural_language_ka": a["natural_language_ka"], "constraints": constraints, "ship_to": ship_to}
+        body = {"natural_language_ka": a["natural_language_ka"], "constraints": constraints, "ship_to": ship_to,
+                "user_id": s.user_id}
         if s.trace_id:
             body["trace_id"] = s.trace_id
         s.intent = self.guard.propose_intent(body)
@@ -255,6 +299,27 @@ class ShoppingAgent:
         s.pending = {"kind": "intent", "intent": s.intent}
         return {"intent_id": s.intent["id"], "status": "pending_user",
                 "note": "მომხმარებელი UI-ში ადასტურებს. შეჩერდი და დაელოდე."}
+
+    def _discover(self, s: Session) -> dict:
+        trusted = self.allowed(s)
+        asked = {e.get("merchant_id") for e in s.events if e.get("kind") in ("store_suggested", "store_declined")}
+        other = [m for m in self.merchants.ids if m not in trusted and m not in asked]
+        ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m)}
+        return {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
+                "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
+
+    def _suggest_store(self, s: Session, a: dict) -> dict:
+        mid = a["merchant_id"]
+        if s.intent_status in {"awaiting_funds", "active"}:
+            raise ToolError("მიზანი უკვე დადასტურებულია. ახალი მაღაზია მხოლოდ ახალ მიზანში შეიძლება.")
+        if mid in self.allowed(s):
+            raise ToolError("ეს მაღაზია მომხმარებელს უკვე სანდოებში აქვს.")
+        if mid not in self.merchants.ids:
+            raise ToolError(f"unknown merchant {mid}")
+        s.pending = {"kind": "store", "merchant_id": mid, "name_ka": merchant_name(mid),
+                     "website": merchant_website(mid), "reason_ka": a.get("reason_ka", "").strip()}
+        s.log("store_suggested", merchant_id=mid)
+        return {"status": "pending_user", "note": "მომხმარებელი UI-ში წყვეტს. შეჩერდი და დაელოდე."}
 
     def _inspect(self, s: Session, merchant_id: str, tool: str, product: dict) -> dict:
         text_fields = {k: v for k, v in product.items() if k.endswith("_ka") and isinstance(v, str)}

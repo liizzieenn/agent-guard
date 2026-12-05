@@ -1,0 +1,13 @@
+/* „მაღაზიები" (ui/pages/stores.py: .st-key-srow_<id> = ერთი მაღაზია) და ნაპოვნი მაღაზიის ბარათი ჩატში
+   (components/cards.py: store_card, .st-key-card_store) */
+
+[class*="st-key-srow_"] { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 12px;
+                          padding: .6rem .9rem; }
+[class*="st-key-srow_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.ag-store { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.ag-store b { color: var(--ag-ink); font-weight: 650; }
+.ag-store span { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .8rem; color: var(--ag-muted); }
+.ag-store code { font-size: .78rem; background: #F1F5F9; padding: .05rem .35rem; border-radius: 6px; }
+.ag-store em { font-style: normal; }
+
+.st-key-card_store { border-left-color: var(--ag-emerald) !important; }

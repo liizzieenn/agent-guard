@@ -13,6 +13,7 @@ import firewall.api as firewall_api
 import payment_adapter.api as payment_stub
 from agent.clients import Guard, Merchants
 from agent.loop import Session, ShoppingAgent
+from common.merchants import MERCHANTS
 from firewall.api import MandateDocSource
 from mandate.api import create_app as mandate_app
 from mandate.ports import DecisionVerifier, HttpDecisionVerifier, McpQuoteSource
@@ -23,7 +24,7 @@ UI_TOKEN, SVC_TOKEN = "ui-t", "svc-t"
 
 
 def build_system():
-    servers = {"store_a": build_server("store_a"), "store_b": build_server("store_b")}
+    servers = {mid: build_server(mid) for mid in MERCHANTS}
     quotes = McpQuoteSource(servers)
     # verifier-ს ქვემოთ ვაყენებთ, როცა Firewall-ის კლიენტი მზად იქნება (ორმხრივი დამოკიდებულება)
     svc = MandateService("mandate-k1", b"k", quotes, decisions=cast(DecisionVerifier, None))

@@ -21,6 +21,8 @@ def _tool(e: dict) -> Line | None:
         return Line("⛔", f"{name}: {msg}", "block")
     if name == "propose_intent":
         return Line("📝", "მიზანი შედგა და ელოდება თქვენს დასტურს")
+    if name == "discover_stores" and isinstance(out, dict):
+        return Line("🏪", f"მაღაზიები: {len(out.get('trusted', []))} სანდო, {len(out.get('other', []))} სხვა ნაპოვნი")
     if name == "search_products":
         n = len(out) if isinstance(out, list) else 0
         return Line("🔎", f"ძებნა მაღაზიაში „{store(a.get('merchant_id', ''))}“: {n} პროდუქტი")
@@ -52,6 +54,12 @@ def describe(e: dict) -> Line | None:
         return Line("✅", "თქვენ დაადასტურეთ მიზანი, მანდატი ხელმოწერილია", "ok")
     if kind == "intent_rejected":
         return Line("✋", "თქვენ მიზანი არ დაადასტურეთ", "warn")
+    if kind == "store_suggested":
+        return Line("🏪", f"აგენტმა იპოვა მაღაზია „{store(e.get('merchant_id', ''))}“ და გეკითხებათ")
+    if kind == "store_added":
+        return Line("➕", f"„{store(e.get('merchant_id', ''))}“ დაემატა თქვენს სანდო მაღაზიებს", "ok")
+    if kind == "store_declined":
+        return Line("✋", f"„{store(e.get('merchant_id', ''))}“ სანდოებში არ დაემატა", "warn")
     if kind == "hold":
         hold = e.get("hold", {})
         return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")

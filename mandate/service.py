@@ -17,7 +17,7 @@ from common.config import PreauthMode
 from common.crypto import hmac_sign, hmac_verify, sha256_hash, signed_part
 from common.errors import ServiceError
 from common.ids import new_id
-from common.merchants import merchant_name
+from common.merchants import MERCHANTS, merchant_name
 from common.models import Money
 
 from .models import (
@@ -99,6 +99,10 @@ class MandateService:
     def propose_intent(self, req: ProposeIntentRequest) -> dict:
         now = self.now()
         c, p = req.constraints, req.hitl_policy
+        unknown = [m for m in c.allowed_merchants if m not in MERCHANTS]
+        if unknown:  # მომხმარებლის დამატებული, ჯერ ინტეგრაციის გარეშე მაღაზია მანდატში ვერ მოხვდება
+            raise _err("MERCHANT_UNKNOWN", f"მაღაზიასთან ინტეგრაცია არ გვაქვს: {', '.join(unknown)}",
+                       f"Unknown merchant(s): {', '.join(unknown)}", status=422, trace_id=req.trace_id)
         if self.preauth_mode == "intent":
             funding = Funding(mode="preauth_hold", hold_amount=Money(
                 amount_minor=hold_amount_minor(c.max_total.amount_minor, p.over_budget_ask_up_to_pct),

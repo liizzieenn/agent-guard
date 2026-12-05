@@ -17,7 +17,7 @@ TEAM: list[tuple[str, str, str]] = [
 TECH = ["Claude", "AP2-სტილის მანდატები", "MCP მაღაზიები", "TBC Checkout", "FastAPI", "Streamlit", "SQLite"]
 TODO = '<span class="ag-todo">შეივსება</span>'
 
-frame()
+frame(public=True)
 page_header("users", "ჩვენ შესახებ", "ვინ ვართ და რატომ ავაშენეთ Agent Guard.")
 
 md(f'<div class="ag-about"><div class="ag-about-main">{icon("target")}<div>'

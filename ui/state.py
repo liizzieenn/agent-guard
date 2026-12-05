@@ -1,7 +1,12 @@
-"""სესია და აგენტი: აგენტის შექმნა, სერვისების შემოწმება, ქმედების შესრულება, ისტორია, გასაგები შეცდომები.
+"""სესია და აგენტი: შესვლა, აგენტის შექმნა, სერვისების შემოწმება, ქმედების შესრულება, ისტორია, შეცდომები.
 
-st.session_state: session (Session), chat ([(role, text)]), error, agent, chat_id (ბაზაში), view (ისტორიიდან
-გახსნილი საუბრის id ან None, როცა მიმდინარე საუბარი ჩანს).
+st.session_state: user (auth.User ან None), token (cookie-ს მნიშვნელობა), session (Session), chat ([(role, text)]),
+error, agent, chat_id (ბაზაში), view (ისტორიიდან გახსნილი საუბრის id ან None, როცა მიმდინარე საუბარი ჩანს),
+cookie_js (cookie-ს ჩასაწერი სკრიპტი, რომელსაც frame() ერთხელ ხატავს).
+
+შესვლა გადატვირთვის შემდეგაც რჩება: token ბრაუზერის cookie-შია (ag_session), ახალი Streamlit-სესია მას
+st.context.cookies-დან კითხულობს და მომხმარებელს ბაზაში პოულობს (ui/auth.py). ბოლო დაუსრულებელი საუბარიც
+ბაზიდან გრძელდება.
 """
 import asyncio
 import sqlite3
@@ -15,7 +20,9 @@ from agent.clients import ToolError
 from agent.loop import Session
 from common import config
 from common.merchants import MERCHANTS, merchant_urls
-from ui import history
+from ui import auth, history, stores
+
+COOKIE = "ag_session"
 
 
 def build_agent():
@@ -50,11 +57,70 @@ def friendly(exc: Exception) -> str:
     return f"შეცდომა: {name}: {exc}"
 
 
+# ---------- შესვლა და cookie ----------
+
+def _cookie_token() -> str | None:
+    try:
+        token = st.context.cookies.get(COOKIE)
+    except Exception:  # noqa: BLE001 — AppTest-ში cookie-ები არ არის
+        return None
+    return token if isinstance(token, str) else None
+
+
+def cookie_script(token: str | None) -> str:
+    """ბრაუზერში token-ის ჩაწერა SESSION_DAYS დღით (None: წაშლა). HTTPS-ზე Secure-იც ემატება."""
+    age = auth.SESSION_DAYS * 86400 if token else 0
+    secure = '(location.protocol === "https:" ? "; Secure" : "")'
+    return (f'<script>document.cookie = "{COOKIE}={token or ""}; Path=/; Max-Age={age}; SameSite=Strict" '
+            f"+ {secure};</script>")
+
+
+def current_user() -> auth.User | None:
+    return st.session_state.get("user")
+
+
+def require_user() -> auth.User:
+    """დახურული გვერდებისთვის, frame()-ის შემდეგ: იქ მომხმარებელი ყოველთვის არის."""
+    user = current_user()
+    if user is None:
+        raise RuntimeError("შესვლა საჭიროა")
+    return user
+
+
+def sign_in(user: auth.User) -> None:
+    """შესვლა ან რეგისტრაცია: ახალი სესია ბაზაში, token cookie-ში, ახალი საუბარი."""
+    ss = st.session_state
+    ss.user, ss.token = user, auth.start_session(user.id)
+    ss.cookie_js = cookie_script(ss.token)
+    reset()
+
+
+def sign_out() -> None:
+    ss = st.session_state
+    auth.end_session(ss.get("token"))
+    ss.user, ss.token = None, None
+    ss.cookie_js = cookie_script(None)
+    reset()
+
+
+def refresh_user() -> None:
+    """სახელის შეცვლის შემდეგ: მომხმარებელი ბაზიდან თავიდან."""
+    ss = st.session_state
+    ss.user = auth.user_for_token(ss.get("token")) or ss.user
+
+
+# ---------- სესია და საუბარი ----------
+
 def init_state() -> None:
     ss = st.session_state
+    if "user" not in ss:  # ახალი ჩანართი ან გადატვირთვა: შესვლა cookie-დან
+        token = _cookie_token()
+        ss.user = auth.user_for_token(token)
+        ss.token = token if ss.user else None
+        if ss.user:
+            _resume_latest()
     if "session" not in ss:
-        ss.session, ss.chat, ss.error = Session(), [], None
-        ss.chat_id, ss.view = history.new_id(), None
+        reset()
     if "agent" not in ss:
         try:
             ss.agent = build_agent()
@@ -63,24 +129,48 @@ def init_state() -> None:
 
 
 def reset() -> None:
-    """„ახალი საუბარი": სესია და ჩატი თავიდან, აგენტი რჩება."""
-    for key in ("session", "chat", "error", "chat_id", "view"):
-        st.session_state.pop(key, None)
-    init_state()
+    """„ახალი საუბარი": სესია და ჩატი თავიდან, აგენტი და მომხმარებელი რჩება."""
+    ss = st.session_state
+    user = current_user()
+    ss.session, ss.chat, ss.error = Session(user_id=user.id if user else "u_demo"), [], None
+    ss.chat_id, ss.view = history.new_id(), None
 
 
 def open_chat(chat_id: str) -> None:
-    """ისტორიიდან: მიმდინარე საუბარი ჩვეულებრივ იხსნება, სხვა კი მხოლოდ სანახავად."""
+    """ისტორიიდან: მიმდინარე საუბარი ჩვეულებრივ იხსნება, სხვა ჯერ სანახავად (გაგრძელება: continue_chat)."""
     ss = st.session_state
     ss.view = None if chat_id == ss.chat_id else chat_id
+
+
+def continue_chat(chat_id: str) -> bool:
+    """შენახული საუბარი ხდება მიმდინარე: ჩატი, ბარათები და აგენტის მეხსიერება ბაზიდან."""
+    ss = st.session_state
+    user = current_user()
+    saved = history.get_chat(user.id, chat_id) if user else None
+    if user is None or saved is None:
+        return False
+    saved.session.user_id = user.id
+    ss.session, ss.chat, ss.error = saved.session, list(saved.messages), None
+    ss.chat_id, ss.view = saved.id, None
+    return True
+
+
+def _resume_latest() -> None:
+    """გადატვირთვისას ბოლო დაუსრულებელი საუბარი (ჯერ საუბარია ან დასტურს ელოდება) ისევ მიმდინარეა."""
+    latest = history.latest_chat(st.session_state.user.id)
+    if latest and latest.status in ("open", "waiting"):
+        continue_chat(latest.id)
 
 
 def persist() -> None:
     """მიმდინარე საუბრის შენახვა ბაზაში. ბაზის შეცდომა ჩატს არ აჩერებს."""
     ss = st.session_state
+    user = current_user()
+    if user is None:
+        return
     try:
-        history.save(ss.chat_id, ss.chat, ss.session)
-    except (sqlite3.Error, OSError) as exc:
+        history.save(user.id, ss.chat_id, ss.chat, ss.session)
+    except (sqlite3.Error, OSError, PermissionError) as exc:
         ss.error = f"საუბარი ისტორიაში ვერ შეინახა: {exc}"
 
 
@@ -95,9 +185,17 @@ def verify_mandate(doc: dict) -> dict | None:
         return None
 
 
+def sync_trusted() -> None:
+    """აგენტს მომხმარებლის სანდო მაღაზიები ბაზიდან (გვერდზე „მაღაზიები" შეცვლილი სიაც მაშინვე მოქმედებს)."""
+    user = current_user()
+    if user is not None:
+        st.session_state.session.trusted = stores.trusted_ids(user.id)
+
+
 def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> None:
     """აგენტის ასინქრონული ქმედება → პასუხი ჩატში → გადახატვა."""
     ss = st.session_state
+    sync_trusted()
     if user_text:
         ss.chat.append(("user", user_text))
     ss.error = None

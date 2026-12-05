@@ -2,7 +2,8 @@
 
 ორი რეჟიმი:
   მიმდინარე საუბარი          ss.view is None: ჩატი ღიაა, ბარათებს ღილაკები აქვს
-  შენახული საუბარი ისტორიიდან  ss.view = chat_id: მხოლოდ სანახავად, ბაზიდან (ui/history.py)
+  შენახული საუბარი ისტორიიდან  ss.view = chat_id: სანახავად, ბაზიდან (ui/history.py); „გაგრძელება" მას
+                              ისევ მიმდინარედ აქცევს (ui/state.py: continue_chat)
 """
 import streamlit as st
 
@@ -15,7 +16,7 @@ from ui.components.header import hero, steps_bar
 from ui.components.icons import icon
 from ui.components.mandate import voucher
 from ui.format import tbilisi_time
-from ui.state import act
+from ui.state import act, continue_chat, require_user
 
 EXAMPLE = "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს"
 AVATARS = {"user": ":material/person:", "assistant": ":material/shield:"}
@@ -53,15 +54,18 @@ def live() -> None:
 
 
 def archived(chat_id: str) -> None:
-    saved = history.get_chat(chat_id)
+    saved = history.get_chat(require_user().id, chat_id)
     if saved is None:  # წაშლილია ან სხვა ბაზაა
         st.session_state.view = None
         st.rerun()
         return
     with st.container(key="archive_bar"):
-        info, back = st.columns([4, 1.4], vertical_alignment="center")
+        info, resume, back = st.columns([3.4, 1.3, 1.5], vertical_alignment="center")
         info.markdown(f'<div class="ag-archive">{icon("archive")}<span>შენახული საუბარი · '
-                      f'{tbilisi_time(saved.updated_at)} · მხოლოდ სანახავად</span></div>', unsafe_allow_html=True)
+                      f'{tbilisi_time(saved.updated_at)}</span></div>', unsafe_allow_html=True)
+        if resume.button("გაგრძელება", key="resume_chat", icon=":material/play_arrow:", width="stretch"):
+            continue_chat(chat_id)
+            st.rerun()
         if back.button("მიმდინარე საუბარი", key="back_live", icon=":material/arrow_back:", width="stretch"):
             st.session_state.view = None
             st.rerun()
