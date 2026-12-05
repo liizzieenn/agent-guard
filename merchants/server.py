@@ -33,7 +33,7 @@ from starlette.staticfiles import StaticFiles
 
 from common.clock import iso, utcnow
 from common.crypto import sha256_hash
-from common.merchants import MERCHANTS, payment_methods
+from common.merchants import MERCHANTS, payment_methods, solana_wallet
 
 STORE = os.getenv("STORE", "store_a")
 PORTS = {mid: m["port"] for mid, m in MERCHANTS.items()}
@@ -44,7 +44,7 @@ SITE_DIR = Path(__file__).resolve().parent.parent / "my-store"
 STORES = tuple(sorted(p.stem for p in CATALOG_DIR.glob("store_*.json")))
 
 # ველები, რომლებიც მხოლოდ დემოს/სერვერის შიდა ინფორმაციაა და აგენტს არ უჩანს
-_INTERNAL = {"hidden_ka", "demo", "checkout_price", "payee_account"}
+_INTERNAL = {"hidden_ka", "demo", "checkout_price", "payee_account", "payee_wallet"}
 
 
 def _load(store: str) -> dict:
@@ -198,6 +198,9 @@ def build_server(store: str, price_bump_sku: str | None = None, promotions: list
             lines.append({"sku": p["sku"], "title_ka": p["title_ka"], "category": p["category"],
                           "quantity": int(it.get("quantity", 1)), "size": size, "unit_price": _price(p),
                           "payee_account": p.get("payee_account") or data["payee_account"]})
+            wallet = p.get("payee_wallet") or solana_wallet(store)  # Solana rail: devnet მიმღები
+            if wallet:
+                lines[-1]["payee_wallet"] = wallet
         items_total = sum(x["unit_price"]["amount_minor"] * x["quantity"] for x in lines)
         free_from = ship_cfg.get("free_from_minor")
         ship = 0 if free_from is not None and items_total >= free_from else ship_cfg["fee_minor"]

@@ -695,9 +695,13 @@ class ShoppingAgent:
         res = self.guard.refund(p["payment_id"], {"amount_minor": amount, "currency": p["amount"]["currency"]},
                                 a["reason_code"])
         p["status"], p["refunded_total"] = res["status"], res["refunded_total"]
+        if res.get("chain"):  # Solana devnet: დაბრუნების tx უკვე ჯაჭვზეა
+            p.setdefault("provider", {})["chain"] = res["chain"]
         s.log("refund", amount_minor=amount, status=res["status"], reason_code=a["reason_code"])
+        note = ("თანხა devnet-ზე უკვე დაბრუნდა, ტრანზაქცია explorer-ში ჩანს." if res.get("chain")
+                else "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე).")
         return {"status": res["status"], "refunded": res["amount"], "refunded_total": res["refunded_total"],
-                "note": "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე)."}
+                "note": note}
 
 
 def _address_line(a: dict) -> str:

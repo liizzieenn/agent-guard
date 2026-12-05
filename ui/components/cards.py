@@ -164,6 +164,13 @@ def done_card(agent, s: Session) -> None:
     refunded = p.get("refunded_total")
     if refunded:
         rows.append(("დაბრუნდა", f"<b>{gel(refunded)}</b>"))
+    chain = (p.get("provider") or {}).get("chain") or {}
+    if chain.get("explorer_url"):  # PAYMENT_MODE=solana: on-chain მტკიცებულება
+        rows.append(("Solana devnet", f'<a href="{esc(chain["explorer_url"])}" target="_blank">'
+                                      f'tx {esc(chain["signature"][:10])}…</a>'))
+        for r in chain.get("refunds") or []:
+            rows.append(("დაბრუნება (devnet)", f'<a href="{esc(r["explorer_url"])}" target="_blank">'
+                                               f'tx {esc(r["signature"][:10])}…</a>'))
     status = p.get("status")
     with st.container(key="card_done"):
         heading = ("შეკვეთილია, გადახდა კურიერთან" if on_delivery

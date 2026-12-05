@@ -58,6 +58,21 @@ def payee_account(merchant_id: str) -> str | None:
     return MERCHANTS.get(merchant_id, {}).get("payee_account")
 
 
+def solana_wallet(merchant_id: str) -> str | None:
+    """მაღაზიის რეგისტრირებული Solana devnet საფულე (PAYMENT_MODE=solana). ერთადერთი მისამართი, სადაც
+    adapter თანხას აგზავნის და რასაც Firewall ადარებს quote-ის payee_wallet-ს (PAYEE_MISMATCH).
+    წყარო: SOLANA_WALLET_STORE_A და ა.შ. .env-ში, ან .solana/keys/store_a.json (python -m payment_adapter.solana_setup).
+    checkout="merchant" მაღაზიას (საკუთარი ბანკი) devnet საფულე არ აქვს."""
+    m = MERCHANTS.get(merchant_id)
+    if not m or m.get("checkout") == "merchant":
+        return None
+    try:
+        from common.solana import wallet_address
+    except ImportError:  # solders არ არის დაყენებული: Solana რეჟიმი გამორთულია
+        return None
+    return wallet_address(merchant_id)
+
+
 def merchant_urls() -> dict[str, str]:
     return {mid: env(m["url_env"], f"http://127.0.0.1:{m['port']}/mcp") for mid, m in MERCHANTS.items()}
 
