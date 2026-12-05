@@ -343,3 +343,21 @@ def test_agent_funding_done_polls_adapter_when_callback_lost():
     s.intent, s.pending = w.guard.get_mandate(intent["id"]), {"kind": "funding", "hold": hold}
     asyncio.run(agent.funding_done(s, True))
     assert s.pending is None and s.intent_status == "active"
+
+
+# --- დემოს პანელი: ბანკის უარი ---
+
+def test_demo_decline_fails_next_capture_once():
+    w = World()
+    _, cart = w.ready_cart()  # hold უკვე გავიდა, უარი შემდეგ ოპერაციაზე (ჩამოჭრა) მოქმედებს
+    r = w.pay.post("/admin/demo/decline", json={"result_code": "decline_not_sufficient_funds"})
+    assert r.status_code == 200 and r.json()["next_decline"] == "decline_not_sufficient_funds"
+    p = w.pay_cart(cart)
+    assert p["status"] == "declined" and p["decline"]["code"] == "decline_not_sufficient_funds"
+    assert w.provider.forced is None  # მხოლოდ ერთხელ
+
+
+def test_demo_decline_is_mock_only():
+    w = World(provider=TbcSandboxProvider("http://tbc", "k", "c", "s"))
+    r = w.pay.post("/admin/demo/decline", json={})
+    assert r.status_code == 404

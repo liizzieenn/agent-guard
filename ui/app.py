@@ -33,6 +33,18 @@ from ui.format import (
 from ui.timeline import lines
 
 EXAMPLE = "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს"
+DEMO_ADDRESS = "მიმღები: ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5"
+# დემო სცენარები: (key, ღილაკი, აღწერა, მესიჯი, ბანკმა უარყოს?)
+SCENARIOS = [
+    ("demo_full", "1. სრული ყიდვა", "injection ბლოკდება, B05-ის ფასი checkout-ზე იცვლება",
+     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
+    ("demo_budget", "2. ბიუჯეტს აჭარბებს", "230₾ ბიუჯეტი: 239₾-იანზე Firewall თქვენ გეკითხებათ",
+     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 230₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
+    ("demo_decline", "3. ბანკი უარყოფს", "mock ბანკი შემდეგ ოპერაციას უარყოფს (არასაკმარისი თანხა)",
+     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", True),
+]
+REFUND_TEXT = "ქურთუკი ზომაში არ მოერგო, თანხა დამიბრუნეთ"
+PRICE_SHOCK = {"merchant_id": "store_b", "sku": "B02", "amount_minor": 28900}  # „ლაგოდეხი" 239₾ → 289₾
 STEPS = ["მიზანი", "ბარათი", "ძებნა", "კალათა", "გადახდა"]
 
 CSS = """
@@ -162,7 +174,58 @@ def last_cart(s: Session) -> dict | None:
 
 
 def paid(s: Session) -> bool:
-    return bool(s.payment and s.payment.get("status") == "captured")
+    return bool(s.payment and s.payment.get("status") in {"captured", "partially_refunded", "refunded"})
+
+
+# ---------- დემოს პანელი (სცენაზე სცენარების ჩართვა) ----------
+
+def store_base(agent, merchant_id: str) -> str | None:
+    target = agent.merchants.targets.get(merchant_id)
+    return target.rsplit("/mcp", 1)[0] if isinstance(target, str) else None
+
+
+def demo_decline(agent) -> None:
+    """Payment adapter-ის mock ბანკი შემდეგ ოპერაციას უარყოფს (მხოლოდ TBC_MODE=mock)."""
+    r = agent.guard.payment.post("/admin/demo/decline", json={"result_code": "decline_not_sufficient_funds"})
+    if r.status_code >= 400:
+        raise ToolError("ბანკის უარის სიმულაცია მხოლოდ TBC_MODE=mock რეჟიმში მუშაობს.")
+
+
+def price_shock(agent, on: bool) -> None:
+    base = store_base(agent, PRICE_SHOCK["merchant_id"])
+    if base is None:
+        raise ToolError("ფასის შოკი მხოლოდ გაშვებულ მაღაზიაზე მუშაობს.")
+    if on:
+        httpx.post(f"{base}/admin/price-shock", json={k: PRICE_SHOCK[k] for k in ("sku", "amount_minor")}, timeout=3)
+    else:
+        httpx.delete(f"{base}/admin/price-shock", timeout=3)
+
+
+def demo_panel(agent, s: Session) -> None:
+    ss = st.session_state
+    with st.expander("🎬 დემო სცენარები", expanded=not ss.chat):
+        if not ss.chat:
+            for key, label, note, text, decline in SCENARIOS:
+                if st.button(label, key=key, width="stretch", help=note):
+                    if decline:
+                        try:
+                            demo_decline(agent)
+                        except Exception as exc:  # noqa: BLE001
+                            ss.error = friendly(exc)
+                            st.rerun()
+                    act(agent.send, text, user_text=text)
+        else:
+            st.caption("სცენარის ასარჩევად დაიწყეთ ახალი საუბარი.")
+        shocked = ss.get("price_shock", False)
+        label = "ფასის შოკი: გამორთვა" if shocked else "ფასის შოკი: „ლაგოდეხი\" 239₾ → 289₾"
+        if st.button(label, key="demo_shock", width="stretch",
+                     help="მაღაზია ფასს ცვლის კალათის შემდეგ. Firewall გადახდამდე ახალ ფასს ამოწმებს."):
+            try:
+                price_shock(agent, not shocked)
+                ss.price_shock = not shocked
+            except Exception as exc:  # noqa: BLE001
+                ss.error = friendly(exc)
+            st.rerun()
 
 
 # ---------- ნაბიჯები ----------
@@ -284,16 +347,26 @@ def payment_card(agent, s: Session, payment: dict) -> None:
             act(agent.decide_payment, False)
 
 
-def done_card(s: Session) -> None:
+def done_card(agent, s: Session) -> None:
     p = s.payment or {}
     cart = last_cart(s)
     rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
+    refunded = p.get("refunded_total")
+    if refunded:
+        rows.append(("დაბრუნდა", f"<b>{gel(refunded)}</b>"))
     with st.container(key="card_done"):
-        md('<div class="ag-title">✅ გადახდილია</div>')
+        title = "↩️ თანხა დაბრუნდა" if p.get("status") == "refunded" else "✅ გადახდილია"
+        md(f'<div class="ag-title">{title}</div>')
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
-        st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
-                   "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+        if p.get("status") == "captured":
+            st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
+                       "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
+            if agent is not None and st.button("ზომა არ მოერგო? თანხის დაბრუნება", key="refund_ask"):
+                act(agent.send, REFUND_TEXT, user_text=REFUND_TEXT)
+        else:
+            st.caption("Firewall-მა შეამოწმა, რომ დასაბრუნებელი თანხა გადახდილს არ აჭარბებს. "
+                       "ბარათზე ბანკის წესით ბრუნდება.")
 
 
 def firewall_alerts(s: Session) -> None:
@@ -354,7 +427,8 @@ def status_panel(s: Session) -> None:
                      ("ჯამი", f"<b>{gel(cart['total'])}</b>")]
         if s.payment:
             ps = str(s.payment.get("status", ""))
-            ptone = "ok" if ps == "captured" else "warn" if ps == "requires_human" else "block"
+            ptone = ("ok" if ps == "captured" else "warn" if ps == "requires_human"
+                     else "info" if ps in {"refunded", "partially_refunded"} else "block")
             rows.append(("გადახდა", pill(PAYMENT_STATUS_KA.get(ps) or ps, ptone)))
         kv(rows)
 
@@ -369,8 +443,10 @@ def timeline_panel(s: Session) -> None:
                for x in reversed(items)))
 
 
-def sidebar(s: Session) -> None:
+def sidebar(agent, s: Session) -> None:
     with st.sidebar:
+        if agent is not None:
+            demo_panel(agent, s)
         md('<div class="ag-h">სერვისები</div>')
         for name, ok in health().items():
             md(f"{'🟢' if ok else '🔴'}&nbsp; {esc(name)}")
@@ -400,7 +476,7 @@ def main() -> None:
        '<div class="ag-badges"><span class="ag-badge">AP2-სტილის მანდატები</span>'
        '<span class="ag-badge">დამოუკიდებელი Firewall</span>'
        '<span class="ag-badge">TBC Checkout</span><span class="ag-badge">MCP მაღაზიები</span></div>')
-    sidebar(s)
+    sidebar(agent, s)
     steps_bar(s)
 
     left, right = st.columns([3, 2], gap="large")
@@ -410,7 +486,7 @@ def main() -> None:
                 st.markdown(text)
         firewall_alerts(s)
         if paid(s):
-            done_card(s)
+            done_card(agent, s)
         pending_card(agent, s)
         if ss.error:
             st.error(ss.error)

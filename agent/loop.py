@@ -21,6 +21,7 @@ from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
 
 MAX_STEPS = 20
+REFUNDABLE = {"captured", "partially_refunded"}
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
 
 LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
@@ -70,6 +71,14 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
         {"name": "request_payment", "description": "გადახდა ხელმოწერილ კალათაზე. Firewall ამოწმებს.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "cart_id": {"type": "string"}}, "required": ["cart_id"]}},
+        {"name": "request_refund",
+         "description": "ამ საუბარში გადახდილი შეკვეთის თანხის დაბრუნება, როცა მომხმარებელი ითხოვს. "
+                        "თანხა ნაგულისხმევად სრულია; Firewall ამოწმებს, რომ გადახდილს არ აჭარბებს.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "reason_code": {"type": "string", "enum": ["size_mismatch", "late_delivery", "damaged",
+                                                        "not_as_described", "changed_mind"]},
+             "amount_gel": {"type": "number", "description": "ნაწილობრივი დაბრუნებისთვის; სრულისთვის გამოტოვე"}},
+             "required": ["reason_code"]}},
     ]
 
 
@@ -139,6 +148,9 @@ class ShoppingAgent:
             hold = self.guard.create_hold(s.intent["id"])
             s.log("hold", hold=hold)
             s.intent = self.guard.get_mandate(s.intent["id"])
+            if s.intent_status == "funding_failed":
+                return await self.send(s, "[UI] ბანკმა ბარათზე თანხის დაბლოკვა უარყო "
+                                          f"({(hold.get('decline') or {}).get('code')}). აუხსენი მომხმარებელს.")
             if s.intent_status != "active":
                 s.pending = {"kind": "funding", "hold": hold}
                 return "ბარათის დასადასტურებლად გადადით ბანკის გვერდზე. დადასტურების შემდეგ გავაგრძელებ."
@@ -207,6 +219,8 @@ class ShoppingAgent:
     async def _exec(self, s: Session, name: str, a: dict) -> Any:
         if name == "propose_intent":
             return self._propose_intent(s, a)
+        if name == "request_refund":  # მიზანი უკვე „consumed"-ია, ამიტომ active-ის შემოწმებამდე
+            return self._request_refund(s, a)
         if s.intent_status != "active":
             raise ToolError("ჯერ საჭიროა მომხმარებლის მიერ დადასტურებული მიზანი (propose_intent).")
         allowed = s.require_intent()["constraints"]["allowed_merchants"]
@@ -329,3 +343,18 @@ class ShoppingAgent:
         return {"status": res["status"], "payment_id": res["payment_id"], "order_id": res.get("order_id"),
                 "amount": res.get("amount"), "explanation_ka": decision.get("explanation_ka"),
                 "decline": res.get("decline")}
+
+    def _request_refund(self, s: Session, a: dict) -> dict:
+        p = s.payment
+        if not p or p.get("status") not in REFUNDABLE:
+            raise ToolError("ამ საუბარში დასაბრუნებელი გადახდა არ არის.")
+        captured = p["amount"]["amount_minor"]
+        left = captured - (p.get("refunded_total") or {}).get("amount_minor", 0)
+        amount = round(a["amount_gel"] * 100) if a.get("amount_gel") is not None else left
+        # payment_id სესიიდან და არა LLM-ისგან: აგენტი სხვის გადახდას ვერ დააბრუნებს
+        res = self.guard.refund(p["payment_id"], {"amount_minor": amount, "currency": p["amount"]["currency"]},
+                                a["reason_code"])
+        p["status"], p["refunded_total"] = res["status"], res["refunded_total"]
+        s.log("refund", amount_minor=amount, status=res["status"], reason_code=a["reason_code"])
+        return {"status": res["status"], "refunded": res["amount"], "refunded_total": res["refunded_total"],
+                "note": "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე)."}

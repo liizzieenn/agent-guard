@@ -10,6 +10,8 @@ v0.2 ნაკადი ორ ნაბიჯად (preAuth):
 Mock წესები (contracts/mock_rules.json), amount_minor % 100-ის მიხედვით (ვრცელდება hold-ზეც და ჩამოჭრაზეც):
   00/სხვა → წარმატება, 13 → Failed (არასაკმარისი თანხა), 66 → Failed (fraud),
   77 → წარმატება, მაგრამ callback არ მოდის: სტატუსი შუალედური რჩება, სანამ GET status-ს არ ვიკითხავთ.
+
+დემოსთვის: POST /admin/demo/decline (მხოლოდ mock) ბანკი შემდეგ ჩამოჭრას უარყოფს თანხის მიუხედავად.
 """
 from __future__ import annotations
 
@@ -57,6 +59,10 @@ class MockProvider:
     def __init__(self, rules: dict | None = None):
         self.rules = (rules or MOCK_RULES)["by_amount_minor_mod_100"]
         self.payments: dict[str, dict] = {}
+        self.forced: dict | None = None  # დემო: შემდეგი ჩამოჭრა (completion) ბანკმა უარყოს
+
+    def force_next_decline(self, result_code: str | None) -> None:
+        self.forced = {"status": "Failed", "resultCode": result_code} if result_code else None
 
     def _rule(self, amount_minor: int) -> dict:
         return self.rules.get(f"{amount_minor % 100:02d}", {"status": "Succeeded"})
@@ -91,6 +97,10 @@ class MockProvider:
             raise ProviderError(f"cannot complete payment in status {p['status']}")
         if amount_minor > p["authorized"]:
             raise ProviderError("completion exceeds authorized hold")
+        if self.forced:  # დემო: ბანკი ჩამოჭრას უარყოფს თანხის მიუხედავად
+            rule, self.forced = self.forced, None
+            p["status"], p["pending"], p["result_code"] = "Failed", None, rule.get("resultCode")
+            return {"status": "Failed", "result_code": p["result_code"]}
         p["captured"] = amount_minor
         return self._apply(p, amount_minor, "Succeeded", "PaymentCompletionProcessing")
 

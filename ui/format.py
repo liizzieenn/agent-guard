@@ -76,6 +76,8 @@ PAYMENT_STATUS_KA = {
     "expired": "ვადა გაუვიდა",
     "pending_customer": "ელოდება ბარათის დადასტურებას",
     "capturing": "მუშავდება",
+    "partially_refunded": "ნაწილი დაბრუნდა",
+    "refunded": "თანხა დაბრუნდა",
 }
 
 INTENT_STATUS_KA = {

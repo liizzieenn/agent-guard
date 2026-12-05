@@ -237,3 +237,57 @@ def test_firewall_ask_human_user_rejects():
     assert s.payment and s.intent
     assert s.payment["status"] == "rejected_by_human" and s.payment["payment_mandate_id"] is None
     assert svc.get(s.intent["id"])["state"]["status"] == "active"  # Intent რჩება, სხვა ვარიანტი შეიძლება
+
+
+# --- თანხის დაბრუნება (track 05) ---
+
+def buy_script(*after) -> list:
+    return [
+        [("propose_intent", INTENT)],
+        [("search_products", {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128"})],
+        [("create_quote", {"merchant_id": "store_b", "sku": "B02", "size": "128", "quantity": 1})],
+        lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
+        lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
+        "იყიდე.",
+        *after,
+    ]
+
+
+def bought(script) -> tuple[ShoppingAgent, Session]:
+    agent, _, _ = make_agent(script)
+    s = Session()
+
+    async def flow():
+        await agent.send(s, "ქურთუკი")
+        await agent.approve_intent(s, True)
+    asyncio.run(flow())
+    assert s.payment and s.payment["status"] == "captured"
+    return agent, s
+
+
+def test_refund_full_after_purchase():
+    agent, s = bought(buy_script([("request_refund", {"reason_code": "size_mismatch"})], "თანხა დაგიბრუნდებათ."))
+    assert asyncio.run(agent.send(s, "ზომა არ მოერგო, დამიბრუნეთ")) == "თანხა დაგიბრუნდებათ."
+    out = last_tool_outputs(s)[-1]
+    assert out["name"] == "request_refund" and not out["error"]
+    assert out["output"]["status"] == "refunded" and out["output"]["refunded_total"]["amount_minor"] == 23900
+    assert s.payment and s.payment["status"] == "refunded"
+    assert any(e["kind"] == "refund" and e["amount_minor"] == 23900 for e in s.events)
+
+
+def test_refund_cannot_exceed_paid():
+    agent, s = bought(buy_script([("request_refund", {"reason_code": "damaged", "amount_gel": 100})],
+                                 [("request_refund", {"reason_code": "damaged", "amount_gel": 200})], "ნაწილი დაბრუნდა."))
+    asyncio.run(agent.send(s, "ნაწილი დამიბრუნეთ"))
+    first, second = last_tool_outputs(s)[-2:]
+    assert first["output"]["status"] == "partially_refunded"
+    assert second["error"] and "REFUND_NOT_ALLOWED" in second["output"]["error"]  # 100 + 200 > 239: Firewall
+    assert s.payment and s.payment["refunded_total"]["amount_minor"] == 10000
+
+
+def test_refund_needs_payment():
+    agent, _, _ = make_agent([[("request_refund", {"reason_code": "changed_mind"})], "გადახდა არ მოიძებნა."])
+    s = Session()
+    asyncio.run(agent.send(s, "დამიბრუნეთ"))
+    out = last_tool_outputs(s)[-1]
+    assert out["error"] and "დასაბრუნებელი გადახდა არ არის" in out["output"]["error"]

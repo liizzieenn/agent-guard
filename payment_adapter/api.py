@@ -403,6 +403,15 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             refresh_payment(payments[ref[1]], bg)
         return {"ok": True}
 
+    @app.post("/admin/demo/decline")
+    def demo_decline(body: dict) -> dict:
+        """დემოს პანელი (მხოლოდ TBC_MODE=mock): ბანკი შემდეგ ჩამოჭრას (completion) უარყოფს. {"result_code": null} აუქმებს."""
+        if not isinstance(prov, MockProvider):
+            raise ServiceError("NOT_FOUND", "მხოლოდ mock რეჟიმში", "demo controls are mock-only", status=404)
+        code = body.get("result_code", "decline_not_sufficient_funds")
+        prov.force_next_decline(code)
+        return {"ok": True, "next_decline": code}
+
     @app.get("/pay/return", response_class=HTMLResponse)
     def pay_return() -> str:
         return ("<!doctype html><meta charset='utf-8'><title>Agent Guard</title>"

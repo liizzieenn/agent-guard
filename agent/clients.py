@@ -107,3 +107,8 @@ class Guard:
 
     def payment_status(self, payment_id: str) -> dict:
         return _json(self.payment.get(f"/payments/{payment_id}"))
+
+    def refund(self, payment_id: str, amount: dict, reason_code: str) -> dict:
+        """თანხის დაბრუნება: adapter ჯერ Firewall-ს ეკითხება (REFUND_OVER_CAPTURED), მერე ბანკს."""
+        return _json(self.payment.post("/refunds", json={"payment_id": payment_id, "amount": amount,
+                                                         "reason_code": reason_code}))

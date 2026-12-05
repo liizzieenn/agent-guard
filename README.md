@@ -137,6 +137,15 @@ python -m agent.cli                                 # აგენტი ტე�
 - **B05:** ფასი იცვლება კალათის ხელმოწერის შემდეგ (229₾ → 259₾) → `PRICE_CHANGED`.
 - **ცოცხალი price-shock:** `POST /admin/price-shock {"sku": "B02", "amount_minor": 28900}`, დაბრუნება: `DELETE`.
 
+## დემოს პანელი (UI, გვერდითი ზოლი)
+
+- **1. სრული ყიდვა:** injection A01/A15-ში ბლოკდება, B05-ის ფასი checkout-ზე 229₾ → 259₾ იცვლება (PRICE_CHANGED).
+- **2. ბიუჯეტს აჭარბებს:** ბიუჯეტი 230₾, 239₾-იან B02-ზე Firewall ადამიანს ეკითხება (ask_human).
+- **3. ბანკი უარყოფს:** mock ბანკი შემდეგ ჩამოჭრას უარყოფს (`POST /admin/demo/decline`, მხოლოდ `TBC_MODE=mock`).
+- **ფასის შოკი:** B02 239₾ → 289₾ ცოცხლად (`/admin/price-shock`), ღილაკი თავიდან აბრუნებს.
+- **თანხის დაბრუნება (track 05):** ყიდვის შემდეგ ღილაკი „თანხის დაბრუნება" ან ჩატში თხოვნა → აგენტის
+  `request_refund` → Payment adapter → Firewall (`REFUND_OVER_CAPTURED`) → ბანკი. payment_id სესიიდან მოდის, არა LLM-ისგან.
+
 ## რეალური vs mock
 
 | ნაწილი | დემოში |

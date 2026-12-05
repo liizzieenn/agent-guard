@@ -143,3 +143,42 @@ def test_timeline_marks_firewall_block_red():
                  {"kind": "payment", "status": "captured"}])
     assert [x.tone for x in out] == ["block", "block"]
     assert "Firewall-მა დაბლოკა A01" in out[0].text and "პატარა მთა" in out[0].text
+
+
+# ---------- დემოს პანელი ----------
+
+def app_script(steps: list) -> AppTest:
+    guard, merchants, _, _ = build_system()
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(steps))
+    return at.run()
+
+
+def test_demo_buttons_on_start():
+    at = app_with("x")
+    assert {"demo_full", "demo_budget", "demo_decline", "demo_shock"} <= keys(at)
+
+
+def test_demo_full_then_refund_button():
+    at = app_script(script("ნაყიდია.", INTENT)[1:] + [
+        [("request_refund", {"reason_code": "size_mismatch"})], "239₾ დაგიბრუნდებათ."])
+    at.button(key="demo_full").click().run()
+    assert at.chat_message[0].markdown[0].value.startswith("შვილს ზამთრის ქურთუკი")
+    at.button(key="intent_yes").click().run()
+    assert "გადახდილია" in page(at) and "refund_ask" in keys(at)
+    assert "demo_full" not in keys(at)  # სცენარი მხოლოდ ახალ საუბარში
+
+    at.button(key="refund_ask").click().run()
+    assert not at.exception and not at.error
+    text = page(at)
+    assert "თანხა დაბრუნდა" in text and "ბარათზე ბრუნდება 239₾" in text
+    assert "refund_ask" not in keys(at)
+
+
+def test_demo_decline_scenario():
+    at = app_script(script("ბანკმა გადახდა უარყო, სცადეთ სხვა ბარათი.", INTENT)[1:])
+    at.button(key="demo_decline").click().run()
+    at.button(key="intent_yes").click().run()
+    assert not at.exception
+    text = page(at)
+    assert "გადახდილია" not in text and "ბანკმა უარყო" in text
