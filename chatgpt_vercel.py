@@ -6,6 +6,7 @@ import json
 
 import httpx
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
 from chatgpt_plugin.server import MEDIA, build_server
@@ -43,6 +44,11 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Agent Guard Catalog Demo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/", response_class=HTMLResponse)
+async def demo_web():
+    return (DATA.parent / "hosted.html").read_text(encoding="utf-8")
 
 
 @app.get("/health")

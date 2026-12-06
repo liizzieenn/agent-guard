@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ka">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Guard · კატალოგის დემო</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#17221b;background:#f6f8f5;font:16px/1.55 system-ui,sans-serif}
+main,nav{max-width:1000px;margin:auto;padding:1.2rem}nav{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+a{color:#175438}h1{font-size:clamp(2rem,6vw,4rem);line-height:1.12;margin:.6rem 0}.tag{color:#175438;font-weight:700;font-size:.84rem}
+.hero,.docs{padding:clamp(1.2rem,4vw,2.5rem);border-radius:24px;background:white;border:1px solid #dce4db}.docs{margin-top:1rem}
+form{display:flex;gap:.75rem;flex-wrap:wrap}input{flex:1;min-width:min(100%,12rem);font:inherit;padding:.8rem;border:1px solid #648674;border-radius:10px}
+button{color:#fff;background:#154f35;border:0;border-radius:10px;padding:.8rem 1.1rem;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.65}.muted{color:#40574a}#results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.8rem}
+article{border:1px solid #dce4db;border-radius:14px;padding:1rem;display:grid;gap:.35rem}article img{height:130px;width:100%;object-fit:contain}
+pre{padding:1rem;background:#f0f4ef;border-radius:10px;overflow:auto}code{overflow-wrap:anywhere}
+</style>
+<nav aria-label="მთავარი ნავიგაცია"><strong>Agent Guard</strong><a href="#developers">დეველოპერებისთვის</a></nav>
+<main>
+<section class="hero" aria-labelledby="heading">
+<p class="tag">საჯარო დემო · შეკვეთის გარეშე</p><h1 id="heading">მოძებნე ქართულად.</h1>
+<p class="muted">სცადე პროდუქტის ძებნა. ეს დემო კატალოგია: ფასები სანიმუშოა, შეკვეთა და გადახდა გამორთულია.</p>
+<form id="search"><input id="query" type="search" aria-label="პროდუქტის დასახელება" value="თერმოსი" maxlength="120" required><button>მოძებნე</button></form>
+<p id="status" role="status" class="muted"></p><div id="results"></div>
+</section>
+<section class="docs" id="developers"><h2>დეველოპერებისთვის</h2><p>დააკოპირე MCP მისამართი შენი აპის კონექტორში:</p>
+<pre><code id="endpoint"></code></pre>
+<p><code>search_products</code> იღებს <code>query</code>-ს და სურვილისამებრ <code>max_price_minor</code>-სა და <code>limit</code>-ს.</p>
+<p><a href="https://developers.openai.com/api/docs/guides/custom-mcp-server">ChatGPT</a> ·
+<a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude</a> ·
+<a href="https://support.google.com/gemini/answer/17209137">Gemini</a> (ხელმისაწვდომ ანგარიშებზე)</p>
+</section>
+</main>
+<script>
+document.getElementById('endpoint').textContent=location.origin+'/mcp';
+const form=document.getElementById('search'), status=document.getElementById('status'), results=document.getElementById('results');
+const label=(parent,tag,value)=>{const e=document.createElement(tag); e.textContent=value; parent.append(e); return e;};
+async function search(query) {
+  const button=form.querySelector('button'); button.disabled=true;
+  results.replaceChildren();status.textContent='ვეძებ…';
+  try {
+    const r=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_products',arguments:{query,limit:6}}})});
+    if(!r.ok) throw Error('catalog');
+    const {result}=await r.json();
+    if(!result?.structuredContent?.items || result.isError) throw Error('catalog');
+    status.textContent=result.structuredContent.note;
+    for(const item of result.structuredContent.items){
+      const card=document.createElement('article');results.append(card);
+      const photo=result._meta?.photos?.[item.sku];
+      if(typeof photo==='string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo)){
+        const image=document.createElement('img');image.src=photo;image.alt='';card.append(image);
+      }
+      label(card,'strong',item.title);label(card,'span',(item.price_minor/100).toFixed(2)+' ₾');
+    }
+  } catch {status.textContent='კატალოგი ამჟამად მიუწვდომელია. სცადე ხელახლა.';}
+  finally {button.disabled=false;}
+}
+form.addEventListener('submit',e=>{e.preventDefault();const q=document.getElementById('query').value.trim();if(q)void search(q);});
+void search('თერმოსი');
+</script>
+</html>

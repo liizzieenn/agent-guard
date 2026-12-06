@@ -110,6 +110,7 @@ def test_hosted_demo_uses_bundled_catalog_and_has_no_checkout():
     from fastapi.testclient import TestClient
     from chatgpt_vercel import app
     with TestClient(app, base_url="http://127.0.0.1:8930") as client:
+        assert "დეველოპერებისთვის" in client.get("/").text
         assert client.get("/health").json() == {"status": "ok", "catalog": "bundled-demo", "checkout": False}
         r = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
                         json={"jsonrpc":"2.0","id":1,"method":"tools/call",
