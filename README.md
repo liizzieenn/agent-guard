@@ -6,7 +6,7 @@ Agent Guard is a Georgian-language shopping agent that finds products, prepares 
 
 Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-commerce · **Hackathon prototype, test payments only.**
 
-[Start the demo](#run-locally) · [See the safety check](#the-90-second-jury-demo) · [How we adapted the AI](#how-we-adapted-the-ai) · [Read the code](#architecture-and-code-map) · [ქართული მოკლე ვერსია](#georgian-summary)
+[Start the demo](#run-locally) · [See the safety check](#the-90-second-jury-demo) · [Try a refund](#refund-demo) · [How we adapted the AI](#how-we-adapted-the-ai) · [Read the code](#architecture-and-code-map) · [ქართული მოკლე ვერსია](#georgian-summary)
 
 > **The demo in one sentence:** A ₾3 pen plus ₾5 delivery costs ₾8. With a ₾3 approved limit, Agent Guard stops before payment. With explicit approval of the higher amount and valid checkout details, it can continue. On the Devnet path the storefront checks the transfer before it displays a paid receipt.
 
@@ -17,8 +17,8 @@ Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-c
 | 1 · Find | In the Agent Guard app, type **„კალამი მინდა“**. | The product comes from the storefront catalog. The chat can show a price, a product photo when available, and a purchase action. |
 | 2 · Check | Start checkout and select a delivery address. For the limit scenario, approve only **₾3**. | The checkout shows **₾3 item + ₾5 delivery = ₾8** without a separate “show total” click. The approved ₾3 ceiling does not cover the order. |
 | 3 · Approve | Explicitly approve the **₾8** amount where the checkout asks for it, or start a new checkout with a ₾8 limit. | Approval applies to the disclosed order. Checkout revalidates the offer. If it has changed, old approval is not silently reused. |
-| 4 · Pay | Choose the configured payment method in the same checkout: a Flitt test card, or **Solana Devnet** on the prepared Devnet setup. | For a card, the sandbox response determines whether payment succeeds. For Devnet, the storefront verifies the recipient, amount, memo, and signature before marking the order paid. |
-| 5 · After purchase | Open the receipt and request a refund. In a separate run, try **„იგივე მინდა, ოღონდ სამი ცალი“**. | Refund request and refund completion are different states. A repeat order uses the previous item as context and checks the new quantity and total. |
+| 4 · Pay | Choose the configured payment method in the same checkout: a **demo card in mock mode**, or **Solana Devnet** on the prepared Devnet setup. | For a card, the mock response determines whether payment succeeds. For Devnet, the storefront verifies the recipient, amount, memo, and signature before marking the order paid. |
+| 5 · After purchase | Open the receipt and follow the [refund demo](#refund-demo). In a separate run, try **„იგივე მინდა, ოღონდ სამი ცალი“**. | Refund request and refund completion are different states. A repeat order uses the previous item as context and checks the new quantity and total. |
 
 **Evidence from an earlier checkout rehearsal:** [Confirmed Solana Devnet transaction](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet). The demo mapped ₾8 to **800,000 lamports (0.0008 test SOL)** at a fixed test rate, not a market exchange rate. The link is evidence of test settlement, not a refund or a live bank charge.
 
@@ -31,9 +31,20 @@ Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-c
 | **Live order totals and payment choice** | Show the item total, delivery, and order total in the checkout. A saved demo card can be used without re-entering its details. Change payment method before payment without rebuilding the order; an incompatible old approval is not reused. | [Checkout tests](tests/test_checkout_details.py) · [Payment switching and budget tests](tests/test_budget_confirmation.py) |
 | **Repeat orders** | Understand a clear request for the same item and use eligible previous order details instead of always reopening the form. A changed quantity is not a blank check: check the new total and act only within valid approval. A question or negation is not a purchase instruction. | [Repeat intent](agent/reorder_intent.py) · [Repeat order tests](tests/test_repeat_order.py) |
 | **Independent spending controls** | Signed mandates, merchant-issued quotes, independently checked limits, and re-approval when the applicable price or terms change. | [Mandate service](mandate/service.py) · [Firewall rules](firewall/rules.py) · [Price-change tests](tests/test_price_change.py) |
-| **Card checkout on a real sandbox** | Yvelaferi charges the card on Flitt's public test merchant after the Firewall allows the payment. Cancellation reverses the charge on Flitt; a declined test card leaves the order unpaid and retryable. The card form stays in our UI; card data is never stored or shown to the model. | [Store bank](my-store/server/payments.py) · [Flitt tests](my-store/tests/test_flitt.py) · [Store checkout](payment_adapter/store_checkout.py) |
+| **Mock card checkout** | Use the included demo card to exercise a paid receipt, a decline, or a refund without charging a real card. | [Demo card profiles](ui/payment_methods.py) · [Store payment tests](my-store/tests/test_store_api.py) |
 | **Solana Devnet checkout** | Provide a test wallet path alongside supported payment methods in configured checkout. Verify the transfer against the order before marking the order paid. Insufficient test funds (including the fee) prevent the prepared demo transfer. | [Devnet adapter](payment_adapter/store_devnet.py) · [Adapter tests](tests/test_store_devnet.py) · [Store verification tests](my-store/tests/test_solana.py) |
 | **After-purchase actions** | Keep receipts in chat history. Where the store and order permit it, request a refund or cancellation and retrieve the invoice for the user’s own order. These actions are not interchangeable. | [Receipt tests](tests/test_receipts_ui.py) · [Invoice tests](tests/test_invoice.py) · [Store checkout](payment_adapter/store_checkout.py) |
+
+## Refund demo
+
+Use a **mock card** for this demo, so the jury can see the outcome without moving real money or sending a second blockchain transaction.
+
+1. **Pay for a test order.** Use the demo card to complete the ₾8 pen order and open its paid receipt in Agent Guard.
+2. **Request the refund from that receipt.** Click **„თანხის დაბრუნების მოთხოვნა“** and give a reason if asked. The request is tied to that paid order. The Firewall rejects requests above the amount paid.
+3. **Show what happened in the storefront.** For an eligible order that has not shipped, the store cancels the order and shows the full amount as **refunded**. This is a simulated refund; no funds move.
+4. **Show the delivered-order branch separately.** A delivered order shows **refund requested** while the merchant reviews it. After approval, the eligible items are refunded. The storefront's delivered-order policy excludes the delivery fee, so a ₾3 pen plus ₾5 delivery shows a **₾3 refund**, not ₾8.
+
+A pending request is not a refund. This walkthrough verifies the mock-card flow; the linked Solana transaction demonstrates payment only, not a Devnet refund. See [the agent-to-store refund tests](tests/test_my_store.py), [the storefront refund tests](my-store/tests/test_store_api.py), and [the Firewall checks](tests/test_firewall_decide.py).
 
 ### Everyday use cases and scope
 
@@ -93,7 +104,7 @@ flowchart LR
 
 **Requirements:** Python 3.11+, Git, and an Anthropic API key for a live Claude session. Do not add real bank credentials, real card numbers, or wallet seeds to a jury demo.
 
-### Standard local checkout (card on the Flitt sandbox)
+### Standard local checkout (mock card)
 
 ```bash
 git clone https://github.com/liizzieenn/agent-guard.git
@@ -104,11 +115,11 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 
 export AGENT_GUARD_JURY_MODE=1 MY_STORE_URL=http://127.0.0.1:8000
-export TBC_MODE=mock PAYMENT_MODE=mock STORE_PAYMENT_MODE=flitt
+export PAYMENT_MODE=mock STORE_PAYMENT_MODE=mock
 bash scripts/run_all.sh
 ```
 
-Card payments in Yvelaferi go to the **real Flitt sandbox** on its public test merchant: no keys needed, but the store needs internet access to `pay.flitt.com`. `run_all` uses `flitt` unless `STORE_PAYMENT_MODE` is already set. Test cards: **4444 5555 1111 6666** is approved, **4000 0000 0000 0002** is declined; any future expiry and CVC. Without internet, set `STORE_PAYMENT_MODE=mock` to use the store's offline test bank.
+Choose **card** at checkout and select the saved demo card, or use **4444 5555 1111 6666**, expiry **12/30**, and CVC **123**. These are test values. Use the mock store mode shown above; no real card or payment credentials are needed.
 
 For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignored `.env` before starting. Open **http://127.0.0.1:8501/** for Agent Guard and **http://127.0.0.1:8000/** for the Yvelaferi test store. Register test accounts as needed and link the store from checkout when prompted. Use **Ctrl+C** to stop the launcher.
 
@@ -129,7 +140,7 @@ Open [Delivery](http://127.0.0.1:8012/) or [Crypto Shop](http://127.0.0.1:8011/)
 
 Open the **same Agent Guard app** and choose **Solana Devnet** in the order’s payment options on a configured setup. A fresh clone does not enable this payment path or include a funded signer.
 
-For hosts preparing the Devnet demo, use `PAYMENT_MODE=mock`, `TBC_MODE=mock`, and the tested store mock configuration (`STORE_PAYMENT_MODE=mock`). Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
+For hosts preparing the Devnet demo, keep the mock configuration from the command above and the defaults in `.env.example`. Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
 
 Optionally set `SOLANA_DEMO_PAYER_WALLET` to the public address of a funded test signer held privately in the host’s `SOLANA_KEYS_DIR`. Otherwise, the reviewer can link their public Devnet wallet address and sign in that wallet. Never enter a private key or seed phrase in the app.
 
@@ -155,7 +166,7 @@ python -m pytest -q tests/test_budget_confirmation.py tests/test_repeat_order.py
 
 ## Limits and operating notes
 
-- **No production payments.** Card checkout uses the **Flitt sandbox** test merchant (test amounts only; any other merchant id is refused in code) or, offline, the store's mock bank. TBC Checkout client code is present but unverified live: it needs merchant `client_id`/`client_secret`, which we do not have. Solana evidence is **Devnet only**.
+- **No production payments.** The documented demo uses a mock card or Solana Devnet. Neither path charges a real card or uses mainnet SOL.
 - **No implied refunds.** A refund can be requested from an eligible receipt. A request is not proof that money was returned, and the linked Devnet transaction is not a refund transaction.
 - **Catalog scope is explicit.** Yvelaferi is the jury checkout target; other catalog adapters do not authorize agent purchases. A variant can only be selected as a distinct product where the merchant supplies a distinct SKU.
 - **Local prototype state.** Keep demo services on a trusted machine. Restarting a service can discard in-flight state. Do not publish service endpoints or account data as a production deployment.
@@ -173,5 +184,6 @@ python -m pytest -q tests/test_budget_confirmation.py tests/test_repeat_order.py
 
 - **სცადე:** კალამი 3 ₾ ღირს, მიტანა კი 5 ₾. ჯამი პირდაპირ შეკვეთაში ჩანს. 3 ₾-იანი ლიმიტით გადახდა ჩერდება; 8 ₾-ის მკაფიო დასტურის შემდეგ შეუძლია გაგრძელება.
 - **ყოველდღიურად:** მოძებნე თერმოსი, გამოიყენე შენახული მისამართი, შეცვალე გადახდის მეთოდი ან უთხარი „იგივე მინდა, ოღონდ სამი ცალი“. აგენტი ახალ ჯამს ისევ ამოწმებს. ქვითრიდან თანხის დაბრუნების მოთხოვნაც შეგიძლია.
+- **რეფანდი:** ქვითარში აირჩიე „თანხის დაბრუნების მოთხოვნა“. გაუგზავნელ შეკვეთაზე დემო სრულ თანხას აბრუნებს; ჩაბარებულზე მოთხოვნა ჯერ მაღაზიამ უნდა დაამტკიცოს და მიტანის საფასური არ ბრუნდება. ეს ბარათის სიმულაციაა და არა Devnet რეფანდი.
 - **AI-ზე ნამუშევარი:** Claude-ის მოდელი თავიდან არ გაგვიწვრთნია. დავხვეწეთ ქართული დიალოგები, კატალოგის გამოყენება, შეკვეთის კონტექსტი და წესების შემოწმება. ზუსტი სამუშაო საათები დადასტურებული არ არის.
-- **დემოს ფარგლები:** გადახდები სატესტოა: ბარათით გადახდა Flitt-ის სატესტო გარემოში მოწმდება (სატესტო ბარათი 4444 5555 1111 6666), Solana კი მხოლოდ Devnet-ზეა. Delivery-ისა და Crypto Shop-ის კატალოგები აგენტში საძიებლადაა. ყოველ დილით 9-ზე ყავის შეკვეთა განმეორებადი შესყიდვის მაგალითია, არა დადასტურებული ავტომატური ჩამოჭრა.
+- **დემოს ფარგლები:** გადახდები სატესტოა: ბარათისთვის ვიყენებთ სიმულაციას (სატესტო ნომერი 4444 5555 1111 6666), Solana კი მხოლოდ Devnet-ზეა. Delivery-ისა და Crypto Shop-ის კატალოგები აგენტში საძიებლადაა. ყოველ დილით 9-ზე ყავის შეკვეთა განმეორებადი შესყიდვის მაგალითია, არა დადასტურებული ავტომატური ჩამოჭრა.
