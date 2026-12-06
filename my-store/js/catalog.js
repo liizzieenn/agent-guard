@@ -7,14 +7,11 @@ let searchTerm = "";
 
 async function loadCatalog() {
   try {
-    const [{ products, member, payment_methods: methods = [] }, { promotions }, { subscription }] = await Promise.all([
-      api("/api/products"), api("/api/promotions"), api("/api/subscription").catch(() => ({ subscription: {} })),
+    const [{ products, payment_methods: methods = [] }, { promotions }] = await Promise.all([
+      api("/api/products"), api("/api/promotions"),
     ]);
     PRODUCTS = products;
     $("solanaChoice").hidden = !methods.includes("solana");
-    const memberLink = $("memberLink");
-    memberLink.hidden = !(member || subscription.enabled);
-    memberLink.textContent = member ? "გამომწერი" : "გამოწერა";
     renderPromotionStrip(promotions);
   } catch (error) {
     $("productGrid").innerHTML = `<div class="empty">პროდუქტები ვერ ჩაიტვირთა: ${escapeHtml(error.message)}</div>`;

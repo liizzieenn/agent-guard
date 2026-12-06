@@ -239,20 +239,6 @@ function renderSubscription() {
         ბარათის მონაცემები ინახება ბანკში, ჩვენთან არა.</p>`;
   }
   box.innerHTML = `${body}<p class="form-error" data-role="sub-error"></p>`;
-  renderProfileSubscription(sub, price);
-}
-
-// პროფილის ველში: გამომწერს სტატუსი, დანარჩენს ღილაკი, რომელიც გამოწერას პირდაპირ იწყებს
-function renderProfileSubscription(sub, price) {
-  const slot = $("profileSubscription");
-  if (!slot) return;
-  if (sub.is_member) {
-    slot.innerHTML = `<span class="member-pill">გამომწერი · ${formatDate(sub.current_period_end)}-მდე</span>`;
-  } else if (sub.enabled && Session.user) {
-    slot.innerHTML = `<button type="button" class="primary-button inline" data-sub="subscribe">გამოწერა · ${price}</button>`;
-  } else {
-    slot.innerHTML = "";
-  }
 }
 
 async function onSubscriptionClick(event) {
@@ -276,11 +262,9 @@ async function onSubscriptionClick(event) {
   } catch (err) {
     error.textContent = err.message;
     button.disabled = false;
-    if (!$("subscription").contains(button)) alert(err.message); // პროფილის ღილაკი: შეცდომა მაშინვე ჩანს
   }
 }
 $("subscription").addEventListener("click", onSubscriptionClick);
-$("profileSubscription").addEventListener("click", onSubscriptionClick);
 
 $("logoutButton").onclick = async () => {
   await Session.logout();
