@@ -1,16 +1,77 @@
-/* დემოს სცენარები (components/demo.py): მისალმება ცარიელ საუბარში და „დემოს მართვა" ზოლში. */
-
-.ag-hello { text-align: center; padding: 1.2rem 0 1rem; }
-.ag-hello h2 { font-size: 2.5rem; font-weight: 600; letter-spacing: -.05em; line-height: 1.15; margin: 0; padding: 0; color: var(--ag-ink); }
-
-[class*="st-key-sc_"] {
-  box-shadow: var(--ag-line); border-radius: var(--ag-radius); padding: 1.05rem 1.1rem .9rem;
-  background: var(--ag-card); transition: box-shadow .2s, transform .2s; height: 100%;
+/* Three search shortcuts on the empty chat. */
+.ag-hello {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: .55rem;
+  padding: clamp(.8rem, 3vw, 2.5rem) .4rem 1rem;
 }
-[class*="st-key-sc_"]:hover { box-shadow: var(--ag-shadow-hover); }
-.ag-sc-t { font-weight: 600; font-size: 1.05rem; letter-spacing: -.02em; color: var(--ag-ink); }
-.ag-sc-d { color: var(--ag-muted); font-size: .88rem; line-height: 1.45; min-height: 2.6rem; margin-top: .15rem; }
-.ag-or { text-align: center; margin: 1.3rem 0 .4rem; color: var(--ag-muted); font-size: .9rem; }
+.ag-hello-kicker {
+  border: 1px solid var(--ag-border);
+  border-radius: 999px;
+  padding: .25rem .68rem;
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--ag-muted);
+}
+.ag-hello h2 {
+  font-size: clamp(1.65rem, 3.4vw, 2.65rem);
+  line-height: 1.2;
+  margin: 0;
+  padding: 0;
+}
+.ag-hello p { color: var(--ag-muted); font-size: .94rem; margin: 0; }
+.st-key-shop_discovery [data-testid="stHorizontalBlock"] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: .85rem;
+}
+.st-key-shop_discovery [data-testid="stColumn"] { min-width: 0 !important; width: 100% !important; }
+.st-key-shop_discovery [class*="st-key-sc_"] {
+  --ag-card-accent: #536823;
+  --ag-card-tint: #eff5e3;
+  box-shadow: var(--ag-line);
+  border-radius: var(--ag-radius);
+  padding: 1rem;
+  background: var(--ag-card);
+  min-height: 100%;
+  transition: box-shadow .18s;
+}
+.st-key-shop_discovery .st-key-sc_food { --ag-card-accent: #824319; --ag-card-tint: #fff0e4; }
+.st-key-shop_discovery .st-key-sc_crypto { --ag-card-accent: #524077; --ag-card-tint: #f3eefd; }
+.st-key-shop_discovery [class*="st-key-sc_"]:is(:hover, :focus-within) { box-shadow: var(--ag-shadow-hover); }
+.st-key-shop_discovery [class*="st-key-sc_"] [data-testid="stButton"] button {
+  min-height: 2.7rem;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ag-sc-category {
+  display: inline-block;
+  border-radius: 999px;
+  background: var(--ag-card-tint);
+  color: var(--ag-card-accent);
+  font-size: .76rem;
+  font-weight: 600;
+  padding: .21rem .58rem;
+  margin-bottom: .55rem;
+}
+.ag-sc-t { font-weight: 650; font-size: 1.12rem; color: var(--ag-ink); }
+.ag-sc-d { color: var(--ag-muted); font-size: .86rem; line-height: 1.5; min-height: 3.85em; margin-top: .2rem; }
+.ag-discover-note { text-align: center; margin: 0; color: var(--ag-muted); font-size: .81rem; }
+.st-key-extra_examples [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: .55rem; }
+.st-key-extra_examples [data-testid="stColumn"] { min-width: min(100%, 11rem); flex: 1 1 11rem; }
+
+@media (max-width: 720px) {
+  .st-key-shop_discovery [data-testid="stHorizontalBlock"] { grid-template-columns: 1fr; gap: .65rem; }
+  .st-key-shop_discovery [class*="st-key-sc_"] { padding: .83rem; }
+  .ag-sc-d { min-height: 0; }
+  .ag-hello { padding-top: .6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-key-shop_discovery [class*="st-key-sc_"] { transition: none; }
+}
 
 .ag-landing, .ag-landing:visited { display: block; font-size: .85rem; color: var(--ag-muted) !important; text-decoration: none !important; margin: .4rem 0 .2rem; }
 .ag-landing:hover { color: var(--ag-ink); }
