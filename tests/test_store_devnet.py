@@ -12,7 +12,9 @@ from payment_adapter.store_devnet import checked_terms
 def demo(monkeypatch):
     wallet = "4Rzx78NeUNiGyjFz9MpZn2BjXUnJauR1zrwKwBhKXz2W"
     monkeypatch.setenv("STORE_SOLANA_CHECKOUT", "1")
-    monkeypatch.setenv("MY_STORE_URL", "http://localhost:8800")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("STORE_SOLANA_PRIMARY", "1")
+    monkeypatch.setenv("PAYMENT_MODE", "mock")
     monkeypatch.setenv("TBC_MODE", "mock")
     monkeypatch.setenv("SOLANA_WALLET_STORE_MAIN", wallet)
     monkeypatch.setenv("SOLANA_LAMPORTS_PER_GEL", "100000")
@@ -43,7 +45,7 @@ def test_tampered_merchant_terms_prevent_signing(demo, field, bad):
 
 
 @pytest.mark.parametrize(("env","bad"), [
-    ("MY_STORE_URL", "http://127.0.0.1:8000"),
+    ("STORE_SOLANA_PRIMARY", "0"),
     ("MY_STORE_URL", "https://shop.example"),
     ("TBC_MODE", "sandbox"),
     ("STORE_SOLANA_CHECKOUT", "0"),
@@ -116,6 +118,7 @@ def test_devnet_explicit_quote_consent(demo, monkeypatch):
     from agent.clients import ToolError
     from agent.loop import Session, ShoppingAgent
 
+    monkeypatch.setenv("SOLANA_DEMO_PAYER_WALLET", demo[1])
     sku, cid, qid = "NOT-PEN-SKU", "signed-cart", "exact-quote"
     total = {"currency": "GEL", "amount_minor": 9500}
     intent = {"id": "active", "state": {"status": "active"},
