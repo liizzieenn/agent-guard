@@ -28,6 +28,7 @@
 !ui/**
 !deploy/
 !deploy/run-web-demo.sh
+!deploy/run-cloudflare.sh
 **/.env
 **/.env.*
 **/.git

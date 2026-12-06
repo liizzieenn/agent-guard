@@ -1,10 +1,24 @@
 {
-  // Cloudflare (Workers Static Assets): „ყველაფრის“ საიტის სტატიკური ფრონტი (my-store/).
-  // ადრე wrangler საქაღალდეს თავად პოულობდა my-store/index.html-ით; გვერდს yvelaferi.html ჰქვია,
-  // ამიტომ საქაღალდე აქ პირდაპირაა მითითებული. Python სერვისები (API, აგენტი) აქ არ ეშვება: იხ. deploy/README.md.
+  // Cloudflare: მთავარი გვერდი Agent Guard-ია, უკან ეშვება „ყველაფერი“, „ჩქარა“ და Crypto Shop.
+  // Worker (cloudflare/worker.js) მოთხოვნებს ერთ კონტეინერს (Dockerfile.agentguard → deploy/run-cloudflare.sh) გადასცემს:
+  //   /  → Agent Guard   ·   /yvelaferi  ·   /chqara   ·   /crypto
+  // სჭირდება Workers Paid და secret ANTHROPIC_API_KEY. დეტალები: deploy/CLOUDFLARE.md
   "name": "agent-guard1",
+  "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": {
-    "directory": "./my-store"
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "name": "agent-guard1-app",
+      "class_name": "AgentGuardContainer",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile.agentguard" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "AGENT_GUARD", "class_name": "AgentGuardContainer" }]
+  },
+  "exports": {
+    "AgentGuardContainer": { "type": "durable-object", "storage": "sqlite" }
   }
 }
