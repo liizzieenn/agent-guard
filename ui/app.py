@@ -39,7 +39,7 @@ def main() -> None:
         st.Page("pages/subscriptions.py", title="ჩემი გამოწერები",
                 icon=":material/event_repeat:", visibility=member),
         st.Page("pages/security.py", title="უსაფრთხოება", icon=":material/shield_lock:"),
-        st.Page("pages/about.py", title="ჩვენ შესახებ", icon=":material/groups:"),
+        st.Page("pages/about.py", title="ჩვენ შესახებ", icon=":material/groups:", visibility=guest),
         st.Page("pages/account.py", title="ანგარიში", icon=":material/account_circle:", visibility=member),
         st.Page("pages/login.py", title="შესვლა", icon=":material/login:",
                 visibility=guest),
