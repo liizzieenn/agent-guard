@@ -8,7 +8,8 @@
     "render:submission": "remotion render Submission out/agent-guard-submission.mp4",
     "render:hackathon": "remotion render Hackathon out/agent-guard-hackathon.mp4",
     "render:demo2": "remotion render Demo2Min out/agent-guard-demo-2min.mp4",
-    "render:promo2": "remotion render HackPromo out/agent-guard-hack-promo.mp4"
+    "render:promo2": "remotion render HackPromo out/agent-guard-hack-promo.mp4",
+    "render:chill": "remotion render ChillPromo out/agent-guard-promo-v4.mp4"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-georgian": "^5.3.0",
