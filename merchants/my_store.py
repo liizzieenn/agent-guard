@@ -165,12 +165,9 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
         if quote_id not in quotes:
             raise ValueError(f"unknown quote {quote_id}")
         saved = quotes[quote_id]
-        try:
-            fresh = build_quote(quote_id, saved["items"], saved["quote"]["shipping"]["city"], saved["account"],
-                                saved["created"])
-        except StoreError:
-            return saved["quote"]  # მაღაზია არ პასუხობს: შენახული; გადახდისას adapter მაინც შეამოწმებს ჯამს
-        return saved["quote"] if fresh["quote_hash"] == saved["quote"]["quote_hash"] else fresh
+        # A cached amount is not evidence that stock, price, or a promotion still applies.
+        return build_quote(quote_id, saved["items"], saved["quote"]["shipping"]["city"], saved["account"],
+                           saved["created"])
 
     return mcp
 
