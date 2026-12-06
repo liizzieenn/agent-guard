@@ -5,6 +5,7 @@ import streamlit as st
 from ui import auth
 from ui.components.frame import frame
 from ui.components.header import home_link
+from ui.components.icons import icon
 from ui.markup import md
 from ui.state import current_user, sign_in
 
@@ -49,7 +50,9 @@ if current_user() is not None:
 
 with st.container(key="auth_page"):
     home_link()
-    md('<h1>შესვლა ან რეგისტრაცია</h1><p>გააგრძელე უსაფრთხო ყიდვა შენი წესებით.</p>')
+    md(f'<div class="ag-auth-head"><span class="ag-tag"><span class="chip">{icon("shield-check")}</span>'
+       'Agent Guard ანგარიში</span><h1>შესვლა ან რეგისტრაცია</h1>'
+       '<p>გააგრძელე უსაფრთხო ყიდვა შენი წესებით.</p></div>')
 with st.container(key="auth_card"):
     login_tab, register_tab = st.tabs(["შესვლა", "რეგისტრაცია"])
     with login_tab:

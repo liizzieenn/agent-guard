@@ -4,39 +4,59 @@
 /* cookie-ს ჩამწერი სკრიპტი (ui/components/frame.py): სრულდება, მაგრამ ადგილს არ იკავებს */
 .st-key-cookie_box { display: none; }
 
-/* ---- ცალკე შესვლის გვერდი ---- */
-.st-key-auth_page { max-width: 46rem; margin: 2rem auto 0; }
+/* ---- ცალკე შესვლის გვერდი: Axonix-ის hero (ტალღების ფონი, ტეგი, დიდი სათაური) + shadcn Card ფორმით ---- */
+.block-container:has(.st-key-auth_page) { max-width: 1340px; padding-top: 1.25rem; }
+.st-key-auth_page { position: relative; max-width: 40rem; margin: 0 auto; padding: 3rem 0 0; align-items: center; text-align: center; }
+.st-key-auth_page::before { content: ""; position: absolute; z-index: 0; top: -1.25rem; left: 50%; width: 100vw; height: 34rem;
+                            transform: translateX(-50%); pointer-events: none;
+                            background: url("/app/static/img/hero-bg-waves.png") center top / cover no-repeat;
+                            -webkit-mask-image: linear-gradient(#000 55%, transparent);
+                            mask-image: linear-gradient(#000 55%, transparent); }
+.st-key-auth_page > * { position: relative; z-index: 1; }
+.stApp:has(.st-key-auth_page) [data-testid="stHeader"] { display: none; }
+.st-key-auth_page .st-key-home_link { margin-bottom: 1.5rem; }
+.st-key-auth_page .st-key-home_link [data-testid="stPageLink"] { display: flex; justify-content: center; }
 .st-key-auth_page [data-testid="stHorizontalBlock"] { align-items: center; }
-.ag-auth-brand { color: var(--ag-blue-ink); font-size: .88rem; font-weight: 750; letter-spacing: .04em; }
-.st-key-auth_page h1 { margin: .55rem 0; padding: 0; color: var(--ag-ink); font-size: 1.8rem; }
-.st-key-auth_page p { color: var(--ag-muted); }
-.st-key-auth_card { max-width: 46rem; margin: 1.5rem auto; padding: 1rem 1.4rem 1.2rem;
-                    border: 1px solid var(--ag-border); border-radius: var(--ag-radius);
-                    background: var(--ag-card); box-shadow: var(--ag-shadow); }
+.ag-auth-brand { color: var(--ag-muted); font-size: .88rem; font-weight: 500; }
+.ag-auth-head { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.st-key-auth_page h1 { margin: 0; padding: 0; color: var(--ag-ink); font-size: 3rem; line-height: 1.15;
+                       font-weight: 600; letter-spacing: -.05em; }
+.st-key-auth_page p { margin: 0; color: var(--ag-muted); font-size: 1.125rem; letter-spacing: -.02em; }
+.st-key-auth_card { position: relative; z-index: 1; max-width: 30rem; margin: 2.5rem auto 4rem; padding: 1.5rem 1.5rem 1.25rem;
+                    border-radius: var(--ag-radius); background: var(--ag-card);
+                    box-shadow: var(--ag-line), 0 20px 50px rgba(10, 10, 10, .06); }
+.st-key-auth_card .stTabs [role="tablist"] { width: 100%; box-sizing: border-box; }
+.st-key-auth_card .stTabs [data-testid="stTab"] { flex: 1 1 0; justify-content: center; }
+.st-key-auth_card [data-testid="stForm"] { padding: .5rem 0 0; }
+.st-key-auth_card [data-testid="stCaptionContainer"] { text-align: center; }
+@media (max-width: 809px) {
+  .st-key-auth_page { padding-top: 4.5rem; }
+  .st-key-auth_page h1 { font-size: 2.25rem; }
+}
 
 /* ---- მარცხენა ზოლი: ვინ არის შესული ---- */
 .st-key-me { gap: .35rem; padding-bottom: .8rem; margin-bottom: .6rem; border-bottom: 1px solid var(--ag-border); }
 .st-key-me [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .ag-me { display: flex; align-items: center; gap: .6rem; min-width: 0; }
 .ag-me > div { min-width: 0; }
-.ag-me .n { font-weight: 700; color: var(--ag-ink); font-size: .92rem; }
+.ag-me .n { font-weight: 600; color: var(--ag-ink); font-size: .92rem; }
 .ag-me .e { color: var(--ag-muted); font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-avatar.sm { width: 2rem; height: 2rem; flex: 0 0 auto; font-size: .9rem; }
-.st-key-logout button { border: 0; background: transparent; padding: 0 .1rem; min-height: 0; color: var(--ag-muted);
-                        box-shadow: none; }
+.stApp .st-key-logout button { border: 0 !important; background: transparent !important; padding: 0 .1rem; min-height: 0;
+                              color: var(--ag-muted); box-shadow: none !important; }
 .st-key-logout button p { font-size: .82rem; }
 .st-key-logout button:hover { color: var(--ag-red); }
 
 /* ---- ანგარიში ---- */
-.ag-profile { display: flex; align-items: center; gap: 1rem; background: var(--ag-card); border: 1px solid var(--ag-border);
-              border-radius: var(--ag-radius); box-shadow: var(--ag-shadow); padding: 1.1rem 1.3rem; margin-bottom: .8rem; }
-.ag-profile .n { font-weight: 700; color: var(--ag-ink); font-size: 1.1rem; }
+.ag-profile { display: flex; align-items: center; gap: 1rem; background: var(--ag-card); border-radius: var(--ag-radius);
+              box-shadow: var(--ag-line); padding: 1.1rem 1.3rem; margin-bottom: .8rem; }
+.ag-profile .n { font-weight: 600; letter-spacing: -.03em; color: var(--ag-ink); font-size: 1.35rem; }
 .ag-profile .e { color: var(--ag-muted); font-size: .88rem; }
 .ag-note { color: var(--ag-muted); font-size: .9rem; margin-bottom: .7rem; }
-[class*="st-key-row_"], [class*="st-key-arow_"], [class*="st-key-srow_"] { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 12px;
+[class*="st-key-row_"], [class*="st-key-arow_"], [class*="st-key-srow_"] { background: var(--ag-card); box-shadow: var(--ag-line); border-radius: var(--ag-radius);
                          padding: .55rem .8rem; }
 [class*="st-key-row_"] [data-testid="stMarkdownContainer"],
 [class*="st-key-arow_"] [data-testid="stMarkdownContainer"], [class*="st-key-srow_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .ag-row { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
-.ag-row b { color: var(--ag-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-row b { color: var(--ag-ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-row span { display: flex; align-items: center; gap: .5rem; font-size: .78rem; color: var(--ag-muted); }

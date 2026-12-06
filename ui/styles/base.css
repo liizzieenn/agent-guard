@@ -1,51 +1,93 @@
 /* საფუძველი: ფერების ცვლადები, შრიფტები, გვერდის ფონი.
+   დიზაინი: Axonix-ის განლაგება + shadcn/ui „neutral" იერსახე (იგივე, რაც ~/agent-guard/web-ში).
    ყველა სხვა ფაილი მხოლოდ ამ ცვლადებს იყენებს — ფერის შესაცვლელად ეს ფაილი და .streamlit/config.toml. */
 
 :root {
-  /* ზედაპირები */
-  --ag-bg: #F8FAFC;
+  /* ზედაპირები (shadcn: background, card, muted, border) */
+  --ag-bg: #FFFFFF;
   --ag-card: #FFFFFF;
-  --ag-border: #E2E8F0;
-  --ag-shadow: 0 4px 20px rgba(0, 0, 0, .04);
-  --ag-shadow-hover: 0 10px 28px rgba(2, 132, 199, .12);
-  --ag-radius: 14px;
+  --ag-soft: #F5F5F5;                       /* muted / secondary */
+  --ag-border: #E5E5E5;
+  --ag-line: 0 0 0 1px rgba(10, 10, 10, .10);   /* shadcn Card-ის ring-1 ring-foreground/10 */
+  --ag-shadow: var(--ag-line);
+  --ag-shadow-hover: 0 0 0 1px rgba(10, 10, 10, .18), 0 6px 20px rgba(10, 10, 10, .06);
+  --ag-radius: 14px;                        /* rounded-xl */
+  --ag-radius-sm: 10px;                     /* rounded-lg: ღილაკები, ველები */
 
   /* ტექსტი */
-  --ag-ink: #0F172A;        /* სათაურები: Deep Trust Blue */
-  --ag-text: #1E293B;
-  --ag-muted: #64748B;
+  --ag-ink: #0A0A0A;        /* foreground */
+  --ag-text: #171717;
+  --ag-muted: #737373;      /* muted-foreground */
 
-  /* აქცენტები */
-  --ag-blue: #0284C7;       /* ინტერაქტიული ელემენტები */
-  --ag-blue-ink: #0369A1;
-  --ag-blue-soft: rgba(2, 132, 199, .08);
-  --ag-emerald: #10B981;    /* დადასტურებული შემოწმებები, აქტიური სერვისები */
-  --ag-emerald-ink: #047857;
-  --ag-emerald-soft: rgba(16, 185, 129, .10);
+  /* აქცენტი = shadcn primary (შავი). ძველი სახელები (--ag-blue…) დარჩა, რომ ყველა ფაილი ერთიანად შეიცვალოს */
+  --ag-primary: #171717;
+  --ag-primary-fg: #FAFAFA;
+  --ag-blue: #171717;
+  --ag-blue-ink: #0A0A0A;
+  --ag-blue-soft: #F5F5F5;
+
+  /* სტატუსები (shadcn-ის ტონებში) */
+  --ag-emerald: #16A34A;
+  --ag-emerald-ink: #15803D;
+  --ag-emerald-soft: #F0FDF4;
   --ag-amber: #D97706;
-  --ag-amber-soft: rgba(217, 119, 6, .10);
-  --ag-red: #DC2626;
-  --ag-red-soft: rgba(220, 38, 38, .08);
+  --ag-amber-soft: #FFFBEB;
+  --ag-red: #DC2626;        /* destructive */
+  --ag-red-soft: #FEF2F2;
 
-  /* შრიფტები (ფაილები: ui/static/fonts, რეგისტრაცია: .streamlit/config.toml) */
-  --ag-font: "Noto Sans Georgian", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* შრიფტები: Geist ლათინურისთვის, Noto Sans Georgian ქართულისთვის (ui/static/fonts, .streamlit/config.toml) */
+  --ag-font: "Geist", "Noto Sans Georgian", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ag-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace, "Noto Sans Georgian";
 }
 
-.stApp { background: var(--ag-bg); }
+.stApp { background: var(--ag-bg); color: var(--ag-ink); -webkit-font-smoothing: antialiased; }
 .block-container { padding-top: 4.6rem; max-width: 1280px; }  /* ზემოთ მენიუს ადგილი */
 .stApp, .stApp button, .stApp input, .stApp textarea { font-family: var(--ag-font); }
+.stApp h1, .stApp h2, .stApp h3 { font-family: var(--ag-font); font-weight: 600; letter-spacing: -.04em; color: var(--ag-ink); }
 
 /* ტექნიკური მეტამონაცემები: ფასები, id-ები, რეჟიმები */
 .ag-mono, .ag-num, .stApp code { font-family: var(--ag-mono); }
 .ag-num { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.stApp code { background: #F1F5F9; color: var(--ag-ink); border-radius: 6px; padding: .05rem .35rem; font-size: .82em; }
+.stApp code { background: var(--ag-soft); color: var(--ag-ink); border-radius: 6px; padding: .05rem .35rem; font-size: .82em; }
 
 .ag-muted { color: var(--ag-muted); font-size: .9rem; }
 
 /* სექციის პატარა სათაური (მანდატი, სერვისები) */
-.ag-h { font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+.ag-h { font-size: .75rem; font-weight: 500; letter-spacing: .02em; text-transform: uppercase;
         color: var(--ag-muted); margin: .1rem 0 .55rem; }
 
 /* SVG ხატულა (ui/components/icons.py): ზომა ტექსტის მიხედვით, ფერი color-იდან */
 .ag-ico { width: 1.15em; height: 1.15em; flex: 0 0 auto; vertical-align: -.2em; }
+
+/* Axonix-ის „ტეგი": თეთრი outline badge შავი ფარის ჩიპით (landing, შესვლა, გვერდების სათაურები) */
+.ag-tag { display: inline-flex; align-items: center; gap: .5rem; height: 2.25rem; padding: 0 .9rem 0 .3rem;
+          border-radius: 999px; background: var(--ag-card); box-shadow: var(--ag-line);
+          font-size: .9rem; font-weight: 500; color: var(--ag-ink); letter-spacing: -.01em; white-space: nowrap; }
+.ag-tag .chip { display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: 999px;
+                background: var(--ag-primary); color: var(--ag-primary-fg); }
+.ag-tag .chip .ag-ico { width: .95rem; height: .95rem; }
+
+/* Axonix/shadcn ღილაკი HTML ბმულებისთვის (st.button-ის სტილი: chrome.css) */
+.ag-btn, .ag-btn:visited { display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+                           height: 3.5rem; min-width: 10rem; padding: 0 1.5rem; border-radius: var(--ag-radius-sm);
+                           background: var(--ag-primary); color: var(--ag-primary-fg) !important;
+                           font-size: 1rem; font-weight: 500; text-decoration: none !important;
+                           transition: background .2s ease; overflow: hidden; }
+.ag-btn:hover { background: #2A2A2A; color: var(--ag-primary-fg) !important; }
+.ag-btn.outline, .ag-btn.outline:visited { background: var(--ag-card); color: var(--ag-ink) !important;
+                                           box-shadow: inset 0 0 0 1px var(--ag-border); }
+.ag-btn.outline:hover { background: var(--ag-soft); color: var(--ag-ink) !important; }
+.ag-btn.sm { height: 2.5rem; min-width: 0; padding: 0 1rem; font-size: .9rem; }
+/* Axonix-ის „rolling" წარწერა: hover-ზე ტექსტი ზემოთ გადადის და ქვემოდან იგივე ამოდის */
+.ag-btn .roll { display: inline-block; position: relative; transition: transform .35s cubic-bezier(.4, 0, .2, 1); }
+.ag-btn .roll::after { content: attr(data-t); position: absolute; left: 0; top: 160%; white-space: nowrap; }
+.ag-btn:hover .roll { transform: translateY(-160%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-btn .roll { transition: none; }
+  .ag-btn:hover .roll { transform: none; }
+}
+
+/* ტექსტის ბმულები: shadcn-ის ნეიტრალური (ლურჯის ნაცვლად) */
+.stApp [data-testid="stMarkdownContainer"] a:not(.ag-btn):not(.ag-landing-try):not(.ag-landing) {
+  color: var(--ag-ink); text-decoration: underline; text-decoration-color: #A3A3A3; text-underline-offset: 3px; }

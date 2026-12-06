@@ -1,33 +1,35 @@
 /* მარცხენა ზოლი: „ახალი საუბარი", ისტორია, სისტემის მდგომარეობა. ui/components/sidebar.py
+   იერსახე: shadcn Sidebar (ნაცრისფერი ფონი, აქტიური ელემენტი = თეთრი ring-ით).
    .st-key-hist_on_…  გახსნილი საუბარი   .st-key-hist_off_…  დანარჩენი */
 
-[data-testid="stSidebar"] { border-right: 1px solid var(--ag-border); }
+[data-testid="stSidebar"] { background: #FAFAFA; border-right: 1px solid var(--ag-border); }
 
-/* ---- ახალი საუბარი ---- */
-.st-key-new_chat button { border-radius: 12px; border: 1px solid rgba(2, 132, 199, .35); background: var(--ag-card);
-                          color: var(--ag-blue-ink); font-weight: 600; margin-bottom: .6rem; }
-.st-key-new_chat button:hover { border-color: var(--ag-blue); color: var(--ag-blue); box-shadow: var(--ag-shadow-hover); }
+/* ---- ახალი საუბარი: shadcn default ღილაკი ---- */
+.st-key-new_chat button { border-radius: var(--ag-radius-sm); border: 0; background: var(--ag-primary) !important;
+                          color: var(--ag-primary-fg) !important; font-weight: 500; margin-bottom: .6rem; }
+.st-key-new_chat button:hover { background: #2A2A2A !important; }
+.st-key-new_chat button p, .st-key-new_chat button span { color: var(--ag-primary-fg) !important; }
 
 /* ---- ისტორია ---- */
-[class*="st-key-hist_"] { gap: .15rem; padding: .45rem .55rem .55rem !important; border-radius: 10px; border: 1px solid transparent;
+[class*="st-key-hist_"] { gap: .15rem; padding: .5rem .6rem .55rem !important; border-radius: var(--ag-radius-sm);
                           transition: background .15s ease; }
-[class*="st-key-hist_"]:hover { background: #F1F5F9; }
-[class*="st-key-hist_on_"] { background: var(--ag-blue-soft); border-color: rgba(2, 132, 199, .22); }
-[class*="st-key-hist_"] button { border: 0; background: transparent; padding: 0; min-height: 0; justify-content: flex-start;
-                                 box-shadow: none; color: var(--ag-text); }
-[class*="st-key-hist_"] button p { text-align: left; font-size: .9rem; font-weight: 600; line-height: 1.35; }
-[class*="st-key-hist_"] button:hover { color: var(--ag-blue); }
+[class*="st-key-hist_"]:hover { background: #F0F0F0; }
+[class*="st-key-hist_on_"] { background: var(--ag-card); box-shadow: var(--ag-line); }
+[class*="st-key-hist_"] button { border: 0 !important; background: transparent !important; padding: 0; min-height: 0 !important;
+                                 justify-content: flex-start; box-shadow: none !important; color: var(--ag-text); }
+[class*="st-key-hist_"] button p { text-align: left; font-size: .9rem; font-weight: 500; line-height: 1.35; }
+[class*="st-key-hist_"] button:hover { color: var(--ag-ink); }
 /* Streamlit markdown-ს უარყოფითი ქვედა margin აქვს: აქ ვაუქმებთ, რომ სტატუსი ჩარჩოში ჩაეტიოს */
 [class*="st-key-hist_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .ag-hist-meta { display: flex; align-items: center; gap: .5rem; font-size: .74rem; color: var(--ag-muted); }
-.ag-hist-meta .ag-pill { font-size: .68rem; padding: .05rem .45rem; }
+.ag-hist-meta .ag-pill { font-size: .68rem; height: 1.15rem; padding: 0 .45rem; }
 .ag-hist-empty { color: var(--ag-muted); font-size: .86rem; padding: .2rem 0; }
 
 /* ---- სისტემის მდგომარეობა: ერთი ხაზი ---- */
 .st-key-health { margin-top: 1.2rem; padding-top: .9rem; border-top: 1px solid var(--ag-border); gap: .25rem; }
 .ag-health { display: flex; align-items: center; gap: .55rem; font-size: .84rem; color: var(--ag-muted); }
-.ag-health.down { color: var(--ag-red); font-weight: 600; }
+.ag-health.down { color: var(--ag-red); font-weight: 500; }
 .ag-health-item { font-size: .8rem; color: var(--ag-muted); padding-left: 1.1rem; }
-.ag-dot { flex: 0 0 auto; width: .55rem; height: .55rem; border-radius: 50%; }
-.ag-dot.ok { background: var(--ag-emerald); box-shadow: 0 0 0 3px rgba(16, 185, 129, .16), 0 0 8px rgba(16, 185, 129, .65); }
+.ag-dot { flex: 0 0 auto; width: .5rem; height: .5rem; border-radius: 50%; }
+.ag-dot.ok { background: var(--ag-emerald); box-shadow: 0 0 0 3px rgba(22, 163, 74, .15); }
 .ag-dot.down { background: var(--ag-red); box-shadow: 0 0 0 3px rgba(220, 38, 38, .14); }
