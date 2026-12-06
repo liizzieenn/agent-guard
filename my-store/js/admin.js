@@ -28,7 +28,7 @@ async function startAdmin() {
     gate.hidden = false;
     gate.innerHTML = user
       ? `<h1>წვდომა არ გაქვს</h1><p class="muted">ეს გვერდი მხოლოდ ადმინისთვისაა. შენ შესული ხარ როგორც ${escapeHtml(user.name)}.</p>
-         <a class="primary-button inline" href="index.html">მაღაზიაში დაბრუნება</a>`
+         <a class="primary-button inline" href="yvelaferi.html">მაღაზიაში დაბრუნება</a>`
       : `<h1>ადმინ პანელი</h1><p class="muted">გასაგრძელებლად შედი ადმინის ანგარიშით.</p>
          <a class="primary-button inline" href="account.html?next=admin.html">შესვლა</a>`;
     return;

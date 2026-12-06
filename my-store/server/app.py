@@ -2,7 +2,7 @@
 
     .venv/bin/python -m uvicorn server.app:create_app --factory --reload
 
-API მისამართები /api-ზეა, გვერდები (index.html, account.html, admin.html) ამავე სერვერიდან იხსნება.
+API მისამართები /api-ზეა, გვერდები (yvelaferi.html, account.html, admin.html) ამავე სერვერიდან იხსნება.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from .payments import build_provider
 from .solana_pay import StoreSolana
 from .security import LoginThrottle, hash_password, verify_password
 
-PAGES = ("index.html", "account.html", "admin.html", "payment-result.html")
+PAGES = ("yvelaferi.html", "account.html", "admin.html", "payment-result.html")
 RENEWAL_INTERVAL_SECONDS = 3600
 
 log = logging.getLogger("store")
@@ -133,7 +133,7 @@ def create_app(settings: Optional[Settings] = None, payment_provider=None, solan
     def page(name: str):
         return lambda: FileResponse(STORE_DIR / name, headers={"Cache-Control": "no-cache"})
 
-    app.get("/", include_in_schema=False)(page("index.html"))
+    app.get("/", include_in_schema=False)(page("yvelaferi.html"))
     for name in PAGES:
         app.get(f"/{name}", include_in_schema=False)(page(name))
     return app
