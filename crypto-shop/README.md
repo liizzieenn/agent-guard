@@ -4,6 +4,8 @@
 
 ## გაშვება
 
+პროექტის ძირიდან `bash scripts/run_all.sh` ამ აპსაც გაუშვებს. მხოლოდ ცალკე გასაშვებად:
+
 ```bash
 cd crypto-shop
 ../.venv/bin/python -m uvicorn server.app:create_app --factory --reload --port 8011

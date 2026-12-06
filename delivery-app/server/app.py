@@ -1,7 +1,7 @@
 """„ჩქარა“: საჭმლისა და პროდუქტების მიტანა + ტაქსის გამოძახება (დემო საიტი, ცალკე პროგრამა).
 
 გაშვება (delivery-app/ ფოლდერიდან):
-    python -m uvicorn server.app:create_app --factory --port 8010   (8001 Mandate-ს უკავია)
+    python -m uvicorn server.app:create_app --factory --port 8012   (8001 Mandate-ს უკავია)
 
 გარემოს ცვლადები:
     CHQARA_DB            ბაზის ფაილი (ნაგულისხმევად data/chqara.sqlite3)

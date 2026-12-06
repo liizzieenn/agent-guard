@@ -142,16 +142,18 @@ For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignore
 
 On Windows, create the virtual environment with `py -3.11 -m venv .venv`, activate with `& .\.venv\Scripts\Activate.ps1`, install the same requirements, and copy the template with `Copy-Item .env.example .env`. Set the same variables via PowerShell’s `$env:NAME` syntax and run [`.\scripts\run_all.ps1`](scripts/run_all.ps1).
 
-### Optional catalogs: Delivery and Crypto Shop
+### All three stores start with Agent Guard
 
-The main launcher does not start these catalogs. From the project root with the virtual environment active, run each command in its own terminal:
+The macOS/Linux and Windows launchers start these local test apps together:
 
-```bash
-(cd delivery-app && python -m uvicorn server.app:create_app --factory --host 127.0.0.1 --port 8012)
-(cd crypto-shop && python -m uvicorn server.app:create_app --factory --host 127.0.0.1 --port 8011)
-```
+| App | Local URL |
+| --- | --- |
+| Agent Guard | http://127.0.0.1:8501/ |
+| Yvelaferi | http://127.0.0.1:8000/ |
+| Crypto Shop | http://127.0.0.1:8011/ |
+| Delivery | http://127.0.0.1:8012/ |
 
-Open [Delivery](http://127.0.0.1:8012/) or [Crypto Shop](http://127.0.0.1:8011/). These are local URLs on the machine running the apps, not public deployments. Agent Guard already uses these defaults for catalog search. If you change a port, update `DELIVERY_CATALOG_URL` or `CRYPTO_CATALOG_URL` accordingly.
+Agent Guard already uses these defaults for catalog search. No separate terminals are needed. These apps are not public deployments. Press **Ctrl+C** to stop the stack.
 
 ### Solana Devnet in the main checkout
 
