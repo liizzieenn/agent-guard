@@ -590,7 +590,7 @@ def test_guest_gets_content_landing_and_separate_auth_page():
     at.run()
     assert "login_submit" not in keys(at) and "new_chat" not in keys(at)
     assert {"landing_demo_toggle", "landing_demo_replay"} <= keys(at)
-    assert "დემო საუბრია სიმულირებული" in page(at) and "შენ ადგენ წესებს. აგენტი ყიდულობს." in page(at)
+    assert "რა არის რეალური და რა არის სატესტო?" in page(at) and "შენ ადგენ წესებს. აგენტი ყიდულობს." in page(at)
     assert any("სცადე" in item.value for item in at.markdown)
     assert any(link.label == "Agent Guard" for link in at.page_link)
 
@@ -641,27 +641,22 @@ def test_guest_landing_demo_animates_conversation_without_agent():
     at.run()
     text = page(at)
     assert all(part in text for part in (
-        "ჩემი სტანდარტული ყავა", "ჩემი ჩვეულებრივი ყავა",
-        "არაბიკა, 250 გ", "პროდუქტის პრეფერენციები აგენტს შეუძლია დაიმახსოვროს",
-        "ერთი დასტური ძებნამდე", "დემო საუბრია სიმულირებული",
-        "Agent Guard-ში ინახება", "თანხას არ ჩამოჭრის",
+        "09:00", "ავტომატურად არ გაიგზავნება", "შენახული გეგმა",
+        'id="how-it-works"', 'href="#how-it-works"', 'href="login"',
     ))
-    assert {"landing_scenario_coffee", "landing_scenario_clothing",
-            "landing_scenario_subscription"} <= keys(at)
+    assert 'class="ag-touch-cup"' not in text
+    assert "ag-hand--robot" in text and "ag-hand--human" in text
+    assert {"landing_scenario_coffee", "landing_scenario_refund", "landing_scenario_solana"} <= keys(at)
     assert at.session_state["agent"] is None
 
-    at.button(key="landing_scenario_clothing").click().run()
-    assert at.session_state["landing_demo_scenario"] == "clothing"
-    assert "ქურთუკი 239₾" in page(at) and "ცალკე არჩევანის გარეშე" in page(at)
+    at.button(key="landing_scenario_refund").click().run()
+    assert at.session_state["landing_demo_scenario"] == "refund"
+    assert "მოთხოვნა ჯერ დაბრუნებას არ ნიშნავს" in page(at)
     assert at.session_state["agent"] is None
 
-    at.button(key="landing_scenario_subscription").click().run()
-    assert at.session_state["landing_demo_scenario"] == "subscription"
-    text = page(at)
-    assert "ყავის ყოველთვიური მიწოდება და მიტანის წევრობა" in text
-    assert "ყავა 20₾ თვეში, წევრობა 9.99₾ თვეში" in text
-    assert "გეგმები შენახულია" in text and "მაღაზიაში არც გამოწერა გააქტიურებულა" in text
-    assert "მომხმარებლის მაგალითია და არა მაღაზიის შეთავაზება" in text
+    at.button(key="landing_scenario_solana").click().run()
+    assert at.session_state["landing_demo_scenario"] == "solana"
+    assert "Devnet ტრანზაქციას გადაამოწმებს" in page(at)
     assert at.session_state["agent"] is None
 
     at.button(key="landing_demo_toggle").click().run()
