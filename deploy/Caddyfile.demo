@@ -1,0 +1,11 @@
+{$AGENT_PUBLIC_HOST} {
+    basic_auth {
+        {$AGENT_DEMO_USER} {$AGENT_DEMO_PASSWORD_HASH}
+    }
+    reverse_proxy app:8501
+}
+{$STORE_PUBLIC_HOST} {
+    @admin path /api/admin /api/admin/* /admin /admin/* /admin.html
+    respond @admin 404
+    reverse_proxy app:8000
+}

@@ -22,6 +22,10 @@ Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-c
 
 **Evidence from an earlier checkout rehearsal:** [Confirmed Solana Devnet transaction](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet). The demo mapped ₾8 to **800,000 lamports (0.0008 test SOL)** at a fixed test rate, not a market exchange rate. The link is evidence of test settlement, not a refund or a live bank charge.
 
+## Private ChatGPT plugin
+
+The [Agent Guard MCP plugin](chatgpt_plugin/README.md) searches the public Yvelaferi catalog and opens an Agent Guard draft from a product card. Payment and refund controls stay in Agent Guard, not in the plugin.
+
 ## Verified payment tests
 
 All three payment flows are implemented and passed targeted automated checks on the [tested code revision](https://github.com/liizzieenn/agent-guard/commit/0ef324b). The suites below use test fixtures; running them does not send a transfer or charge a card.

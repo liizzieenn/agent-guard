@@ -1358,6 +1358,20 @@ class ShoppingAgent:
                            {"role": "assistant", "content": reply}])
         return reply
 
+    async def start_plugin_checkout(self, s: Session, sku: str) -> str:
+        """Open a draft only after a user's explicit click in Agent Guard."""
+        from common.plugin_handoff import plugin_sku
+
+        if not plugin_sku(sku):
+            raise ToolError("ნივთის ბმული არასწორია.")
+        old = s.selected_offer
+        s.selected_offer = ("store_main", sku)
+        try:
+            return await self.start_selected_checkout(s, "store_main", sku)
+        except Exception:
+            s.selected_offer = old
+            raise
+
     async def start_selected_checkout(self, s: Session, mid: str, sku: str) -> str:
         """A deliberate UI purchase intent opens a draft, never a payment."""
         key = (mid, sku)

@@ -1,0 +1,7 @@
+{"products":[
+ {"id":2,"name":"ჰაკათონის ჰუდი","category":"ტანსაცმელი","price_minor":8500,"stock":null,"is_active":true,"images":["images/products/hoodie-1.jpg"]},
+ {"id":3,"name":"თერმოსი","category":"აქსესუარები","price_minor":3500,"stock":null,"is_active":true,"images":["images/products/thermos-1.jpg"]},
+ {"id":4,"name":"ჩანთა","category":"აქსესუარები","price_minor":3000,"stock":null,"is_active":true,"images":["images/products/tote-bag-1.jpg"]},
+ {"id":5,"name":"ბლოკნოტი","category":"საკანცელარიო","price_minor":1500,"stock":null,"is_active":true,"images":["images/products/notebook-1.jpg"]},
+ {"id":6,"name":"კალამი","category":"საკანცელარიო","price_minor":300,"stock":null,"is_active":true,"images":["images/products/pen-1.jpg"]}
+]}

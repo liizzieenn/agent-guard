@@ -16,6 +16,7 @@ from ui.components.frame import frame
 from ui.components.header import hero, steps_bar
 from ui.components.icons import icon
 from ui.components.mandate import voucher
+from ui.components.plugin_checkout import capture_plugin_offer, plugin_checkout_panel
 from ui.components.product_recommendations import product_recommendations
 from ui.components.quick_replies import display_reply, quick_replies
 from ui.format import tbilisi_time
@@ -139,8 +140,10 @@ def archived(chat_id: str) -> None:
     conversation(saved.messages, saved.session, None)
 
 
+capture_plugin_offer()
 frame()
 hero()
+plugin_checkout_panel()
 if st.session_state.get("view"):
     archived(st.session_state.view)
 else:
