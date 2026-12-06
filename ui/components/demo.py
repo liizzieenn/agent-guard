@@ -12,17 +12,18 @@ from ui.markup import esc, md
 from ui.state import act, friendly
 
 EXAMPLE = "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს"
-DEMO_ADDRESS = ("მიმღები: ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5. "
-                "გადახდა ბარათით წინასწარ.")
-# (key, სათაური, აღწერა, მესიჯი, ბანკმა უარყოს?)
-SCENARIOS = [
-    ("demo_full", "სრული ყიდვა", "აგენტი ქურთუკს ყიდულობს, Firewall გზაში საეჭვო პროდუქტს ბლოკავს",
-     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
-    ("demo_budget", "ბიუჯეტს აჭარბებს", "ბიუჯეტი 230₾-ია: 239₾-იან ქურთუკზე აგენტი ჯერ თქვენ გეკითხებათ",
-     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 230₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
-    ("demo_decline", "ბანკი უარყოფს", "ბანკი გადახდას უარყოფს (არასაკმარისი თანხა). ფული არ ჩამოიჭრება",
-     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", True),
-]
+# (widget key, title, short description, prompt)
+SCENARIOS = (
+    ("demo_shop", "შოპინგი", "შეადარე ბავშვის ზამთრის ქურთუკები 250 ₾-მდე.",
+     "შვილს ზამთრის ქურთუკი მინდა, 128 ზომა. ბიუჯეტი მიტანიანად 250 ₾ მაქვს. "
+     "მაჩვენე ვარიანტები და შეკვეთამდე მკითხე."),
+    ("demo_food", "საჭმლისა და ყავის შეკვეთა", "ერთი კაპუჩინო და კრუასანი, მიტანიანად 25 ₾-მდე.",
+     "ერთი კაპუჩინო და ერთი კრუასანი მინდა. მიტანიანად მაქსიმუმ 25 ₾ მაქვს. "
+     "თუ ხელმისაწვდომია, შემომთავაზე ვარიანტი და შეკვეთამდე მკითხე."),
+    ("demo_subscription", "ფილმების ან მუსიკის გამოწერა", "დაგეგმე ყოველთვიური გამოწერა გააქტიურების გარეშე.",
+     "მინდა ფილმების სტრიმინგის ყოველთვიური გეგმა, მაქსიმუმ 25 ₾ თვეში. "
+     "დამეხმარე, შევარჩიო პირობები. თუ ფასი უცნობია, მკითხე. არაფერი გაააქტიურო."),
+)
 PRICE_SHOCK = {"merchant_id": "store_b", "sku": "B02", "amount_minor": 28900}  # „ლაგოდეხი" 239₾ → 289₾
 
 
@@ -64,13 +65,13 @@ def welcome(agent) -> None:
     md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2>'
        '<p>დაწერეთ ჩვეულებრივ ქართულად ან აირჩიეთ სცენარი. აგენტი არაფერს გადაიხდის თქვენი დასტურის გარეშე.</p></div>')
     cols = st.columns(len(SCENARIOS), gap="medium")
-    for i, (col, (key, label, note, text, decline)) in enumerate(zip(cols, SCENARIOS), 1):
+    for i, (col, (key, label, note, text)) in enumerate(zip(cols, SCENARIOS), 1):
         with col, st.container(key=f"sc_{key}"):
             md(f'<div class="ag-sc-n">{i}</div><div class="ag-sc-t">{esc(label)}</div>'
                f'<div class="ag-sc-d">{esc(note)}</div>')
             if st.button("დაწყება →", key=key, width="stretch", type="primary" if i == 1 else "secondary"):
-                start_scenario(agent, text, decline)
-    md('<div class="ag-or">ან სცადეთ მაგალითი</div>')
+                act(agent.send, text, user_text=text)
+    md('<div class="ag-or">ან სცადეთ სწრაფი მაგალითი</div>')
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         if st.button(EXAMPLE, key="example", width="stretch"):

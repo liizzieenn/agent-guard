@@ -75,7 +75,7 @@ def test_start_page():
     at = app_with("x")
     assert not at.exception
     assert "example" in keys(at)
-    assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_full", "demo_budget", "demo_decline"} <= keys(at)
+    assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
 
 
 def test_full_flow_with_ask_human():
@@ -368,7 +368,7 @@ def app_script(steps: list) -> AppTest:
 
 def test_demo_buttons_on_start():
     at = app_with("x")
-    assert {"demo_full", "demo_budget", "demo_decline"} <= keys(at)
+    assert {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
     assert "demo_shock" not in keys(at)
     assert all(element.label != "დემოს პარამეტრები" for element in at.get("expander"))
     assert "ag-workspace-bar" in page(at) and "მთავარ გვერდზე" in page(at)
@@ -378,11 +378,11 @@ def test_demo_buttons_on_start():
 def test_demo_full_then_refund_button():
     at = app_script(script("ნაყიდია.", INTENT)[1:] + [
         [("request_refund", {"reason_code": "size_mismatch"})], "239₾ დაგიბრუნდებათ."])
-    at.button(key="demo_full").click().run()
+    at.button(key="demo_shop").click().run()
     assert at.chat_message[0].markdown[0].value.startswith("შვილს ზამთრის ქურთუკი")
     at.button(key="intent_yes").click().run()
     assert "გადახდილია" in page(at) and "refund_ask" in keys(at)
-    assert "demo_full" not in keys(at)  # სცენარი მხოლოდ ახალ საუბარში
+    assert "demo_shop" not in keys(at)  # სცენარი მხოლოდ ახალ საუბარში
 
     at.button(key="refund_ask").click().run()
     assert not at.exception and not at.error
@@ -393,8 +393,22 @@ def test_demo_full_then_refund_button():
 
 def test_demo_decline_scenario():
     at = app_script(script("ბანკმა გადახდა უარყო, სცადეთ სხვა ბარათი.", INTENT)[1:])
-    at.button(key="demo_decline").click().run()
+    from ui.components.demo import demo_decline
+
+    demo_decline(at.session_state["agent"])
+    at.button(key="demo_shop").click().run()
     at.button(key="intent_yes").click().run()
     assert not at.exception
     text = page(at)
     assert "გადახდილია" not in text and "ბანკმა უარყო" in text
+
+
+@pytest.mark.parametrize(("key", "prompt"), [
+    ("demo_food", "ერთი კაპუჩინო"),
+    ("demo_subscription", "ფილმების სტრიმინგის"),
+])
+def test_daily_examples_open_normal_chat(key, prompt):
+    at = app_script(["შემდეგი ნაბიჯი განვიხილოთ."])
+    at.button(key=key).click().run()
+    assert not at.exception
+    assert at.chat_message[0].markdown[0].value.find(prompt) >= 0
