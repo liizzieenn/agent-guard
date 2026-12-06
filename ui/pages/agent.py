@@ -48,8 +48,10 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
 
         def render_receipts(after: int) -> None:
             for position, receipt in anchored.get(after, []):
-                can_act = not outgoing and not s.pending and receipt_key(s.payment) == receipt["key"]
-                done_card(agent if can_act else None, s, receipt, key=f"card_done_{position}")
+                can_interact = not outgoing and not s.pending
+                can_act = can_interact and receipt_key(s.payment) == receipt["key"]
+                done_card(agent if can_act else None, s, receipt, key=f"card_done_{position}",
+                          repeat_agent=agent if can_interact else None)
 
         render_receipts(0)
         for index, (role, text) in enumerate(messages):
@@ -90,6 +92,9 @@ def live() -> None:
     queued = queued_chat_action()
     outgoing = queued[2] if queued else None
     agent = ss.agent
+    dismiss_repeat = getattr(agent, "dismiss_redundant_repeat_form", None)
+    if callable(dismiss_repeat):
+        dismiss_repeat(ss.session, ss.chat)
     # Keep this placeholder at a stable position. A leaf delta immediately replaces
     # the previous welcome block and all its children while the websocket stays busy.
     welcome_slot = st.empty()
@@ -103,10 +108,12 @@ def live() -> None:
         with body:
             if ss.error and not queued:
                 st.error(ss.error)
-    budget_confirmation = (ss.session.pending or {}).get("kind") == "budget_confirm"
-    placeholder = "მაწყობს / არ მაწყობს" if budget_confirmation else "რა გინდათ იყიდოთ?"
-    st.chat_input(placeholder, key="agent_message_input", on_submit=_submit_chat,
-                  disabled=agent is None or (bool(ss.session.pending) and not budget_confirmation) or bool(queued))
+    confirmation_prompt = {
+        "budget_confirm": "მაწყობს / არ მაწყობს",
+        "repeat_confirm": "კი, ვიყიდო / არა",
+    }.get((ss.session.pending or {}).get("kind"))
+    st.chat_input(confirmation_prompt or "რა გინდათ იყიდოთ?", key="agent_message_input", on_submit=_submit_chat,
+                  disabled=agent is None or (bool(ss.session.pending) and not confirmation_prompt) or bool(queued))
     if queued:
         fn, args, visible = queued
         with body:

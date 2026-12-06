@@ -103,9 +103,11 @@ def test_repeat_does_not_pay_if_prior_details_or_sandbox_cannot_be_verified(repe
         guard.create_cart.return_value["cart"] = signed
     elif change == "other_selected":
         s.selected_offer = ("store_main", "MS-4")
-    assert "არ გაფორმებულა" in (reply := request(agent, s)) or "არაფერი შემიკვეთავს" in reply
+    text = "იგივე მიყიდე" if change == "other_selected" else "კაი მეორე მინდა ეგეთი თერმოსი ზუსტად, იყიდე"
+    assert "არ გაფორმებულა" in (reply := request(agent, s, text)) or "არაფერი შემიკვეთავს" in reply
     guard.pay.assert_not_called()
-    assert s.payment["order_id"] == "№1001" and s.intent["id"] == "old_intent" and s.pending is None
+    assert s.payment["order_id"] == "№1001" and s.intent["id"] == "old_intent"
+    assert ((s.pending or {}).get("kind") == "repeat_confirm") if change == "price" else s.pending is None
 
 
 @pytest.mark.parametrize("text", ["იგივე იყიდე?", "იგივე იყიდე მაგრამ 2 ცალი", "არ იყიდო იგივე",
@@ -123,8 +125,10 @@ def test_repeat_from_chat_app_places_new_receipt_without_opening_form(tmp_path, 
 
     monkeypatch.setenv("AGENT_GUARD_DB", str(tmp_path / "repeat-checkout.db"))
     user = auth.register("სატესტო", "repeat@example.ge", "Local-Checkout-123")
-    agent, guard, s, *_ = repeat
+    agent, guard, s, _, product, _ = repeat
     s.user_id = s.intent["user_id"] = user.id
+    product["title_ka"] = s.carts["old_cart"]["items"][0]["title_ka"] = "კალამი"
+    s.intent["constraints"]["item_hints"]["product_details_hash"] = _detail_hash(product)
     s.remember_delivery = False
     monkeypatch.setattr(state.store_accounts, "tokens", lambda _: dict(s.store_accounts))
     at = AppTest.from_file(APP, default_timeout=30)
@@ -134,8 +138,14 @@ def test_repeat_from_chat_app_places_new_receipt_without_opening_form(tmp_path, 
     at.session_state["session"] = s
     at.session_state["chat"] = [("user", "მინდა თერმოსი"), ("assistant", "გადახდა შესრულდა."),
                                ("user", "მადლობა"), ("assistant", "არაფრის.")]
+    message = "მეორე მიყიდე იგივე კალამი ზუსტად"
+    from agent.loop import PENDING_TEXT
+    s.pending = {"kind": "checkout_details", "merchant_id": "store_main", "sku": "MS-3"}
+    at.session_state["chat"] += [("user", message), ("assistant", PENDING_TEXT["checkout_details"])]
     at.run()
-    message = "ზუსტად იგივე მინდა, იყიდე"
+    assert s.pending is None and not at.chat_input[0].disabled
+    guard.pay.assert_not_called()
+
     at.chat_input[0].set_value(message).run()
     assert not at.exception and not at.error
     rendered = page(at)
@@ -143,5 +153,22 @@ def test_repeat_from_chat_app_places_new_receipt_without_opening_form(tmp_path, 
     assert not any(key and key.startswith("checkout_details") for key in keys(at))
     assert "intent_yes" not in keys(at) and "card_pay" not in keys(at)
     saved = history.get_chat(user.id, at.session_state["chat_id"])
-    assert [item["after"] for item in saved.session.receipts] == [2, 6]
+    assert [item["after"] for item in saved.session.receipts] == [2, 8]
     guard.pay.assert_called_once()
+
+
+@pytest.mark.parametrize("text", ["იგივე მიყიდე", "ზუსტად იგივე თერმოსი შემიკვეთე",
+                                 "მეორე მიყიდე იგივე თერმოსი ზუსტად",
+                                 "მიყიდე კიდევ ერთი ზუსტად იგივე თერმოსი",
+                                 "გთხოვ, გაიმეორე ბოლო შეკვეთა"])
+def test_natural_reorder_commands_match_the_previous_item(repeat, text):
+    agent, _, s, *_ = repeat
+    assert agent._same_order_command(s, text)
+
+
+@pytest.mark.parametrize("text", ["იგივე კალამი მიყიდე", "არ მიყიდო იგივე", "იგივე მინდა",
+                                 "იგივე მიყიდე სხვა მისამართზე", "იგივე მიყიდე?", "იგივე მიყიდე ხვალ",
+                                 "ასეთი მიყიდე"])
+def test_natural_reorder_needs_an_explicit_matching_purchase_command(repeat, text):
+    agent, _, s, *_ = repeat
+    assert not agent._same_order_command(s, text)

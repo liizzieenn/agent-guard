@@ -48,6 +48,7 @@ from mandate.models import ShipTo
 
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
+from . import reorder_intent as reorder
 
 MAX_STEPS = 20
 THERMOS_QUESTION = "რა მოცულობის თერმოსი გინდათ და რა ბიუჯეტში? თუ მოცულობას მნიშვნელობა არ აქვს, მითხარით."
@@ -537,12 +538,28 @@ class ShoppingAgent:
                 return self._budget_question(s, offer)
             s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
             return reply
-        if self.checkout_forms and not s.pending and not had_card and self._same_order_command(s, text):
-            reply = await self._repeat_last_order(s)
-            s.recommendations.clear()
-            s.quick_offer_keys.clear()
-            s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
-            return reply
+        if self.checkout_forms and not had_card:
+            repeat_pending = s.pending and s.pending["kind"] == "repeat_confirm"
+            if repeat_pending:
+                if normalized in {"კი", "დიახ", "კი ვიყიდო", "ვადასტურებ", "მაწყობს", "იყიდე"} and "?" not in text:
+                    reply = await self.confirm_repeat_purchase(s, True, s.pending["quote_id"])
+                elif normalized in {"არა", "არ მაწყობს", "გააუქმე", "აღარ მინდა", "არა მადლობა"} or reorder.detect(text).action == "decline":
+                    reply = await self.confirm_repeat_purchase(s, False, s.pending["quote_id"])
+                elif reorder.is_candidate(text):
+                    s.pending = None
+                    reply = await self._handle_repeat_intent(s, text)
+                else:
+                    reply = "ნაჩვენები შეკვეთის დასადასტურებლად აირჩიეთ „კი, ვიყიდო“ ან „არა“."
+                if reply:
+                    s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+                    return reply
+            elif not s.pending and (self._same_order_command(s, text) or reorder.is_candidate(text)):
+                reply = await self._handle_repeat_intent(s, text)
+                if reply:
+                    s.recommendations.clear()
+                    s.quick_offer_keys.clear()
+                    s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+                    return reply
         s.recommendations.clear()
         if s.ui_note:
             text, s.ui_note = f"{s.ui_note}\n{text}", None
@@ -714,112 +731,286 @@ class ShoppingAgent:
 
     @staticmethod
     def _same_order_command(s: Session, text: str) -> bool:
-        """Only direct, tightly scoped commands can authorize a repeat; never an LLM tool."""
+        """Accept explicit repeat commands in either word order, bound to the previous item."""
         if not re.fullmatch(r'[ა-ჰ\s,.!„“"…]+', text.casefold()):
-            return False  # questions, numbers, links and modified requests do not authorize this path
+            return False  # no questions, numeric overrides, links or new terms
         words = " ".join(re.findall(r"[ა-ჰ]+", text.casefold())).replace("ტერმოს", "თერმოს")
-        if re.fullmatch(
-            r"(?:კაი |კარგი )?(?:ზუსტად )?იგივე (?:შეკვეთა )?(?:მინდა (?:და )?)?(?:იყიდე|შეუკვეთე)|"
-            r"(?:კაი |კარგი )?(?:იყიდე|შეუკვეთე) (?:კიდევ )?(?:ზუსტად )?იგივე(?: ნივთი| შეკვეთა)?|"
-            r"(?:კაი |კარგი )?(?:იგივე|ბოლო|წინა) შეკვეთა გაიმეორე|გაიმეორე (?:იგივე|ბოლო|წინა) შეკვეთა",
-            words,
-        ):
+        words = re.sub(r"^(?:კაი|კარგი|გთხოვ) ", "", words)
+        words = words.removesuffix(" გთხოვ")
+        if re.fullmatch(r"(?:იგივე|ბოლო|წინა) შეკვეთა გაიმეორე|გაიმეორე (?:იგივე|ბოლო|წინა) შეკვეთა", words):
             return True
         cart = s.carts.get((s.payment or {}).get("cart_id")) or {}
         items = cart.get("items") or []
         title = str(items[0].get("title_ka") or "") if len(items) == 1 else ""
         title = " ".join(re.findall(r"[ა-ჰ]+", title.casefold())).replace("ტერმოს", "თერმოს")
-        return bool(title and re.fullmatch(
-            rf"(?:კაი |კარგი )?(?:კიდევ ერთი|მეორე) მინდა (?:ეგეთი|იგივე|ასეთი) {re.escape(title)}(?: ზუსტად)? იყიდე"
-            rf"|(?:კაი |კარგი )?ზუსტად იგივე {re.escape(title)} მინდა იყიდე", words))
+        names = ["ნივთი", "შეკვეთა"]
+        if title:
+            names.append(re.escape(title))
+        reference = rf"იგივე(?: (?:{'|'.join(names)}))?"
+        if title:
+            reference += rf"|(?:ეგეთი|ასეთი) {re.escape(title)}"
+        same = rf"(?:ზუსტად )?(?:{reference})(?: ზუსტად)?"
+        verb = r"(?:იყიდე|მიყიდე|შემიძინე|შეუკვეთე|შემიკვეთე|შემომიკვეთე)"
+        again = r"(?:(?:მეორე|კიდევ ერთი|კიდევ) )?"
+        return bool(re.fullmatch(
+            rf"{again}{verb} {again}{same}|"
+            rf"{again}{same} (?:მინდა (?:და )?)?{verb}|"
+            rf"{again}მინდა {same} (?:და )?{verb}",
+            words,
+        ))
 
-    async def _repeat_last_order(self, s: Session) -> str:
-        """Re-check the previous signed single-item order and use a new mandate in local mock checkout."""
-        p, old = s.payment or {}, s.intent or {}
+    def dismiss_redundant_repeat_form(self, s: Session, visible_chat: list[tuple[str, str]]) -> None:
+        """Dismiss a legacy unsubmitted duplicate form, without replaying the old command."""
+        pending, payment = s.pending or {}, s.payment or {}
+        if (not self.checkout_forms or pending.get("kind") != "checkout_details"
+                or payment.get("status") not in ORDER_DONE or s.intent_status != "consumed"
+                or len(visible_chat) < 2 or visible_chat[-1] != ("assistant", PENDING_TEXT["checkout_details"])):
+            return
+        role, text = visible_chat[-2]
+        cart = s.carts.get(payment.get("cart_id")) or {}
+        items = cart.get("items") or []
+        if (role == "user" and len(items) == 1
+                and pending.get("sku") == items[0].get("sku")
+                and pending.get("merchant_id") == (cart.get("merchant") or {}).get("id")
+                and self._same_order_command(s, text)):
+            s.pending = None
+
+    @staticmethod
+    def _repeat_key(payment: dict) -> str | None:
+        return next((f"{field}:{payment[field]}" for field in ("payment_id", "cart_id", "order_id")
+                     if payment.get(field)), None)
+
+    def _repeat_receipts(self, s: Session) -> list[dict]:
+        entries = [row["payment"] for row in s.receipts if isinstance(row.get("payment"), dict)]
+        if s.payment:
+            entries.append(s.payment)
+        unique = {p.get("cart_id"): p for p in entries if p.get("cart_id")}
+        if s.payment and s.payment.get("cart_id") in unique:
+            current = s.payment["cart_id"]
+            unique[current] = unique.pop(current)
+        return [p for p in reversed(tuple(unique.values())) if p.get("status") in ORDER_DONE
+                and len((s.carts.get(p.get("cart_id")) or {}).get("items") or []) == 1]
+
+    async def _handle_repeat_intent(self, s: Session, text: str) -> str | None:
+        plan = reorder.detect(text)
+        receipts = self._repeat_receipts(s)
+        exact = self._same_order_command(s, text)
+        if plan.action == "decline":
+            return "კარგი, შეკვეთას არ გავიმეორებ."
+        if plan.action == "changed":
+            return "სხვა მისამართით ან გადახდის გზით ზუსტი გამეორება არ ხდება. არაფერი შემიკვეთავს."
+        if not receipts:
+            return "ამ საუბარში გასამეორებელი დასრულებული შეკვეთა ვერ ვიპოვე." if exact else None
+        if plan.action == "unclear":
+            return "რამდენი ცალი გსურთ ამ ახალ შეკვეთაში?"
+        titles = [s.carts[p["cart_id"]]["items"][0]["title_ka"] for p in receipts]
+        value_tokens = set(reorder.words(text).split())
+        scores = [sum(any(len(word) >= 3 and term[:4] == word[:4] for word in value_tokens)
+                      for term in reorder.title_tokens(title)) for title in titles]
+        max_score = max(scores, default=0)
+        matches = [i for i, score in enumerate(scores) if score == max_score and score] if max_score else []
+        sku_at = lambda index: s.carts[receipts[index]["cart_id"]]["items"][0]["sku"]
+        if len({sku_at(i) for i in matches}) > 1:
+            return "რომელი ნივთი იგულისხმეთ? აირჩიეთ შესაბამის ქვითარზე „იგივე კიდევ ვიყიდო“."
+        picked = matches[0] if matches else 0
+        if len({sku_at(i) for i in range(len(receipts))}) > 1 and not matches and not exact and "იგივე" not in value_tokens:
+            return "რომელი ნივთი გსურთ? შეგიძლიათ შესაბამის ქვითარზე დააჭიროთ „იგივე კიდევ ვიყიდო“."
+
+        if re.search(r"(?:მისამართ|ბარათ|ფერი|ზომა|კურიერ|მიტანა\s+სხვა|ხვალ|ზეგ|უფასო|შაბათს|კვირას)[ა-ჰ]*", text) and plan.action != "quote":
+            return "წინა შეკვეთას უცვლელი პირობებით ვიმეორებ. თუ სხვა პირობა გინდა, არაფერი შემიკვეთავს."
+        # Clear phrases/quantities take the fast path. The model handles the remaining Georgian phrasing,
+        # but exclusively as read-only interpretation; it cannot grant checkout authority.
+        semantic = not exact and (plan.action == "semantic"
+                                  or (not (matches or "იგივე" in value_tokens or plan.quantity is not None))
+                                  or (plan.quantity is None and any(t.startswith("ცალ") for t in value_tokens)))
+        if semantic:
+            latest = [{"receipt": i + 1, "title": title[:100]} for i, title in enumerate(titles[:6])]
+            if len(text) > 300 or re.search(r"\d{7,}", text):
+                return "შეკვეთის გასამეორებლად აირჩიეთ ქვითარი და მიუთითეთ რაოდენობა."
+            try:
+                data = await asyncio.to_thread(reorder.interpret_with_model, self.llm, text, latest)
+            except Exception:  # classification failure never starts an order
+                return "ზუსტად ვერ გავიგე, რა გსურთ გაიმეოროთ. აირჩიეთ ქვითარზე „იგივე კიდევ ვიყიდო“."
+            if data["action"] == "decline":
+                return "კარგი, შეკვეთას არ გავიმეორებ."
+            if data["action"] == "unrelated":
+                return None
+            n = data.get("receipt")
+            if data["action"] == "clarify" or (n is not None and (type(n) is not int or not 1 <= n <= len(latest))):
+                return "რომელი ნივთი და რამდენი ცალი გსურთ? ჯერ არაფერი შემიკვეთავს."
+            if n is not None:
+                proposed = n - 1
+                if matches and proposed not in matches:
+                    return "რომელი ნივთი იგულისხმეთ? ჯერ არაფერი შემიკვეთავს."
+                picked = proposed
+            parsed_qty = data.get("quantity")
+            if type(parsed_qty) is not int or not 1 <= parsed_qty <= 99:
+                parsed_qty = None
+            plan = reorder.RepeatIntent("quote" if plan.action == "quote" else data["action"],
+                                        plan.quantity or parsed_qty,
+                                        plan.total_quantity or data.get("quantity_means_total") is True,
+                                        plan.cap_minor)
+        key = self._repeat_key(receipts[picked])
+        qty = plan.quantity
+        if qty is not None and plan.total_quantity:
+            already = sum(s.carts[p["cart_id"]]["items"][0]["quantity"] for p in receipts
+                          if s.carts[p["cart_id"]]["items"][0]["sku"] == sku_at(picked))
+            qty -= already
+            if qty < 1:
+                return "ამ ნივთის თქვენ მიერ მითითებული საერთო რაოდენობა უკვე შეკვეთილია. დამატებით არაფერი შემიკვეთავს."
+        if plan.action == "quote":
+            return await self._repeat_last_order(s, receipt_key=key, requested_qty=qty, quote_only=True)
+        if plan.action not in {"buy", "semantic"} and not exact:
+            return None
+        bounded = reorder.bounded_command_prefix(text) if plan.cap_minor is not None and plan.direct else None
+        explicit_cap = plan.cap_minor if bounded and self._same_order_command(s, bounded) else None
+        if "თუ" in value_tokens and explicit_cap is None:
+            return "ეს დამატებითი პირობა ვერ დავადასტურე. არაფერი შემიკვეთავს."
+        return await self._repeat_last_order(
+            s, receipt_key=key, requested_qty=qty, cap_minor=plan.cap_minor,
+            preview=not (exact or explicit_cap is not None), explicit_same=exact,
+            source_explicit=bool(matches),
+        )
+
+    async def prepare_repeat_from_receipt(self, s: Session, receipt_key: str) -> str:
+        if s.pending:
+            return "ჯერ დაასრულეთ მიმდინარე შეკვეთა."
+        return await self._repeat_last_order(s, receipt_key=receipt_key, preview=True, source_explicit=True)
+
+    async def confirm_repeat_purchase(self, s: Session, approved: bool, quote_id: str | None = None) -> str:
+        p = s.pending or {}
+        if p.get("kind") != "repeat_confirm" or not quote_id or p.get("quote_id") != quote_id:
+            return "ეს შეთავაზება აღარ არის აქტიური. არაფერი შემიკვეთავს."
+        s.pending = None  # consume before any await; a second click cannot use this quote
+        if not approved:
+            return "განმეორებითი შეკვეთა გაუქმდა. არაფერი შემიკვეთავს."
+        try:
+            if datetime.fromisoformat(p["expires_at"]) <= self.today():
+                return "ფასის შეთავაზებას ვადა გაუვიდა. არაფერი შემიკვეთავს."
+        except (KeyError, TypeError, ValueError):
+            return "ფასის შეთავაზება ვეღარ დადასტურდა. არაფერი შემიკვეთავს."
+        return await self._repeat_last_order(s, receipt_key=p["receipt_key"], requested_qty=p["quantity"],
+                                             expected=p, source_explicit=True)
+
+    async def _repeat_last_order(self, s: Session, *, receipt_key: str | None = None,
+                                 requested_qty: int | None = None, cap_minor: int | None = None,
+                                 preview: bool = False, quote_only: bool = False, explicit_same: bool = True,
+                                 source_explicit: bool = False, expected: dict | None = None) -> str:
+        """Verify latest terms. Only exact instructions, a known cap or a quote-bound Yes can pay."""
+        mid = "store_main"
+        if (not self.checkout_forms or not jury_mode() or os.getenv("TBC_MODE") != "mock"
+                or os.getenv("PAYMENT_MODE", "") not in {"", "mock"} or site_url(mid) != "http://127.0.0.1:8000"):
+            return "გამეორება მხოლოდ ლოკალურ სატესტო მაღაზიაშია ხელმისაწვდომი. არაფერი შემიკვეთავს."
+        if s.intent_status in {"active", "awaiting_funds"} or s.pending:
+            return "ჯერ დაასრულეთ მიმდინარე შეკვეთა. დამატებით არაფერი შემიკვეთავს."
+        latest = s.payment or {}
+        original_intent, original_trace = s.intent, s.trace_id
+        p = next((p for p in self._repeat_receipts(s) if self._repeat_key(p) == receipt_key), {}) if receipt_key else latest
         cart = s.carts.get(p.get("cart_id")) or {}
         items = cart.get("items") or []
-        mid = (cart.get("merchant") or {}).get("id")
-        c = old.get("constraints") or {}
-        hints = c.get("item_hints") or {}
-        method = c.get("payment_method")
-        prior_total = cart.get("total") or {}
-        amount = prior_total.get("amount_minor")
-        if (p.get("status") not in ORDER_DONE or not p.get("order_id") or len(items) != 1
-                or not old.get("id") or old.get("user_id") != s.user_id or not old.get("approved_by")
-                or old.get("state", {}).get("status") != "consumed" or cart.get("intent_id") != old.get("id")
-                or not old.get("ship_to") or p.get("amount") != prior_total
-                or (p.get("provider") or {}).get("mode") != "merchant"
-                or type(amount) is not int or not 0 < amount <= 100000000 or prior_total.get("currency") != "GEL"
-                or mid != "store_main" or method not in {"cash_on_delivery", "card_prepaid"}
-                or (p["status"] == "pay_on_delivery") != (method == "cash_on_delivery")):
-            return "ამ საუბარში ზუსტად გასამეორებელი დასრულებული შეკვეთა ვერ დავადასტურე. ახალი შეკვეთა არ გაფორმებულა."
-        if (not jury_mode() or os.getenv("TBC_MODE") != "mock" or os.getenv("PAYMENT_MODE", "") not in {"", "mock"}
-                or site_url(mid) != "http://127.0.0.1:8000"):
-            return "ავტომატური გამეორება მხოლოდ ლოკალურ სატესტო მაღაზიაშია ხელმისაწვდომი. არაფერი შემიკვეთავს."
-        if mid not in self.allowed(s) or method not in payment_methods(mid):
-            return "მაღაზიის დაკავშირებული ანგარიში ან გადახდის გზა აღარ დასტურდება. არაფერი შემიკვეთავს."
-        item = items[0]
-        sku, qty = item.get("sku"), item.get("quantity")
-        order_id = (p.get("provider") or {}).get("store_order_id")
-        if (s.selected_offer and s.selected_offer != (mid, sku)) or any(
-                (offer.get("merchant_id"), offer.get("sku")) != (mid, sku) for offer in s.recommendations):
-            return "ამ საუბარში სხვა ნივთიც განვიხილეთ. ძველი შეკვეთა უსაფრთხოდ ვერ გავიმეორე და არაფერი შემიკვეთავს."
-        if (sku != hints.get("product_sku") or type(qty) is not int or not 1 <= qty <= 99
-                or type(order_id) is not int or not hints.get("product_details_hash")):
-            return "წინა შეკვეთის ზუსტი ნივთი ვერ დავადასტურე. არაფერი შემიკვეთავს."
-        card = None
-        if method == "card_prepaid":
-            lookup = getattr(self.user_data, "repeat_demo_card", None)
-            card = lookup(s.user_id, p.get("card_last4")) if callable(lookup) and p.get("card_last4") else None
-            if not card:
-                return "წინა სატესტო ბარათი აღარ დასტურდება. სხვა ბარათი არ გამომიყენებია და არაფერი შემიკვეთავს."
-        old_trace, old_address = s.trace_id, s.chosen_address
+        if len(items) != 1 or not cart.get("intent_id") or (cart.get("merchant") or {}).get("id") != mid:
+            return "გასამეორებელი დასრულებული შეკვეთა ვერ დავადასტურე. ახალი შეკვეთა არ გაფორმებულა."
+        old = original_intent or {}
         draft_id = None
         pay_started = False
         keep_new = False
+        offered = None
         try:
+            if cart["intent_id"] != old.get("id"):
+                old = self.guard.get_mandate(cart["intent_id"])
+            if (old.get("user_id") != s.user_id or not old.get("approved_by") or not old.get("ship_to")
+                    or old.get("state", {}).get("status") != "consumed"):
+                return "წინა შეკვეთის მანდატი ვერ დავადასტურე. არაფერი შემიკვეთავს."
+            if self._repeat_key(p) != self._repeat_key(latest):
+                historical = self.guard.payment_status(p["payment_id"])
+                if historical.get("cart_id") != p.get("cart_id") or historical.get("order_id") != p.get("order_id"):
+                    return "ამ ქვითრის გადახდა ვერ დავადასტურე. არაფერი შემიკვეთავს."
+                p = historical
+            c = old.get("constraints") or {}
+            hints = c.get("item_hints") or {}
+            method = c.get("payment_method")
+            prior_total = cart.get("total") or {}
+            if (p.get("status") not in ORDER_DONE or not p.get("order_id") or p.get("amount") != prior_total
+                    or (p.get("provider") or {}).get("mode") != "merchant"
+                    or mid not in self.allowed(s) or method not in payment_methods(mid)
+                    or (p["status"] == "pay_on_delivery") != (method == "cash_on_delivery")):
+                return "წინა შეკვეთა ან გადახდის გზა აღარ დასტურდება. არაფერი შემიკვეთავს."
+            item = items[0]
+            sku, qty = item.get("sku"), item.get("quantity") if requested_qty is None else requested_qty
+            order_id = (p.get("provider") or {}).get("store_order_id")
+            if not source_explicit and ((s.selected_offer and s.selected_offer != (mid, sku)) or any(
+                    (offer.get("merchant_id"), offer.get("sku")) != (mid, sku) for offer in s.recommendations)):
+                return "სხვა ნივთიც განვიხილეთ. აირჩიეთ სასურველი ქვითარი. არაფერი შემიკვეთავს."
+            if (sku != hints.get("product_sku") or type(qty) is not int or not 1 <= qty <= 99
+                    or type(order_id) is not int or not hints.get("product_details_hash")):
+                return "წინა შეკვეთის ზუსტი ნივთი ვერ დავადასტურე. არაფერი შემიკვეთავს."
             options = await self.merchants.order_options(mid, s.store_accounts[mid], order_id)
             if options.get("status") not in {"new", "confirmed", "shipped", "delivering", "delivered"}:
                 return "წინა შეკვეთა დაკავშირებულ ანგარიშზე ვერ დავადასტურე. არაფერი შემიკვეთავს."
             product = await self._get_product(s, mid, sku)
             if not self._catalog_candidate(s, mid, product) or _detail_hash(product) != hints["product_details_hash"]:
                 return "ნივთის დეტალები შეიცვალა ან აღარ არის ხელმისაწვდომი. არაფერი შემიკვეთავს."
+            stock = product.get("stock")
+            if type(stock) is int and stock < qty:
+                return f"მარაგში {qty} ცალი არ არის. რაოდენობა არ შემიცვლია და არაფერი შემიკვეთავს."
             size = (item.get("attributes") or {}).get("size")
-            s.trace_id, s.chosen_address = None, old["ship_to"]
-            self._propose_intent(s, {
-                "natural_language_ka": f"წინა შეკვეთის გამეორება {p['order_id']}",
-                "category": str(product.get("category") or item["category"]),
-                "query_ka": hints.get("query_ka") or product["title_ka"], "product_sku": sku,
-                "max_items": qty, "max_total_gel": amount / 100, "payment_method": method,
-                "use_saved_address": True, "size": size, "color_preference_ka": hints.get("color_preference_ka"),
-            }, confirmed_color=hints.get("color_preference_ka"), confirmed_quantity=qty)
-            draft_id = s.require_intent()["id"]
+            new_hints = {**hints, "requested_quantity": str(qty)}
+            s.intent = {**old, "constraints": {**c, "item_hints": new_hints, "max_items": qty}}
             fresh = await self._create_quote(s, {"merchant_id": mid, "sku": sku, "quantity": qty, "size": size})
-
-            def same_terms(snapshot: dict, actual_size) -> bool:
-                rows = snapshot.get("items") or []
-                return (snapshot.get("total") == prior_total and len(rows) == 1
-                        and rows[0].get("sku") == sku and rows[0].get("quantity") == qty
-                        and rows[0].get("unit_price") == item.get("unit_price") and actual_size == size
-                        and (snapshot.get("shipping") or {}).get("amount") == (cart.get("shipping") or {}).get("amount"))
-
             rows = fresh["items"]
-            if fresh.get("merchant_id") != mid or not same_terms(fresh, rows[0].get("size") if len(rows) == 1 else None):
-                return "ფასი ან შეკვეთის პირობები შეიცვალა. ახალი შეკვეთა არ გაფორმებულა."
+            fee = fresh["shipping"]["amount"]
+            total = fresh["total"]
+            minor = total.get("amount_minor")
+            if (fresh.get("merchant_id") != mid or len(rows) != 1 or rows[0].get("sku") != sku
+                    or rows[0].get("size") != size or rows[0].get("quantity") != qty
+                    or total.get("currency") != "GEL" or fee.get("currency") != "GEL"
+                    or type(minor) is not int or not 0 < minor <= 100000000):
+                return f"მაღაზიამ {qty} ცალი ამ პირობებით ვერ დაადასტურა. არაფერი შემიკვეთავს."
+            priced = {"kind": "repeat_confirm", "receipt_key": self._repeat_key(p), "quote_id": fresh["quote_id"],
+                      "quantity": qty, "title": item["title_ka"], "total": total, "shipping": fee,
+                      "unit_price": rows[0]["unit_price"], "expires_at": fresh["expires_at"], "sku": sku}
+            amount_text = f"{qty} ცალი, ჯამში **{minor / 100:g} ₾**, მიწოდება {fee['amount_minor'] / 100:g} ₾ ჩათვლით."
+            if quote_only:
+                return amount_text + " არაფერი შემიკვეთავს."
+            if cap_minor is not None and minor > cap_minor:
+                return amount_text + f" ეს {cap_minor / 100:g} ₾-იან ლიმიტს აჭარბებს. არაფერი შემიკვეთავს."
+            same = (qty == item["quantity"] and total == prior_total and rows[0]["unit_price"] == item["unit_price"]
+                    and fee == (cart.get("shipping") or {}).get("amount"))
+            if expected:
+                if any(priced.get(k) != expected.get(k) for k in ("receipt_key", "sku", "quantity", "total", "shipping", "unit_price")):
+                    return "დადასტურების შემდეგ ფასი ან რაოდენობა შეიცვალა. არაფერი შემიკვეთავს."
+            elif preview or (cap_minor is None and not (explicit_same and same)):
+                offered = priced
+                return ("ახალი შეკვეთა არ გაფორმებულა. " if not same else "") + amount_text + " დავადასტუროთ?"
+            card = None
+            if method == "card_prepaid":
+                lookup = getattr(self.user_data, "repeat_demo_card", None)
+                card = lookup(s.user_id, p.get("card_last4")) if callable(lookup) and p.get("card_last4") else None
+                if not card:
+                    return "წინა სატესტო ბარათი აღარ დასტურდება. სხვა ბარათი არ გამომიყენებია და არაფერი შემიკვეთავს."
+            s.intent = self.guard.propose_intent({"user_id": s.user_id, "ship_to": old["ship_to"],
+                                                "natural_language_ka": f"წინა შეკვეთის გამეორება {p['order_id']}",
+                                                "constraints": {**c, "item_hints": new_hints, "max_items": qty,
+                                                                "max_total": total,
+                                                                "allowed_merchants": [mid],
+                                                                "deliver_by": None}})
+            draft_id = s.intent["id"]
+            s.trace_id = s.intent["trace_id"]
             s.intent = self.guard.approve_intent(draft_id, method="test")
-            s.pending = None
             if s.intent_status != "active":
-                return "წინა გადახდის გზით ავტომატურად გაგრძელება ვერ დადასტურდა. არაფერი შემიკვეთავს."
-            s.log("repeat_order_authorized", previous_order=p["order_id"], intent_id=draft_id)
+                return "წინა გადახდის გზით გაგრძელება ვერ დადასტურდა. არაფერი შემიკვეთავს."
+            s.log("repeat_order_authorized", previous_order=p["order_id"], intent_id=draft_id, quantity=qty)
             signed = self._request_cart(s, fresh["quote_id"])
             if signed["status"] != "signed":
                 return "ახალი კალათა ვერ დადასტურდა. არაფერი შემიკვეთავს."
             signed_cart = s.carts[signed["cart_id"]]
             signed_rows = signed_cart["items"]
-            signed_size = (signed_rows[0].get("attributes") or {}).get("size") if len(signed_rows) == 1 else None
-            if ((signed_cart.get("merchant") or {}).get("id") != mid or not same_terms(signed_cart, signed_size)
-                    or (signed_cart.get("shipping") or {}).get("address") != old["ship_to"]):
-                return "ახალი კალათის პირობები წინას აღარ ემთხვევა. არაფერი შემიკვეთავს."
+            sh = signed_cart.get("shipping") or {}
+            if ((signed_cart.get("merchant") or {}).get("id") != mid or signed_cart.get("total") != total
+                    or len(signed_rows) != 1 or (signed_rows[0].get("attributes") or {}).get("size") != size
+                    or any(signed_rows[0].get(k) != rows[0].get(k) for k in ("sku", "quantity", "unit_price"))
+                    or sh.get("address") != old["ship_to"] or sh.get("amount") != fee):
+                return "ხელმოწერილი კალათის პირობები შეიცვალა. არაფერი შემიკვეთავს."
             s.card = card
             pay_started = True
             outcome = self._request_payment(s, signed["cart_id"])
@@ -833,19 +1024,18 @@ class ShoppingAgent:
             return "შეკვეთა ვერ დადასტურდა. ავტომატურად ხელახლა არ გავიმეორებ."
         except (ToolError, httpx.HTTPError, ExceptionGroup, KeyError, ValueError):
             if pay_started:
-                keep_new = True  # unknown outcome: do not silently re-enable another checkout
+                keep_new = True
                 return "შეკვეთის შედეგი ვერ დავადასტურე. ხელახლა ცდამდე მაღაზიაში გადაამოწმეთ შეკვეთები."
             return "წინა პირობებით შეკვეთა ვერ გადავამოწმე. არაფერი შემიკვეთავს."
         finally:
             s.card = None
-            s.chosen_address = old_address
             if not keep_new:
                 if draft_id:
                     try:
                         self.guard.revoke(draft_id, missing_ok=True)
                     except (ToolError, httpx.HTTPError):
                         pass
-                s.intent, s.trace_id, s.pending = old, old_trace, None
+                s.intent, s.trace_id, s.pending = original_intent, original_trace, offered
 
     async def quick_thermos_search(self, s: Session, text: str, *,
                                    preferences: tuple[float | None, int | None] | None = None) -> str:

@@ -175,7 +175,21 @@ def payment_card(agent, s: Session, payment: dict) -> None:
             act(agent.decide_payment, False)
 
 
-def done_card(agent, s: Session, receipt: dict, *, key: str) -> None:
+def repeat_confirmation_card(agent, pending: dict) -> None:
+    """Show the current quote before any receipt-initiated purchase."""
+    key = f"repeat_confirm_{pending['quote_id']}"
+    with st.container(key=key, border=True):
+        title("store", "განმეორებითი შეკვეთა")
+        kv([("ნივთი", esc(pending["title"])), ("რაოდენობა", esc(str(pending["quantity"]))),
+            ("მიწოდება", money(pending["shipping"])), ("საბოლოო ჯამი", money(pending["total"], bold=True))])
+        yes, no, _ = st.columns([1.5, 1, 2.5])
+        if yes.button("კი, ვიყიდო", key=f"{key}_yes", type="primary", width="stretch"):
+            act(agent.confirm_repeat_purchase, True, pending["quote_id"])
+        if no.button("არა", key=f"{key}_no", width="stretch"):
+            act(agent.confirm_repeat_purchase, False, pending["quote_id"])
+
+
+def done_card(agent, s: Session, receipt: dict, *, key: str, repeat_agent=None) -> None:
     p = receipt["payment"]
     cart = receipt["cart"]
     rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
@@ -204,6 +218,10 @@ def done_card(agent, s: Session, receipt: dict, *, key: str) -> None:
         kv(rows)
         mid = ((cart or {}).get("merchant") or {}).get("id")
         order_id = p.get("order_id")
+        prepare_repeat = getattr(repeat_agent, "prepare_repeat_from_receipt", None)
+        if status in {"captured", "pay_on_delivery"} and callable(prepare_repeat):
+            if st.button("იგივე კიდევ ვიყიდო", key=f"{key}_repeat"):
+                act(prepare_repeat, receipt["key"])
         if agent is not None and mid and status in {"captured", "pay_on_delivery", "partially_refunded"}:
             if order_endpoint(mid, "invoice_path", order_id) and not (
                     s.invoice_html and s.invoice_order_id == order_id):
@@ -296,6 +314,8 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         address_card(agent, p)
     elif p["kind"] == "checkout_details":
         checkout_details(agent, p)
+    elif p["kind"] == "repeat_confirm":
+        repeat_confirmation_card(agent, p)
     elif p["kind"] == "intent":
         intent_card(agent, p["intent"])
     elif p["kind"] == "funding":
@@ -306,5 +326,5 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         bundle_card(agent, p)
     elif p["kind"] == "card":
         card_form(agent, p)
-    if p["kind"] != "budget_confirm" and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
+    if p["kind"] not in {"budget_confirm", "repeat_confirm"} and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
         change_panel(agent, s)

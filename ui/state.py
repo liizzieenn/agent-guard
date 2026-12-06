@@ -257,7 +257,7 @@ def queue_chat_action(fn: Callable[..., Any], args: tuple, text: str, chat_id: s
     """Capture one click before rendering; never add payment or approval actions here."""
     ss = st.session_state
     if (ss.get("chat_id") != chat_id or ss.get("view") or ss.get("queued_chat_action")
-            or (ss.session.pending and ss.session.pending.get("kind") != "budget_confirm") or not text.strip()):
+            or (ss.session.pending and ss.session.pending.get("kind") not in {"budget_confirm", "repeat_confirm"}) or not text.strip()):
         return
     visible, _ = redact_cards(text)
     ss.queued_chat_action = (chat_id, fn, args, visible)
