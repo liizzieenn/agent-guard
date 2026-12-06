@@ -13,6 +13,8 @@ store_main („ყველაფერი", ანრის my-store/) ნა�
   needs_account=True    მომხმარებელს ამ მაღაზიაში თავისი ანგარიში უნდა ჰქონდეს დაკავშირებული (ui/store_accounts.py)
   site_env              მაღაზიის საიტის მისამართი; MCP connector (merchants/my_store.py) მის API-ს მიმართავს
 """
+from urllib.parse import urlsplit
+
 from common.config import env
 
 # გადახდის გზები: card_prepaid (ბარათით წინასწარ, TBC), card_on_delivery (ბარათით კურიერთან),
@@ -90,3 +92,24 @@ def site_url(merchant_id: str) -> str:
     """ნამდვილი მაღაზიის საიტი (checkout=merchant), მაგ. http://127.0.0.1:8000."""
     m = MERCHANTS.get(merchant_id, {})
     return env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""
+
+
+JURY_MERCHANT = "store_main"
+JURY_CHECKOUT_MESSAGE = "ჟიურის რეჟიმში ყიდვა მხოლოდ ლოკალურ „ყველაფერშია“ შესაძლებელი; სხვა მაღაზიები მხოლოდ შედარებისთვისაა."
+
+
+def jury_mode() -> bool:
+    return env("AGENT_GUARD_JURY_MODE", "0") != "0"
+
+
+def checkout_allowed(merchant_id: str) -> bool:
+    if not jury_mode():
+        return True
+    if merchant_id != JURY_MERCHANT:
+        return False
+    try:
+        target = urlsplit(site_url(merchant_id))
+        return (target.scheme in {"http", "https"} and target.hostname in {"127.0.0.1", "::1", "localhost"}
+                and target.username is None and target.password is None)
+    except ValueError:
+        return False

@@ -43,7 +43,7 @@ from common.crypto import hmac_sign
 from common.errors import ServiceError, install_error_handler
 from common.http import HttpClient
 from common.ids import new_id
-from common.merchants import MERCHANTS, merchant_checkout, site_url
+from common.merchants import JURY_CHECKOUT_MESSAGE, MERCHANTS, checkout_allowed, jury_mode, merchant_checkout, site_url
 
 from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, SolanaDevnetProvider, TbcSandboxProvider
 from .store_checkout import CheckoutError, StoreCheckout, last4
@@ -264,6 +264,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         if not v["valid"] or v["status"] != "awaiting_funds":
             raise ServiceError("INTENT_NOT_FUNDABLE", "ეს მიზანი დაფინანსებისთვის მზად არ არის",
                                f"intent valid={v['valid']} status={v['status']}", status=409)
+        if jury_mode():
+            raise ServiceError("JURY_NO_PREAUTH", "ჟიურის რეჟიმში თანხის წინასწარი დაბლოკვა გამორთულია.",
+                               "Jury mode does not support a platform hold", status=403)
         amount = intent["funding"]["hold_amount"]
         hold_id = new_id("hd")
         try:
@@ -402,12 +405,22 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         return public(p)
 
     def capture(p: dict, decision: dict, bg: BackgroundTasks) -> dict:
+        if not checkout_allowed(p["_cart"]["merchant"]["id"]):
+            p.pop("_checkout", None)
+            p.update(status="blocked", decision={"decision_id": None, "verdict": "block",
+                     "reason_codes": ["COMPARISON_ONLY"], "explanation_ka": JURY_CHECKOUT_MESSAGE})
+            return public(p)
         try:  # Mandate service ამოწმებს Firewall-ის ხელმოწერილ, ერთჯერად allow-ს და subject-ს
             pm = call(mandate, "POST", "/mandates/payments", "MANDATE", headers=svc_headers,
                       json={"cart_id": p["cart_id"], "decision_id": decision["decision_id"]})
         except ServiceError as exc:  # უარი → არ ვიხდით
             p.update(status="blocked", decision={"decision_id": decision["decision_id"], "verdict": "block",
                                                  "explanation_ka": exc.message_ka, "code": exc.code})
+            return public(p)
+        if not checkout_allowed(pm["payee"]["merchant_id"]):
+            p.pop("_checkout", None)
+            p.update(status="blocked", decision={"decision_id": None, "verdict": "block",
+                     "reason_codes": ["COMPARISON_ONLY"], "explanation_ka": JURY_CHECKOUT_MESSAGE})
             return public(p)
         p.update(payment_mandate_id=pm["id"], amount=pm["amount"],
                  decision={"decision_id": decision["decision_id"], "verdict": "allow",

@@ -5,6 +5,7 @@
 """
 import streamlit as st
 
+from common.merchants import JURY_CHECKOUT_MESSAGE, MERCHANTS, checkout_allowed, jury_mode
 from ui import stores
 from ui.components.frame import frame
 from ui.components.header import page_header
@@ -19,7 +20,9 @@ def _toggle(user_id: str, store_id: str) -> None:
 
 
 def store_row(user_id: str, s: stores.Store) -> None:
-    status = (pill("აგენტი ყიდულობს", "ok") if s.status == "active" and s.trusted
+    status = (pill("მხოლოდ შედარება", "info") if jury_mode() and not checkout_allowed(s.id)
+              else pill("შეკვეთისთვის", "ok") if jury_mode()
+              else pill("აგენტი ყიდულობს", "ok") if s.status == "active" and s.trusted
               else pill("ინტეგრაცია მოლოდინში", "warn") if s.status == "pending"
               else pill("არ არის სანდო", "info"))
     origin = "თქვენ დაამატეთ" if s.mine else "ინტეგრირებული მაღაზია"
@@ -27,7 +30,8 @@ def store_row(user_id: str, s: stores.Store) -> None:
         text, trust, drop = st.columns([5, 1.6, 1.2], vertical_alignment="center")
         text.markdown(f'<div class="ag-store"><b>{esc(s.name_ka)}</b><span><code>{esc(s.website)}</code>'
                       f'{status}<em>{origin}</em></span></div>', unsafe_allow_html=True)
-        trust.toggle("სანდოა", value=s.trusted, key=f"trust_{s.id}", on_change=_toggle, args=(user_id, s.id))
+        if not jury_mode():
+            trust.toggle("სანდოა", value=s.trusted, key=f"trust_{s.id}", on_change=_toggle, args=(user_id, s.id))
         if s.mine and drop.button("წაშლა", key=f"drop_{s.id}", icon=":material/delete:", width="stretch"):
             stores.remove(user_id, s.id)
             st.rerun()
@@ -55,11 +59,14 @@ def add_form(user_id: str) -> None:
 frame()
 me = require_user()
 page_header("store", "მაღაზიები",
-            "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
+            JURY_CHECKOUT_MESSAGE if jury_mode()
+            else "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
 if flash := st.session_state.pop(FLASH, None):
     st.success(flash)
 md('<div class="ag-note">სანდო მაღაზიები ხელმოწერილ მიზანში იწერება. Firewall გადახდას დაბლოკავს, თუ კალათა '
    'სხვა მაღაზიიდანაა. ცვლილება შემდეგ მიზანზე მოქმედებს, უკვე დადასტურებულს არ ცვლის.</div>')
 for row in stores.for_user(me.id):
-    store_row(me.id, row)
-add_form(me.id)
+    if not jury_mode() or row.id in MERCHANTS:
+        store_row(me.id, row)
+if not jury_mode():
+    add_form(me.id)

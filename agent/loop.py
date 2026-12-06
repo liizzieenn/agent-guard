@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from common.merchants import (
-    PAYMENT_METHODS_KA,
+    JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, jury_mode,
     merchant_checkout,
     merchant_name,
     merchant_website,
@@ -331,6 +331,8 @@ class ShoppingAgent:
         assert s.pending and s.pending["kind"] == "store"
         mid, s.pending = s.pending["merchant_id"], None
         name = merchant_name(mid)
+        if approve and not checkout_allowed(mid):
+            return JURY_CHECKOUT_MESSAGE
         if approve:
             if s.trusted is not None and mid not in s.trusted:
                 s.trusted.append(mid)
@@ -429,13 +431,13 @@ class ShoppingAgent:
     def allowed(self, s: Session) -> list[str]:
         """მიზანში ჩასაწერი მაღაზიები: სანდოები, რომლებთანაც აგენტს კავშირი აქვს (რიგი: აგენტის სიით).
         ანგარიშიან მაღაზიაში მხოლოდ მაშინ, თუ მომხმარებელს ანგარიში დაკავშირებული აქვს."""
-        ids = self.merchants.ids if s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
-        return [m for m in ids if not needs_account(m) or m in s.store_accounts]
+        ids = self.merchants.ids if jury_mode() or s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
+        return [m for m in ids if checkout_allowed(m) and (not needs_account(m) or m in s.store_accounts)]
 
     def needs_login(self, s: Session) -> list[str]:
         """სანდო მაღაზიები, რომლებშიც ყიდვას ანგარიშის დაკავშირება აკლია."""
-        ids = self.merchants.ids if s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
-        return [m for m in ids if needs_account(m) and m not in s.store_accounts]
+        ids = self.merchants.ids if jury_mode() or s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
+        return [m for m in ids if checkout_allowed(m) and needs_account(m) and m not in s.store_accounts]
 
     async def provide_card(self, s: Session, card: dict | None) -> str:
         """UI: მომხმარებელმა ბარათი შეიყვანა (None: უარი). მონაცემები LLM-ს არ გადაეცემა, მხოლოდ ბოლო 4 ციფრი."""
@@ -455,7 +457,13 @@ class ShoppingAgent:
     async def _run(self, s: Session) -> str:
         text = ""
         for _ in range(MAX_STEPS):
-            resp = self.llm(system_prompt(self.today()), s.messages, self.tools)
+            prompt = system_prompt(self.today())
+            if jury_mode():
+                prompt += ("\nჟიურის რეჟიმი: " + JURY_CHECKOUT_MESSAGE
+                           + " მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
+                             "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
+                             "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
+            resp = self.llm(prompt, s.messages, self.tools)
             if resp.stop_reason == "refusal":
                 return "ბოდიში, ამ თხოვნას ვერ შევასრულებ."
             s.messages.append({"role": "assistant", "content": resp.content})
@@ -497,11 +505,16 @@ class ShoppingAgent:
             return self._offer_address(s)
         if name == "suggest_store":
             return self._suggest_store(s, a)
-        if s.intent_status != "active":
-            raise ToolError("ჯერ საჭიროა მომხმარებლის მიერ დადასტურებული მიზანი (propose_intent).")
-        allowed = s.require_intent()["constraints"]["allowed_merchants"]
-        if "merchant_id" in a and a["merchant_id"] not in allowed:
-            raise ToolError(f"მაღაზია {a['merchant_id']} მიზანში დაშვებული არ არის.")
+        read_only = jury_mode() and name in {"search_products", "get_product"}
+        if read_only:
+            if a.get("merchant_id") not in self.merchants.ids:
+                raise ToolError("შედარება მხოლოდ ინტეგრირებულ მაღაზიებშია შესაძლებელი.")
+        else:
+            if s.intent_status != "active":
+                raise ToolError("ჯერ საჭიროა მომხმარებლის მიერ დადასტურებული მიზანი (propose_intent).")
+            allowed = s.require_intent()["constraints"]["allowed_merchants"]
+            if "merchant_id" in a and a["merchant_id"] not in allowed:
+                raise ToolError(f"მაღაზია {a['merchant_id']} მიზანში დაშვებული არ არის.")
         if name == "search_products":
             args = {"query_ka": a["query_ka"], "size": a.get("size")}
             if a.get("max_price_gel") is not None:
@@ -581,6 +594,8 @@ class ShoppingAgent:
             # ძებნა მხოლოდ იმ სანდო მაღაზიებში, რომლებიც არჩეულ გზას იღებენ
             "allowed_merchants": [m for m in trusted if method in payment_methods(m)],
         }
+        if not trusted and jury_mode():
+            raise ToolError("ყიდვისთვის „ყველაფრის“ ანგარიში უნდა იყოს დაკავშირებული. შედარება ანგარიშის გარეშეც შეიძლება.")
         if not trusted:
             raise ToolError("მომხმარებელს სანდო მაღაზია არ აქვს. შესთავაზე suggest_store-ით ან სთხოვე, დაამატოს.")
         if not constraints["allowed_merchants"]:
@@ -622,6 +637,10 @@ class ShoppingAgent:
                          "payment_methods": payment_methods(m)}
         out = {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
                "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
+        if jury_mode():
+            out["comparison_only"] = [ref(m) for m in self.merchants.ids if not checkout_allowed(m)]
+            out["other"] = [ref(m) for m in other if checkout_allowed(m)]
+            out["note"] = JURY_CHECKOUT_MESSAGE
         if login:
             out["needs_login"] = [ref(m) for m in login]
             out["note"] += (" needs_login: სანდოა, მაგრამ ყიდვას მომხმარებლის ანგარიში სჭირდება ამ მაღაზიაში. "
@@ -630,6 +649,8 @@ class ShoppingAgent:
 
     def _suggest_store(self, s: Session, a: dict) -> dict:
         mid = a["merchant_id"]
+        if not checkout_allowed(mid):
+            raise ToolError(JURY_CHECKOUT_MESSAGE)
         if s.intent_status in {"awaiting_funds", "active"}:
             raise ToolError("მიზანი უკვე დადასტურებულია. ახალი მაღაზია მხოლოდ ახალ მიზანში შეიძლება.")
         if mid in self.allowed(s):
@@ -656,7 +677,7 @@ class ShoppingAgent:
         if promos:  # აქციის ტექსტიც მაღაზიის ტექსტია: Firewall-ზე გადის
             text_fields["promotions"] = [{"title_ka": str(pr.get("title_ka", ""))} for pr in promos]
         res = self.guard.inspect({
-            "trace_id": s.trace_id, "intent_id": s.require_intent()["id"],
+            "trace_id": s.trace_id, "intent_id": (s.intent or {}).get("id"),
             "source": {"kind": "mcp_tool_result", "merchant_id": merchant_id, "tool": tool, "ref": product.get("sku")},
             "content": text_fields,
         })
@@ -667,6 +688,8 @@ class ShoppingAgent:
         if promos:
             clean["promotions"] = [{**pr, "title_ka": (titles[i] if i < len(titles) else {}).get("title_ka", "")}
                                    for i, pr in enumerate(promos)]
+        if jury_mode():
+            clean["comparison_only"] = not checkout_allowed(merchant_id)
         key = (merchant_id, product["sku"])
         if res.get("verdict") == "blocked":
             s.blocked.add(key)
@@ -729,6 +752,8 @@ class ShoppingAgent:
         if replaces_cart_id and replaces_cart_id not in s.carts:
             raise ToolError("replaces_cart_id: ასეთი კალათა ამ საუბარში არ არის.")
         mid = q["merchant_id"]
+        if not checkout_allowed(mid):
+            raise ToolError(JURY_CHECKOUT_MESSAGE)
         for it in q["items"]:
             if (mid, it["sku"]) not in s.products or (mid, it["sku"]) in s.blocked:
                 raise ToolError(f"პროდუქტი {it['sku']} დაუშვებელია.")
@@ -748,6 +773,8 @@ class ShoppingAgent:
             raise ToolError("კალათა ხელმოწერილი არ არის.")
         checkout = None
         mid = s.carts[cart_id]["merchant"]["id"]
+        if not checkout_allowed(mid):
+            raise ToolError(JURY_CHECKOUT_MESSAGE)
         if merchant_checkout(mid) == "merchant":  # ნამდვილი მაღაზია: მისი ანგარიშით და ბანკით
             if mid not in s.store_accounts:
                 raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")
