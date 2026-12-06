@@ -120,7 +120,7 @@ def _tag(text: str, icon_name: str = "shield-check") -> str:
 
 def _header() -> None:
     with st.container(key="landing_nav"):
-        brand, security, about, try_col, login_col = st.columns([2.4, 1.3, 1.4, 1, 1.2],
+        brand, security, about, dev, try_col, login_col = st.columns([2.4, 1.25, 1.25, 1.6, 1, 1.1],
                                                                 vertical_alignment="center")
         with brand:
             home_link()
@@ -128,6 +128,8 @@ def _header() -> None:
             st.page_link("pages/security.py", label="უსაფრთხოება")
         with about:
             st.page_link("pages/about.py", label="ჩვენ შესახებ")
+        with dev:
+            st.page_link("pages/developers.py", label="დეველოპერებისთვის")
         with try_col:
             md('<a class="ag-landing-try" href="#try-demo" target="_self">სცადე დემო</a>')
         with login_col:
@@ -272,7 +274,7 @@ def _cta_and_footer() -> None:
        '<div class="ag-lp-footer-top"><div><a class="ag-lp-brand" href="#" target="_self">Agent Guard</a>'
        '<p>სავაჭრო აგენტი, რომელიც შენს მიერ დადასტურებულ წესებს მიჰყვება.</p></div>'
        '<div class="ag-lp-cols"><div><b>ბმულები</b><a href="security" target="_self">უსაფრთხოება</a>'
-       '<a href="about" target="_self">ჩვენ შესახებ</a></div>'
+       '<a href="about" target="_self">ჩვენ შესახებ</a><a href="developers" target="_self">დეველოპერებისთვის</a></div>'
        '<div><b>პროდუქტი</b><a href="#try-demo" target="_self">დემო</a>'
        f'<a href="security" target="_self">Firewall</a><a href="{account_path}" target="_self">{account_link}</a></div></div></div>'
        '<div class="ag-lp-footer-bottom"><span>© 2026 Agent Guard</span><span>სადემონსტრაციო ვერსია</span></div>'

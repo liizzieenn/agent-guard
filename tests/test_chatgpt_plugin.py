@@ -84,3 +84,22 @@ def test_origins_are_not_user_supplied_network_targets():
     for unsafe in ("https://example.test", "http://127.0.0.1:8000/api", "http://a@localhost:8000"):
         with pytest.raises(ValueError):
             origin(unsafe, local=True)
+
+
+def test_public_developer_guide_is_reachable_and_does_not_claim_unset_deployment(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.delenv("AG_PLUGIN_PUBLIC_URL", raising=False)
+    app = AppTest.from_file("../ui/app.py", default_timeout=20)
+    app.session_state["agent"] = None
+    app.run()
+    assert any(link.label == "დეველოპერებისთვის" for link in app.page_link)
+    app.switch_page("pages/developers.py").run()
+    assert not app.exception
+    assert app.title[0].value == "ჩააშენე Agent Guard"
+    assert [tab.label for tab in app.tabs] == ["ChatGPT", "Claude", "Gemini", "საკუთარი აპი"]
+    assert any("მუდმივი საჯარო მისამართი ჯერ არ არის" in item.value for item in app.caption)
+    assert any("search_products" in item.value for item in app.code)
+    monkeypatch.setenv("AG_PLUGIN_PUBLIC_URL", "https://catalog.example/mcp")
+    app.run()
+    assert not app.exception
+    assert any(item.value == "https://catalog.example/mcp" for item in app.code)
