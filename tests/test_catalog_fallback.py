@@ -1,0 +1,77 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from agent.loop import Session, ShoppingAgent
+from agent.clients import ToolError
+from tests.test_agent import FakeLLM
+
+
+@pytest.fixture(autouse=True)
+def jury(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+
+
+def test_block_automatically_checks_other_catalogs_without_checkout():
+    guard = Mock()
+    guard.inspect.side_effect = lambda req: {"verdict": "blocked" if req["source"]["ref"] == "B-1" else "clean"}
+    requests = []
+    query = {"merchant_id": "store_b", "query_ka": "ქურთუკი", "size": "128", "max_price_gel": 250}
+
+    async def call(mid, tool, args):
+        requests.append((mid, tool, args))
+        if mid == "store_a":
+            raise ToolError("catalog offline")
+        return [{"sku": "B-1" if mid == "store_b" else "MS-1", "title_ka": "ქურთუკი", "sizes": ["128"]}]
+
+    def check_payload(results):
+        fallback = results[0]["fallback_search"]
+        assert len(fallback["checked"]) == 1 and len(fallback["unavailable"]) == 1
+        assert [p["sku"] for p in fallback["candidates"]] == ["MS-1"]
+        return []  # The tool loop already did the read-only work before the model replies.
+
+    def model(system, messages, tools):
+        if len(requests) == 0:
+            return FakeLLM([[("search_products", query)]])(system, messages, tools)
+        import json
+        check_payload([json.loads(r["content"]) for r in messages[-1]["content"]])
+        return FakeLLM(["უსაფრთხო ვარიანტი ვნახე."])(system, messages, tools)
+
+    agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_b", "store_a", "store_main", "store_c"], call=call), llm=model)
+    s = Session(removed_stores={"store_c"})
+    assert asyncio.run(agent.send(s, "ქურთუკი მინდა")) == "უსაფრთხო ვარიანტი ვნახე."
+    assert [m for m, _, _ in requests] == ["store_b", "store_a", "store_main"]
+    assert all(tool == "search_products" and args == {
+        "query_ka": "ქურთუკი", "size": "128", "max_price_minor": 25000} for _, tool, args in requests)
+    assert ("store_b", "B-1") in s.blocked
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+
+
+def test_all_blocked_or_empty_reports_no_safe_alternative():
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "blocked"}
+
+    async def call(mid, tool, args):
+        return [{"sku": "x", "title_ka": "ქურთუკი"}] if mid == "store_main" else []
+
+    def check_payload(payload):
+        fallback = payload[0]["fallback_search"]
+        assert fallback["candidates"] == [] and fallback["unavailable"] == []
+        assert "ვერ ვიპოვე" in fallback["note"]
+        return []
+
+    class FinalModel(FakeLLM):
+        def __call__(self, system, messages, tools):
+            if self.n:
+                import json
+                check_payload([json.loads(r["content"]) for r in messages[-1]["content"]])
+            return super().__call__(system, messages, tools)
+
+    llm = FinalModel([[("search_products", {"merchant_id": "store_main", "query_ka": "ქურთუკი"})],
+                      "Firewall-მა დაბლოკა."])
+    agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_main", "store_b"], call=call), llm=llm)
+    assert "ვერ ვიპოვე" in asyncio.run(agent.send(Session(), "ქურთუკი მინდა"))

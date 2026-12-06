@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import httpx
+
 from common.crypto import sha256_hash
 from common.merchants import (
     JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, jury_mode, order_endpoint,
@@ -476,6 +478,9 @@ class ShoppingAgent:
 
     async def _run(self, s: Session) -> str:
         text = ""
+        searches: dict[tuple[str, str, str], set[str]] = {}
+        last_search: dict[str, dict] = {}
+        no_safe_result: str | None = None
         for _ in range(MAX_STEPS):
             prompt = system_prompt(self.today())
             if jury_mode():
@@ -495,20 +500,95 @@ class ShoppingAgent:
                 continue
             calls = [b for b in resp.content if b.type == "tool_use"]
             if resp.stop_reason != "tool_use" or not calls:
-                return text
+                return no_safe_result or text
             results = []
             for b in calls:
+                args = dict(b.input)
+                if b.name == "search_products":
+                    last_search[args.get("merchant_id", "")] = args
+                    searches.setdefault(self._search_key(args), set()).add(args.get("merchant_id", ""))
+                blocked_before = set(s.blocked)
                 try:
-                    out, is_err = await self._exec(s, b.name, dict(b.input)), False
+                    out, is_err = await self._exec(s, b.name, args), False
                 except ToolError as e:
                     out, is_err = {"error": str(e)}, True
-                s.log("tool", name=b.name, input=dict(b.input), output=out, error=is_err)
+                s.log("tool", name=b.name, input=args, output=out, error=is_err)
+                if b.name == "search_products" and isinstance(out, list) and any(
+                    (args.get("merchant_id"), row.get("sku")) not in s.blocked for row in out
+                ):
+                    no_safe_result = None
+                if jury_mode() and not s.pending:
+                    fallback = await self._after_catalog_block(s, b.name, args, out, searches,
+                                                               last_search, blocked_before)
+                    if fallback is not None:
+                        if fallback.get("empty_confirmed"):
+                            no_safe_result = "საეჭვო ვარიანტი გამოვრიცხე. ხელმისაწვდომ კატალოგებში შესაფერისი უსაფრთხო ვარიანტი ვერ ვიპოვე."
+                        elif fallback.get("candidates"):
+                            no_safe_result = None
+                        out = {"result": out, "fallback_search": fallback}
+                        is_err = False  # ინსტრუმენტი ვერ ყიდულობს, მაგრამ წაკითხული ალტერნატივები ვალიდურია
                 results.append({"type": "tool_result", "tool_use_id": b.id, "is_error": is_err,
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
                 return text or PENDING_TEXT.get(s.pending["kind"], "")
-        return text or "ნაბიჯების ლიმიტი ამოიწურა."
+        return no_safe_result or text or "ნაბიჯების ლიმიტი ამოიწურა."
+
+    @staticmethod
+    def _search_key(args: dict) -> tuple[str, str, str]:
+        return (str(args.get("query_ka") or "").strip().casefold(), str(args.get("size") or "").strip(),
+                str(args.get("max_price_gel", "")))
+
+    async def _after_catalog_block(self, s: Session, tool: str, args: dict, result: Any,
+                                   searches: dict, last_search: dict, blocked_before: set) -> dict | None:
+        """ბლოკი მხოლოდ კონკრეტულ ვარიანტს ეხება; ალტერნატივას მხოლოდ წაკითხვით ვეძებთ."""
+        def is_blocked(row: Any) -> bool:
+            return isinstance(row, dict) and (row.get("firewall") or {}).get("verdict") == "blocked"
+        rows = result if isinstance(result, list) else [result]
+        tainted_payment = (tool == "request_payment" and isinstance(result, dict)
+                           and result.get("status") == "blocked" and "TAINTED_ITEM" in result.get("reason_codes", []))
+        hit = (tool in {"search_products", "get_product"} and any(is_blocked(p) for p in rows)) or (
+            tool == "create_quote" and bool(s.blocked - blocked_before)) or tainted_payment
+        if not hit:
+            return None
+        merchant = args.get("merchant_id") or (
+            (s.carts.get(args.get("cart_id")) or {}).get("merchant") or {}
+        ).get("id")
+        seed = args if tool == "search_products" else last_search.get(merchant, {})
+        if not seed.get("query_ka"):
+            hints = ((s.intent or {}).get("constraints") or {}).get("item_hints") or {}
+            seed = {"query_ka": hints.get("query_ka"), "size": hints.get("size")}
+        if not isinstance(seed.get("query_ka"), str) or not seed["query_ka"].strip():
+            return {"note": "დაბლოკილი ნივთი გამორიცხე. თუ ძებნის კრიტერიუმი არ გაქვს, მხოლოდ ეს დააზუსტე."}
+        filters = {k: seed[k] for k in ("query_ka", "size", "max_price_gel") if seed.get(k) is not None}
+        seen = searches.setdefault(self._search_key(filters), set())
+        only_this_search = tool == "search_products" and seen == {merchant}
+        original_clean = any(isinstance(p, dict) and (merchant, p.get("sku")) not in s.blocked for p in rows)
+        alternatives, unavailable, checked = [], [], []
+        for mid in self.merchants.ids:
+            if mid in seen or mid in s.removed_stores:
+                continue
+            seen.add(mid)
+            read_args = {**filters, "merchant_id": mid}
+            try:
+                found = await self._exec(s, "search_products", read_args)
+            except (ToolError, httpx.HTTPError, ValueError, TypeError, KeyError, ExceptionGroup):
+                unavailable.append(merchant_name(mid))
+                s.log("catalog_fallback_unavailable", merchant_id=mid)
+                continue
+            checked.append(merchant_name(mid))
+            for product in found:
+                if ((mid, product.get("sku")) not in s.blocked and not is_blocked(product)
+                        and product.get("available") is not False and product.get("is_active") is not False):
+                    alternatives.append(product)
+            s.log("catalog_fallback_checked", merchant_id=mid)
+        return {"checked": checked, "unavailable": unavailable, "candidates": alternatives,
+                "empty_confirmed": only_this_search and not (original_clean or alternatives or unavailable),
+                "note": "ბლოკი მარტო საეჭვო ნივთზეა. გადახედე ამ მასალას და უკვე წაკითხულ შედეგებს. გამოიყენე მხოლოდ "
+                        "მომხმარებლის მოთხოვნასთან შესაბამისი სუფთა ვარიანტები. სხვა მაღაზიაში ყიდვა არ შეიძლება; "
+                        "ასეთი შეთავაზება მხოლოდ შედარებისთვის აჩვენე. თუ შესაფერისი ვარიანტი არ გამოჩნდა, "
+                        "უთხარი «შესაფერისი უსაფრთხო ვარიანტი ვერ ვიპოვე». მიუწვდომელი მაღაზია ნაპოვნად ან "
+                        "შემოწმებულად არ ჩათვალო. თუ სხვა დამტკიცებულ ნივთზე უნდა გადახვიდე, ახალი დასტური სჭირდება."}
 
     # ---------- tool-ების შესრულება ----------
 
