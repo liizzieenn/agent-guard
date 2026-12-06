@@ -119,6 +119,18 @@ def export(user_id: str) -> dict:
 class AgentData:
     """აგენტისთვის user_id-ით შეზღუდული ადაპტერი; გამოწერის ჩანაწერი მაღაზიაში აქტივაციას არ ნიშნავს."""
 
+    def repeat_demo_card(self, user_id: str, last4: str) -> dict | None:
+        """Resolve only the same currently linked synthetic card, never a real card."""
+        from ui import payment_methods
+
+        cards = [card for card in payment_methods.for_user(user_id) if card.last4 == last4]
+        if len(cards) != 1:
+            return None
+        try:
+            return payment_methods.checkout_credentials(user_id, cards[0].profile_id)
+        except payment_methods.PaymentMethodError:
+            return None
+
     def context(self, user_id: str) -> dict:
         return {
             "preferences": [asdict(p) for p in preferences(user_id)],

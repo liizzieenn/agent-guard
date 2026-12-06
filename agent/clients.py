@@ -132,8 +132,8 @@ class Guard:
     def propose_intent(self, body: dict) -> dict:
         return _json(self.mandate.post("/mandates/intents", json=body))
 
-    def approve_intent(self, intent_id: str) -> dict:  # მხოლოდ UI
-        return _json(self.mandate.post(f"/mandates/intents/{intent_id}/approve", json={"method": "ui_click"},
+    def approve_intent(self, intent_id: str, *, method: str = "ui_click") -> dict:  # trusted UI only
+        return _json(self.mandate.post(f"/mandates/intents/{intent_id}/approve", json={"method": method},
                                        headers=self._human))
 
     def revoke(self, mandate_id: str, missing_ok: bool = False) -> dict | None:  # მხოლოდ UI (მისამართის შეცვლა)

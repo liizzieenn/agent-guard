@@ -64,13 +64,13 @@ def dump_session(s: Session) -> dict:
             "products": [[m, sku, p] for (m, sku), p in s.products.items()],
             "blocked": [list(k) for k in s.blocked], "chosen_address": s.chosen_address, "ui_note": s.ui_note,
             "bundle": s.bundle, "remember_delivery": s.remember_delivery, "recommendations": s.recommendations, "quick_offer_keys": s.quick_offer_keys,
-            "selected_offer": s.selected_offer}
+            "selected_offer": s.selected_offer, "receipts": s.receipts}
 
 
 def load_session(d: dict) -> Session:
     return Session(user_id=d.get("user_id", "u_demo"), messages=d.get("llm", []), trace_id=d.get("trace_id"), intent=d.get("intent"), quotes=d.get("quotes", {}),
                    carts=d.get("carts", {}), payment=d.get("payment"), pending=d.get("pending"),
-                   events=d.get("events", []),
+                   events=d.get("events", []), receipts=d.get("receipts", []),
                    selected_offer=tuple(d["selected_offer"]) if d.get("selected_offer") else None,
                    products={(m, sku): p for m, sku, p in d.get("products", [])},
                    blocked={(m, sku) for m, sku in d.get("blocked", [])},

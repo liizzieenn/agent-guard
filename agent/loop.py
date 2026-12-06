@@ -59,6 +59,7 @@ LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
 
 
 class UserData(Protocol):
+    def repeat_demo_card(self, user_id: str, last4: str) -> dict | None: ...
     def context(self, user_id: str) -> dict: ...
     def remember_preference(self, user_id: str, topic: str, details_ka: str) -> dict: ...
     def forget_preference(self, user_id: str, topic: str) -> bool: ...
@@ -416,6 +417,7 @@ class Session:
     quotes: dict[str, dict] = field(default_factory=dict)
     carts: dict[str, dict] = field(default_factory=dict)
     payment: dict | None = None
+    receipts: list[dict] = field(default_factory=list)  # positioned by the UI after each completed order
     pending: dict | None = None      # {"kind": "intent"|"funding"|"payment", ...} UI-სთვის
     events: list[dict] = field(default_factory=list)  # ჟურნალი UI-სთვის
     user_id: str = "u_demo"          # შესული მომხმარებელი (UI); ხელმოწერით ჩაიწერება intent მანდატში
@@ -506,7 +508,6 @@ class ShoppingAgent:
     # ---------- საჯარო API (UI) ----------
 
     async def send(self, s: Session, text: str) -> str:
-        s.recommendations.clear()
         text, had_card = redact_cards(text)  # ბარათის ნომერი LLM-ს და ისტორიას არ უნდა მიაღწიოს
         last = s.messages[-1] if s.messages else {}
         normalized = " ".join(re.sub(r"[,.!?…]+", " ", text.casefold()).split())
@@ -514,6 +515,7 @@ class ShoppingAgent:
                 and last.get("content") in (OFFER_SELECTED, _COMPARE_OFFER_SELECTED,
                                             _LEGACY_OFFER_QUESTION, _OFFER_DISCUSSION_CLOSED)):
             reply = _OFFER_DISCUSSION_CLOSED
+            s.recommendations.clear()
             s.quick_offer_keys.clear()
             s.messages.extend([{"role": "user", "content": text},
                                {"role": "assistant", "content": reply}])
@@ -521,6 +523,13 @@ class ShoppingAgent:
         if had_card:
             s.log("card_in_chat_redacted")
             text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
+        if self.checkout_forms and not s.pending and not had_card and self._same_order_command(s, text):
+            reply = await self._repeat_last_order(s)
+            s.recommendations.clear()
+            s.quick_offer_keys.clear()
+            s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+            return reply
+        s.recommendations.clear()
         if s.ui_note:
             text, s.ui_note = f"{s.ui_note}\n{text}", None
         if jury_mode() and not s.messages and _bare_thermos_request(text):
@@ -544,6 +553,141 @@ class ShoppingAgent:
                 return await self._named_catalog_preview(s, text, query)
         s.messages.append({"role": "user", "content": text})
         return await self._run(s)
+
+    @staticmethod
+    def _same_order_command(s: Session, text: str) -> bool:
+        """Only direct, tightly scoped commands can authorize a repeat; never an LLM tool."""
+        if not re.fullmatch(r'[ა-ჰ\s,.!„“"…]+', text.casefold()):
+            return False  # questions, numbers, links and modified requests do not authorize this path
+        words = " ".join(re.findall(r"[ა-ჰ]+", text.casefold())).replace("ტერმოს", "თერმოს")
+        if re.fullmatch(
+            r"(?:კაი |კარგი )?(?:ზუსტად )?იგივე (?:შეკვეთა )?(?:მინდა (?:და )?)?(?:იყიდე|შეუკვეთე)|"
+            r"(?:კაი |კარგი )?(?:იყიდე|შეუკვეთე) (?:კიდევ )?(?:ზუსტად )?იგივე(?: ნივთი| შეკვეთა)?|"
+            r"(?:კაი |კარგი )?(?:იგივე|ბოლო|წინა) შეკვეთა გაიმეორე|გაიმეორე (?:იგივე|ბოლო|წინა) შეკვეთა",
+            words,
+        ):
+            return True
+        cart = s.carts.get((s.payment or {}).get("cart_id")) or {}
+        items = cart.get("items") or []
+        title = str(items[0].get("title_ka") or "") if len(items) == 1 else ""
+        title = " ".join(re.findall(r"[ა-ჰ]+", title.casefold())).replace("ტერმოს", "თერმოს")
+        return bool(title and re.fullmatch(
+            rf"(?:კაი |კარგი )?(?:კიდევ ერთი|მეორე) მინდა (?:ეგეთი|იგივე|ასეთი) {re.escape(title)}(?: ზუსტად)? იყიდე"
+            rf"|(?:კაი |კარგი )?ზუსტად იგივე {re.escape(title)} მინდა იყიდე", words))
+
+    async def _repeat_last_order(self, s: Session) -> str:
+        """Re-check the previous signed single-item order and use a new mandate in local mock checkout."""
+        p, old = s.payment or {}, s.intent or {}
+        cart = s.carts.get(p.get("cart_id")) or {}
+        items = cart.get("items") or []
+        mid = (cart.get("merchant") or {}).get("id")
+        c = old.get("constraints") or {}
+        hints = c.get("item_hints") or {}
+        method = c.get("payment_method")
+        prior_total = cart.get("total") or {}
+        amount = prior_total.get("amount_minor")
+        if (p.get("status") not in ORDER_DONE or not p.get("order_id") or len(items) != 1
+                or not old.get("id") or old.get("user_id") != s.user_id or not old.get("approved_by")
+                or old.get("state", {}).get("status") != "consumed" or cart.get("intent_id") != old.get("id")
+                or not old.get("ship_to") or p.get("amount") != prior_total
+                or (p.get("provider") or {}).get("mode") != "merchant"
+                or type(amount) is not int or not 0 < amount <= 100000000 or prior_total.get("currency") != "GEL"
+                or mid != "store_main" or method not in {"cash_on_delivery", "card_prepaid"}
+                or (p["status"] == "pay_on_delivery") != (method == "cash_on_delivery")):
+            return "ამ საუბარში ზუსტად გასამეორებელი დასრულებული შეკვეთა ვერ დავადასტურე. ახალი შეკვეთა არ გაფორმებულა."
+        if (not jury_mode() or os.getenv("TBC_MODE") != "mock" or os.getenv("PAYMENT_MODE", "") not in {"", "mock"}
+                or site_url(mid) != "http://127.0.0.1:8000"):
+            return "ავტომატური გამეორება მხოლოდ ლოკალურ სატესტო მაღაზიაშია ხელმისაწვდომი. არაფერი შემიკვეთავს."
+        if mid not in self.allowed(s) or method not in payment_methods(mid):
+            return "მაღაზიის დაკავშირებული ანგარიში ან გადახდის გზა აღარ დასტურდება. არაფერი შემიკვეთავს."
+        item = items[0]
+        sku, qty = item.get("sku"), item.get("quantity")
+        order_id = (p.get("provider") or {}).get("store_order_id")
+        if (s.selected_offer and s.selected_offer != (mid, sku)) or any(
+                (offer.get("merchant_id"), offer.get("sku")) != (mid, sku) for offer in s.recommendations):
+            return "ამ საუბარში სხვა ნივთიც განვიხილეთ. ძველი შეკვეთა უსაფრთხოდ ვერ გავიმეორე და არაფერი შემიკვეთავს."
+        if (sku != hints.get("product_sku") or type(qty) is not int or not 1 <= qty <= 99
+                or type(order_id) is not int or not hints.get("product_details_hash")):
+            return "წინა შეკვეთის ზუსტი ნივთი ვერ დავადასტურე. არაფერი შემიკვეთავს."
+        card = None
+        if method == "card_prepaid":
+            lookup = getattr(self.user_data, "repeat_demo_card", None)
+            card = lookup(s.user_id, p.get("card_last4")) if callable(lookup) and p.get("card_last4") else None
+            if not card:
+                return "წინა სატესტო ბარათი აღარ დასტურდება. სხვა ბარათი არ გამომიყენებია და არაფერი შემიკვეთავს."
+        old_trace, old_address = s.trace_id, s.chosen_address
+        draft_id = None
+        pay_started = False
+        keep_new = False
+        try:
+            options = await self.merchants.order_options(mid, s.store_accounts[mid], order_id)
+            if options.get("status") not in {"new", "confirmed", "shipped", "delivering", "delivered"}:
+                return "წინა შეკვეთა დაკავშირებულ ანგარიშზე ვერ დავადასტურე. არაფერი შემიკვეთავს."
+            product = await self._get_product(s, mid, sku)
+            if not self._catalog_candidate(s, mid, product) or _detail_hash(product) != hints["product_details_hash"]:
+                return "ნივთის დეტალები შეიცვალა ან აღარ არის ხელმისაწვდომი. არაფერი შემიკვეთავს."
+            size = (item.get("attributes") or {}).get("size")
+            s.trace_id, s.chosen_address = None, old["ship_to"]
+            self._propose_intent(s, {
+                "natural_language_ka": f"წინა შეკვეთის გამეორება {p['order_id']}",
+                "category": str(product.get("category") or item["category"]),
+                "query_ka": hints.get("query_ka") or product["title_ka"], "product_sku": sku,
+                "max_items": qty, "max_total_gel": amount / 100, "payment_method": method,
+                "use_saved_address": True, "size": size, "color_preference_ka": hints.get("color_preference_ka"),
+            }, confirmed_color=hints.get("color_preference_ka"), confirmed_quantity=qty)
+            draft_id = s.require_intent()["id"]
+            fresh = await self._create_quote(s, {"merchant_id": mid, "sku": sku, "quantity": qty, "size": size})
+
+            def same_terms(snapshot: dict, actual_size) -> bool:
+                rows = snapshot.get("items") or []
+                return (snapshot.get("total") == prior_total and len(rows) == 1
+                        and rows[0].get("sku") == sku and rows[0].get("quantity") == qty
+                        and rows[0].get("unit_price") == item.get("unit_price") and actual_size == size
+                        and (snapshot.get("shipping") or {}).get("amount") == (cart.get("shipping") or {}).get("amount"))
+
+            rows = fresh["items"]
+            if fresh.get("merchant_id") != mid or not same_terms(fresh, rows[0].get("size") if len(rows) == 1 else None):
+                return "ფასი ან შეკვეთის პირობები შეიცვალა. ახალი შეკვეთა არ გაფორმებულა."
+            s.intent = self.guard.approve_intent(draft_id, method="test")
+            s.pending = None
+            if s.intent_status != "active":
+                return "წინა გადახდის გზით ავტომატურად გაგრძელება ვერ დადასტურდა. არაფერი შემიკვეთავს."
+            s.log("repeat_order_authorized", previous_order=p["order_id"], intent_id=draft_id)
+            signed = self._request_cart(s, fresh["quote_id"])
+            if signed["status"] != "signed":
+                return "ახალი კალათა ვერ დადასტურდა. არაფერი შემიკვეთავს."
+            signed_cart = s.carts[signed["cart_id"]]
+            signed_rows = signed_cart["items"]
+            signed_size = (signed_rows[0].get("attributes") or {}).get("size") if len(signed_rows) == 1 else None
+            if ((signed_cart.get("merchant") or {}).get("id") != mid or not same_terms(signed_cart, signed_size)
+                    or (signed_cart.get("shipping") or {}).get("address") != old["ship_to"]):
+                return "ახალი კალათის პირობები წინას აღარ ემთხვევა. არაფერი შემიკვეთავს."
+            s.card = card
+            pay_started = True
+            outcome = self._request_payment(s, signed["cart_id"])
+            if outcome["status"] in ORDER_DONE:
+                keep_new = True
+                s.invoice_html = s.invoice_order_id = s.order_actions = None
+                return f"იგივე შეკვეთა გაფორმდა: {(s.payment or {}).get('order_id')}."
+            if outcome["status"] == "requires_human":
+                keep_new = True
+                return PENDING_TEXT["payment"]
+            return "შეკვეთა ვერ დადასტურდა. ავტომატურად ხელახლა არ გავიმეორებ."
+        except (ToolError, httpx.HTTPError, ExceptionGroup, KeyError, ValueError):
+            if pay_started:
+                keep_new = True  # unknown outcome: do not silently re-enable another checkout
+                return "შეკვეთის შედეგი ვერ დავადასტურე. ხელახლა ცდამდე მაღაზიაში გადაამოწმეთ შეკვეთები."
+            return "წინა პირობებით შეკვეთა ვერ გადავამოწმე. არაფერი შემიკვეთავს."
+        finally:
+            s.card = None
+            s.chosen_address = old_address
+            if not keep_new:
+                if draft_id:
+                    try:
+                        self.guard.revoke(draft_id, missing_ok=True)
+                    except (ToolError, httpx.HTTPError):
+                        pass
+                s.intent, s.trace_id, s.pending = old, old_trace, None
 
     async def quick_thermos_search(self, s: Session, text: str, *,
                                    preferences: tuple[float | None, int | None] | None = None) -> str:

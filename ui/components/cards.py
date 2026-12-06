@@ -16,7 +16,7 @@ from ui.components.icons import icon
 from ui.components.store_link import connection_card
 from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
-from ui.state import act, last_cart, paid, require_user
+from ui.state import act, last_cart, require_user
 
 REFUND_TEXT = "მინდა ამ შეკვეთის თანხის დაბრუნების მოთხოვნა."
 
@@ -175,12 +175,12 @@ def payment_card(agent, s: Session, payment: dict) -> None:
             act(agent.decide_payment, False)
 
 
-def done_card(agent, s: Session) -> None:
-    p = s.payment or {}
-    cart = s.carts.get(p.get("cart_id", "")) or last_cart(s)
+def done_card(agent, s: Session, receipt: dict, *, key: str) -> None:
+    p = receipt["payment"]
+    cart = receipt["cart"]
     rows = (cart_rows(cart) if cart else []) + [("შეკვეთა", f"<code>{esc(p.get('order_id'))}</code>")]
     on_delivery = p.get("status") == "pay_on_delivery"
-    method = ((s.intent or {}).get("constraints") or {}).get("payment_method")
+    method = receipt["method"]
     if on_delivery:
         rows.append(("გადახდა", esc(payment_method(method))))
     refunded = p.get("refunded_total")
@@ -194,7 +194,7 @@ def done_card(agent, s: Session) -> None:
             rows.append(("დაბრუნება (devnet)", f'<a href="{esc(r["explorer_url"])}" target="_blank">'
                                                f'tx {esc(r["signature"][:10])}…</a>'))
     status = p.get("status")
-    with st.container(key="card_done"):
+    with st.container(key=key):
         heading = ("შეკვეთილია, გადახდა კურიერთან" if on_delivery
                    else "შეკვეთა გაუქმდა" if status == "cancelled"
                    else "თანხა დაბრუნდა" if status == "refunded"
@@ -224,7 +224,7 @@ def done_card(agent, s: Session) -> None:
                         st.caption("გაუქმება აღარ შეიძლება. მაღაზია დაბრუნების მოთხოვნას იღებს.")
                     else:
                         st.caption("ამ ეტაპზე მაღაზია არც გაუქმებას და არც დაბრუნებას არ ადასტურებს.")
-        if s.invoice_html and p.get("order_id") and s.invoice_order_id == p["order_id"]:
+        if agent is not None and s.invoice_html and p.get("order_id") and s.invoice_order_id == p["order_id"]:
             st.download_button("ინვოისის ჩამოტვირთვა", data=s.invoice_html.encode("utf-8"),
                                file_name=f"agent-guard-order-{p['order_id']}-invoice.html",
                                mime="text/html", key=f"download_invoice_{p['order_id']}",
@@ -277,8 +277,6 @@ def firewall_alerts(s: Session) -> None:
 
 def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
     """ჩატის ქვეშ მხოლოდ გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
-    if paid(s):
-        done_card(agent, s)
     p = s.pending
     if show_catalog and agent is not None and not p and not s.recommendations:
         for mid, sku in s.quick_offer_keys:

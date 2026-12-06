@@ -27,6 +27,7 @@ from common.merchants import MERCHANTS, merchant_urls
 from common.redact import redact_cards
 from ui import addresses, auth, history, personal_data, store_accounts, stores
 from ui.format import ORDER_DONE
+from ui.receipts import receipt_key, remember_receipt
 
 COOKIE = "ag_session"
 # Current web rollout: search access only, not a change to checkout or store registration.
@@ -273,6 +274,8 @@ def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> Non
     """აგენტის ასინქრონული ქმედება → პასუხი ჩატში → გადახატვა."""
     ss = st.session_state
     sync_user_data()
+    previous_receipt = receipt_key(ss.session.payment)
+    remember_receipt(ss.session, ss.chat)
     if user_text:
         ss.chat.append(("user", user_text))
     ss.error = None
@@ -283,6 +286,7 @@ def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> Non
             ss.chat.append(("assistant", reply))
     except Exception as exc:  # noqa: BLE001 — ნებისმიერი შეცდომა ჩატის ქვეშ ჩანს
         ss.error = friendly(exc)
+    remember_receipt(ss.session, ss.chat, previous_key=previous_receipt, new_turn=True)
     remember_address()
     persist()
     st.rerun()

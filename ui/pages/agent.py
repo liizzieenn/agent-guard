@@ -9,7 +9,7 @@ import streamlit as st
 
 from agent.loop import Session, reply_reports_no_matches
 from ui import history
-from ui.components.cards import action_cards, firewall_alerts
+from ui.components.cards import action_cards, done_card, firewall_alerts
 from ui.components.demo import welcome
 from ui.components.feed import firewall_feed
 from ui.components.frame import frame
@@ -19,6 +19,7 @@ from ui.components.mandate import voucher
 from ui.components.product_recommendations import product_recommendations
 from ui.components.quick_replies import display_reply, quick_replies
 from ui.format import tbilisi_time
+from ui.receipts import receipt_key, receipt_rows
 from ui.state import act, continue_chat, queue_chat_action, queued_chat_action, require_user
 
 AVATARS = {"user": ":material/person:", "assistant": ":material/shield:"}
@@ -41,6 +42,16 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
                          icon=":material/receipt_long:"):
                 audit_dialog(s)
         steps_bar(s)
+        anchored = {}
+        for position, receipt in enumerate(receipt_rows(s, messages)):
+            anchored.setdefault(receipt["after"], []).append((position, receipt))
+
+        def render_receipts(after: int) -> None:
+            for position, receipt in anchored.get(after, []):
+                can_act = not outgoing and not s.pending and receipt_key(s.payment) == receipt["key"]
+                done_card(agent if can_act else None, s, receipt, key=f"card_done_{position}")
+
+        render_receipts(0)
         for index, (role, text) in enumerate(messages):
             with st.chat_message(role, avatar=AVATARS.get(role)):
                 st.markdown(display_reply(text) if role == "assistant" else text)
@@ -49,6 +60,7 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
                     if not outgoing:
                         with replies_slot.container():
                             quick_replies(agent, messages, bool(s.pending))
+            render_receipts(index + 1)
         # Overwrite the old action subtree at its exact path before starting a slow reply.
         action_slot = st.empty()
         if outgoing:
