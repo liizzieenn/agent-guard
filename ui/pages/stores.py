@@ -5,7 +5,7 @@
 """
 import streamlit as st
 
-from common.merchants import JURY_CHECKOUT_MESSAGE, MERCHANTS, checkout_allowed, jury_mode
+from common.merchants import MERCHANTS, checkout_allowed, jury_mode
 from ui import stores
 from ui.components.frame import frame
 from ui.components.header import page_header
@@ -64,7 +64,7 @@ def add_form(user_id: str) -> None:
 frame()
 me = require_user()
 page_header("store", "მაღაზიები",
-            JURY_CHECKOUT_MESSAGE if jury_mode()
+            "შეკვეთა შესაძლებელია „ყველაფრიდან“. დანარჩენი შეთავაზებები შეგიძლიათ შეადაროთ." if jury_mode()
             else "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
 if flash := st.session_state.pop(FLASH, None):
     st.success(flash)

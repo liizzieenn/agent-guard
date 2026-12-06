@@ -20,6 +20,7 @@
 """
 import json
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -480,28 +481,22 @@ class ShoppingAgent:
         text = ""
         searches: dict[tuple[str, str, str], set[str]] = {}
         last_search: dict[str, dict] = {}
-        blocked_searches: set[tuple[str, str, str]] = set()
         search_outcomes: dict[tuple[str, str, str], dict[str, tuple[str, ...] | None]] = {}
         last_key: tuple[str, str, str] | None = None
 
         def finish(reply: str) -> str:
             outcomes = search_outcomes.get(last_key, {}) if last_key is not None else {}
-            found = any((mid, sku) not in s.blocked for mid, skus in outcomes.items() for sku in (skus or ()))
+            found = any((mid, sku) not in s.blocked for by_store in search_outcomes.values()
+                        for mid, skus in by_store.items() for sku in (skus or ()))
             if outcomes and not found:
                 eligible = set(self.merchants.ids) - s.removed_stores
                 complete = jury_mode() and eligible <= outcomes.keys()
                 if complete or not reply.strip():
                     checked = any(skus is not None for skus in outcomes.values())
-                    result = ("შემოწმებულ მაღაზიებში თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
-                              if checked else "ძიება ვერ დავასრულე, ამიტომ ვერ გეტყვით, არის თუ არა შესაბამისი ვარიანტი.")
-                    if checked and None in outcomes.values():
-                        result += " ზოგი მაღაზია ვერ შევამოწმე."
-                    elif checked and not complete:
-                        result += " ყველა კატალოგი არ შემიმოწმებია."
-                    if checked and last_key in blocked_searches:
-                        result = "საეჭვო ვარიანტი გამოვრიცხე. " + result
-                    if checked:
-                        result += " თუ გსურთ, მითხარით რომელი პირობის შეცვლა შეგიძლიათ და თავიდან მოვძებნი."
+                    result = ("თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
+                              if checked else "ძიება ამჯერად ვერ დავასრულე. შეგიძლიათ ცოტა ხანში ისევ სცადოთ.")
+                    if checked and (None in outcomes.values() or not complete):
+                        result += " ძიება სრულად ვერ დავასრულე."
                     return result
             if outcomes and not reply.strip():
                 return "ძიებაში გამოჩნდა ვარიანტები, მაგრამ მათი შეჯამება ვერ მოვამზადე. გთხოვთ, ძიება გაიმეოროთ."
@@ -510,8 +505,8 @@ class ShoppingAgent:
         for _ in range(MAX_STEPS):
             prompt = system_prompt(self.today())
             if jury_mode():
-                prompt += ("\nჟიურის რეჟიმი: " + JURY_CHECKOUT_MESSAGE
-                           + " მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
+                prompt += ("\nშიდა შეკვეთის წესი (მომხმარებელს არ გაუმეორო): ყიდვა შეიძლება მხოლოდ „ყველაფერში“. "
+                             "მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
                              "საყიდლად „ყველაფერში“ ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
                              "შემდეგ დააზუსტე ნაკლული არჩევანი და მხოლოდ მერე propose_intent-ში ჩაწერე "
                              "product_sku და verified_details_ka. "
@@ -551,13 +546,12 @@ class ShoppingAgent:
                         if isinstance(out, list) and not is_err else None)
 
                 if jury_mode() and not s.pending:
-                    fallback = await self._after_catalog_block(s, b.name, args, out, searches,
+                    fallback = await self._check_alternate_catalogs(s, b.name, args, out, searches,
                                                                last_search, blocked_before, search_outcomes)
                     if fallback is not None:
                         fallback_key = fallback.pop("_search_key", None)
                         if fallback_key is not None:
                             last_key = fallback_key
-                            blocked_searches.add(last_key)
                         out = {"result": out, "fallback_search": fallback}
                         is_err = False  # ინსტრუმენტი ვერ ყიდულობს, მაგრამ წაკითხული ალტერნატივები ვალიდურია
                 results.append({"type": "tool_result", "tool_use_id": b.id, "is_error": is_err,
@@ -570,7 +564,7 @@ class ShoppingAgent:
     @staticmethod
     def _search_key(args: dict) -> tuple[str, str, str]:
         return (str(args.get("query_ka") or "").strip().casefold(), str(args.get("size") or "").strip(),
-                str(args.get("max_price_gel", "")))
+                str(args["max_price_gel"]) if args.get("max_price_gel") is not None else "")
 
     @staticmethod
     def _catalog_candidate(s: Session, merchant: str, row: Any) -> bool:
@@ -578,10 +572,10 @@ class ShoppingAgent:
                 and (row.get("firewall") or {}).get("verdict") != "blocked"
                 and row.get("available") is not False and row.get("is_active") is not False)
 
-    async def _after_catalog_block(self, s: Session, tool: str, args: dict, result: Any,
+    async def _check_alternate_catalogs(self, s: Session, tool: str, args: dict, result: Any,
                                    searches: dict, last_search: dict, blocked_before: set,
                                    outcomes_by_key: dict) -> dict | None:
-        """ბლოკი მხოლოდ კონკრეტულ ვარიანტს ეხება; ალტერნატივას მხოლოდ წაკითხვით ვეძებთ."""
+        """ბლოკის, ცარიელი ან მიუწვდომელი კატალოგის შემდეგ იმავე კრიტერიუმებით განაგრძე ძებნა."""
         def is_blocked(row: Any) -> bool:
             return isinstance(row, dict) and (row.get("firewall") or {}).get("verdict") == "blocked"
         rows = result if isinstance(result, list) else [result]
@@ -589,11 +583,12 @@ class ShoppingAgent:
                            and result.get("status") == "blocked" and "TAINTED_ITEM" in result.get("reason_codes", []))
         hit = (tool in {"search_products", "get_product"} and any(is_blocked(p) for p in rows)) or (
             tool == "create_quote" and bool(s.blocked - blocked_before)) or tainted_payment
-        if not hit:
-            return None
         merchant = args.get("merchant_id") or (
             (s.carts.get(args.get("cart_id")) or {}).get("merchant") or {}
         ).get("id")
+        empty_search = tool == "search_products" and not any(self._catalog_candidate(s, merchant, row) for row in rows)
+        if not (hit or empty_search):
+            return None
         seed = args if tool == "search_products" else last_search.get(merchant, {})
         if not seed.get("query_ka"):
             hints = ((s.intent or {}).get("constraints") or {}).get("item_hints") or {}
@@ -623,11 +618,10 @@ class ShoppingAgent:
             alternatives.extend(clean)
             s.log("catalog_fallback_checked", merchant_id=mid)
         return {"checked": checked, "unavailable": unavailable, "candidates": alternatives, "_search_key": key,
-                "note": "ბლოკი მარტო საეჭვო ნივთზეა. გადახედე ამ მასალას და უკვე წაკითხულ შედეგებს. გამოიყენე მხოლოდ "
-                        "მომხმარებლის მოთხოვნასთან შესაბამისი სუფთა ვარიანტები. სხვა მაღაზიაში ყიდვა არ შეიძლება; "
-                        "ასეთი შეთავაზება მხოლოდ შედარებისთვის აჩვენე. თუ შესაფერისი ვარიანტი არ გამოჩნდა, "
-                        "უთხარი «შესაფერისი უსაფრთხო ვარიანტი ვერ ვიპოვე». მიუწვდომელი მაღაზია ნაპოვნად ან "
-                        "შემოწმებულად არ ჩათვალო. თუ სხვა დამტკიცებულ ნივთზე უნდა გადახვიდე, ახალი დასტური სჭირდება."}
+                "note": "გადაამოწმე უკვე წაკითხული შედეგები. მომხმარებელს აჩვენე მხოლოდ მოთხოვნის შესაბამისი "
+                        "სუფთა ნივთები. თუ შესაფერისი ვარიანტი არ არის, მოკლედ უთხარი რომ ვერ ვიპოვე. "
+                        "ნულოვან პასუხში ნუ ჩამოთვლი მაღაზიებს, შემოწმების დეტალებს ან შიდა შეზღუდვებს. "
+                        "შედარებისთვის ნაჩვენებ ნივთს ნუ შეუკვეთავ. სხვა ნივთზე გადასვლას ახალი დასტური სჭირდება."}
 
     # ---------- tool-ების შესრულება ----------
 
@@ -669,6 +663,14 @@ class ShoppingAgent:
             if not isinstance(items, list) or any(not isinstance(row, dict) or not isinstance(row.get("sku"), str)
                                                    or not row["sku"].strip() for row in items):
                 raise ToolError("კატალოგმა ძიების შედეგი ვერ დაადასტურა.")
+            if jury_mode() and a["merchant_id"] == "store_main":
+                # The connector returns its whole catalog when it has no matches.
+                # Restore the connector's own match rule before passing offers on.
+                terms = [word[:5] for word in re.split(r"\W+", a["query_ka"].lower()) if len(word) > 2]
+                if terms:
+                    fields = ("title_ka", "description_ka", "category_ka")
+                    items = [row for row in items if any(
+                        term in " ".join(str(row.get(field) or "") for field in fields).lower() for term in terms)]
             return [self._inspect(s, a["merchant_id"], "search_products", p) for p in items]
         if name == "get_product":
             return await self._get_product(s, a["merchant_id"], a["sku"])

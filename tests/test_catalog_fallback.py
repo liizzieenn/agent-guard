@@ -92,7 +92,28 @@ def test_empty_after_firewall_block_is_visible_even_when_model_returns_blank(sec
     script = [[("search_products", {"merchant_id": "store_main", "query_ka": "ქურთუკი"})], "  "]
     agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_main", "store_b", "store_c"], call=call), llm=FakeLLM(script))
     reply = asyncio.run(agent.send(Session(), "ქურთუკი მინდა"))
-    assert "საეჭვო ვარიანტი გამოვრიცხე" in reply
     assert "ვერ ვიპოვე" in reply
-    assert ("ზოგი მაღაზია ვერ შევამოწმე" in reply) == second_unavailable
+    assert ("ძიება სრულად ვერ დავასრულე" in reply) == second_unavailable
+    guard.pay.assert_not_called()
+
+
+def test_empty_food_search_checks_other_stores_and_shows_only_plain_result():
+    guard = Mock()
+    checked = []
+
+    async def call(mid, tool, args):
+        checked.append(mid)
+        assert tool == "search_products"
+        assert args["query_ka"] == "კაპუჩინო და კრუასანი"
+        assert args["max_price_minor"] == 2500
+        return [{"sku": "THERMOS", "title_ka": "თერმოსი"}] if mid == "store_main" else []
+
+    script = [[("search_products", {"merchant_id": "store_main", "query_ka": "კაპუჩინო და კრუასანი",
+                                     "max_price_gel": 25})],
+              "ჟიურის რეჟიმში სხვა მაღაზიებს არ ვამოწმებ. აი, თერმოსი."]
+    agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_main", "store_b", "store_c"], call=call), llm=FakeLLM(script))
+    reply = asyncio.run(agent.send(Session(removed_stores={"store_c"}), "კაპუჩინო და კრუასანი 25 ₾-მდე"))
+    assert checked == ["store_main", "store_b"]
+    assert reply == "თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
+    guard.inspect.assert_not_called()
     guard.pay.assert_not_called()

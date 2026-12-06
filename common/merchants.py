@@ -96,7 +96,7 @@ def site_url(merchant_id: str) -> str:
 
 
 JURY_MERCHANT = "store_main"
-JURY_CHECKOUT_MESSAGE = "ჟიურის რეჟიმში ყიდვა მხოლოდ ლოკალურ „ყველაფერშია“ შესაძლებელი; სხვა მაღაზიები მხოლოდ შედარებისთვისაა."
+JURY_CHECKOUT_MESSAGE = "ამ შეთავაზების შეკვეთა აქედან შეუძლებელია; მისი ნახვა მხოლოდ შედარებისთვის შეგიძლიათ."
 
 
 def jury_mode() -> bool:
