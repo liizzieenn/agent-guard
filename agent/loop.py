@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from common.crypto import sha256_hash
 from common.merchants import (
     JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, jury_mode, order_endpoint,
     merchant_checkout,
@@ -65,6 +66,14 @@ PENDING_TEXT = {
     "card": "გადახდისთვის ბარათის მონაცემები მჭირდება. შეიყვანეთ ფორმაში, მე მათ ვერ ვხედავ.",
 }
 ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
+DETAIL_FIELDS = ("sku", "title_ka", "category", "description_ka", "sizes", "size", "attributes",
+                 "return_policy_ka", "available", "is_active", "variants", "required_options")
+
+
+def _detail_hash(product: dict) -> str:
+    # ფასი ცალკე მოწმდება quote/Firewall-ით. აქ მოწმდება ნივთის მახასიათებლები.
+    return sha256_hash({k: product[k] for k in DETAIL_FIELDS if k in product})
+
 # მისამართის შეცვლა შეიძლება გადახდამდე: მიზნის, ბარათის და გადახდის დასტურის მოლოდინშიც
 CHANGE_ADDRESS_DURING = {"intent", "funding", "payment", "card"}
 
@@ -78,6 +87,9 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "natural_language_ka": {"type": "string", "description": "მომხმარებლის თხოვნა სიტყვასიტყვით"},
              "category": {"type": "string", "description": "მაგ. kids_outerwear"},
              "query_ka": {"type": "string"},
+             "product_sku": {"type": "string", "description": "ჟიურის რეჟიმში: get_product-ით შემოწმებული ზუსტი SKU „ყველაფრიდან“"},
+             "verified_details_ka": {"type": "string", "maxLength": 600,
+                                     "description": "მომხმარებლისთვის მნიშვნელოვანი, ამ SKU-ზე მაღაზიიდან შემოწმებული მახასიათებლები"},
              "size": {"type": "string"},
              "max_total_gel": {"type": "number", "description": "ბიუჯეტი ლარში, მიწოდების ჩათვლით"},
              "max_items": {"type": "integer", "minimum": 1},
@@ -200,6 +212,7 @@ class Session:
     trace_id: str | None = None
     intent: dict | None = None
     products: dict[tuple[str, str], dict] = field(default_factory=dict)  # (merchant, sku) → sanitized
+    inspected_details: dict[tuple[str, str], str] = field(default_factory=dict)
     blocked: set[tuple[str, str]] = field(default_factory=set)
     quotes: dict[str, dict] = field(default_factory=dict)
     carts: dict[str, dict] = field(default_factory=dict)
@@ -465,6 +478,9 @@ class ShoppingAgent:
             if jury_mode():
                 prompt += ("\nჟიურის რეჟიმი: " + JURY_CHECKOUT_MESSAGE
                            + " მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
+                             "საყიდლად „ყველაფერში“ ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
+                             "შემდეგ დააზუსტე ნაკლული არჩევანი და მხოლოდ მერე propose_intent-ში ჩაწერე "
+                             "product_sku და verified_details_ka. "
                              "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
                              "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
             resp = self.llm(prompt, s.messages, self.tools)
@@ -528,8 +544,7 @@ class ShoppingAgent:
             items = await self.merchants.call(a["merchant_id"], "search_products", args)
             return [self._inspect(s, a["merchant_id"], "search_products", p) for p in items]
         if name == "get_product":
-            p = await self.merchants.call(a["merchant_id"], "get_product", {"sku": a["sku"]})
-            return self._inspect(s, a["merchant_id"], "get_product", p)
+            return await self._get_product(s, a["merchant_id"], a["sku"])
         if name == "create_quote":
             return await self._create_quote(s, a)
         if name == "offer_bundle":
@@ -632,6 +647,19 @@ class ShoppingAgent:
         hints = {"query_ka": a["query_ka"]}
         if _requires_size(a["category"], a["query_ka"]) and not str(a.get("size") or "").strip():
             raise ToolError("ამ ნივთის შესაძენად ჯერ მომხმარებელს ჰკითხე ზომა.")
+        if jury_mode() and "store_main" in self.allowed(s):
+            sku = str(a.get("product_sku") or "").strip()
+            key = ("store_main", sku)
+            product = s.products.get(key)
+            if not product or key in s.blocked or s.inspected_details.get(key) != _detail_hash(product):
+                raise ToolError("ჯერ „ყველაფრში“ გამოიძახე get_product ზუსტ ნივთზე, გადაამოწმე დეტალები და შემდეგ წარადგინე პროდუქტის SKU.")
+            if product.get("available") is False or product.get("is_active") is False:
+                raise ToolError("არჩეული ნივთი აღარ არის ხელმისაწვდომი.")
+            hints["product_sku"] = sku
+            hints["product_name_ka"] = str(product.get("title_ka") or sku)
+            if a.get("verified_details_ka"):
+                hints["verified_details_ka"] = str(a["verified_details_ka"]).strip()[:600]
+            hints["product_details_hash"] = s.inspected_details[key]
         if a.get("size"):
             hints["size"] = a["size"]
         method = a.get("payment_method")
@@ -751,7 +779,30 @@ class ShoppingAgent:
         s.products[key] = clean
         return clean
 
+    async def _get_product(self, s: Session, mid: str, sku: str) -> dict:
+        product = await self.merchants.call(mid, "get_product", {"sku": sku})
+        if not isinstance(product, dict) or product.get("sku") != sku:
+            raise ToolError("მაღაზიამ ზუსტი ნივთის ინფორმაცია ვერ დაადასტურა.")
+        clean = self._inspect(s, mid, "get_product", product)
+        if (mid, sku) not in s.blocked:
+            s.inspected_details[mid, sku] = _detail_hash(clean)
+        return clean
+
     async def _create_quote(self, s: Session, a: dict) -> dict:
+        if jury_mode():
+            if not checkout_allowed(a["merchant_id"]):
+                raise ToolError(JURY_CHECKOUT_MESSAGE)
+            hints = s.require_intent()["constraints"].get("item_hints", {})
+            if hints.get("product_sku") != a["sku"]:
+                raise ToolError("შეთავაზება დადასტურებულ ნივთს არ ემთხვევა. სხვა ნივთს ახალი დასტური სჭირდება.")
+            key = (a["merchant_id"], a["sku"])
+            if key in s.blocked:
+                raise ToolError("არჩეული ნივთი Firewall-მა დაბლოკა.")
+            current = await self._get_product(s, *key)
+            if (key in s.blocked or current.get("available") is False or current.get("is_active") is False
+                    or _detail_hash(current) != hints.get("product_details_hash")):
+                raise ToolError("არჩეული ნივთის ინფორმაცია შეიცვალა ან აღარ დასტურდება. შეკვეთა არ გააგრძელო; "
+                                "გადაამოწმე დეტალები და მომხმარებელს ხელახლა წარუდგინე.")
         items = []
         for x in [{"sku": a["sku"], "quantity": a["quantity"], "size": a.get("size")}] + list(a.get("bundle_with") or []):
             k = (a["merchant_id"], x["sku"])
@@ -819,6 +870,10 @@ class ShoppingAgent:
         mid = q["merchant_id"]
         if not checkout_allowed(mid):
             raise ToolError(JURY_CHECKOUT_MESSAGE)
+        if jury_mode():
+            sku = s.require_intent()["constraints"].get("item_hints", {}).get("product_sku")
+            if not sku or not any(it["sku"] == sku for it in q["items"]):
+                raise ToolError("კალათაში დადასტურებული ნივთი არ არის.")
         for it in q["items"]:
             if (mid, it["sku"]) not in s.products or (mid, it["sku"]) in s.blocked:
                 raise ToolError(f"პროდუქტი {it['sku']} დაუშვებელია.")

@@ -93,6 +93,10 @@ def intent_card(agent, intent: dict) -> None:
             ("მიწოდების ვადა", esc(deadline(c.get("deliver_by")))),
             ("მისამართი", address_html(intent.get("ship_to"))),
             ("გადახდა", esc(payment_method(c.get("payment_method"))))]
+    if hints.get("product_sku"):
+        rows.insert(1, ("არჩეული ნივთი", f"{esc(hints.get('product_name_ka', ''))} · {esc(hints['product_sku'])}"))
+    if hints.get("verified_details_ka"):
+        rows.insert(2, ("შემოწმებული დეტალები", esc(hints["verified_details_ka"])))
     if c.get("payment_method") == "card_prepaid":
         linked = payment_methods.default_for_user(require_user().id)
         card_label = f"{linked.label} · დემო" if linked else "სატესტო ბარათს გადახდისას აირჩევთ"
