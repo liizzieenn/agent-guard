@@ -218,9 +218,9 @@ function selectedPaymentMethod() {
 }
 
 function updateSubmitLabel() {
-  $("placeOrderButton").textContent = selectedPaymentMethod() === "card"
-    ? "გადახდა ბარათით →"
-    : "შეკვეთის დადასტურება";
+  const method = selectedPaymentMethod();
+  $("placeOrderButton").textContent = method === "card" ? "გადახდა ბარათით →"
+    : method === "solana" ? "შეკვეთა და Solana-თი გადახდა →" : "შეკვეთის დადასტურება";
 }
 
 async function submitOrder(event) {
@@ -299,6 +299,7 @@ function renderSuccess(order, paymentError) {
         <dt>მიტანა</dt><dd>${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : `უფასო${order.member_order ? " ⭐" : ""}`}</dd>
         <dt>ჯამი</dt><dd>${formatPrice(order.total_minor)} · ${PAYMENT_METHOD_LABELS[order.payment_method]}</dd>
       </dl>
+      ${solanaPayHtml(order)}
       <a class="secondary-button block" href="account.html">ჩემი შეკვეთები</a>
       <button type="button" class="primary-button" id="continueShoppingButton">მაღაზიაში დაბრუნება</button>
     </div>`;
@@ -311,6 +312,7 @@ function renderSuccess(order, paymentError) {
 // ---------- ღილაკები და ველები ----------
 
 $("goToCheckoutButton").onclick = startCheckout;
+bindSolanaPay($("successView"), (order) => renderSuccess(order));
 $("backToCartButton").onclick = () => showPanelView("cart");
 $("checkoutForm").addEventListener("submit", submitOrder);
 $("pickOnMapButton").onclick = openMapPicker;

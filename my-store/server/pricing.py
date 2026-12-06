@@ -130,6 +130,9 @@ def price_cart(conn: sqlite3.Connection, items: Iterable[dict], member: bool = F
             "SELECT * FROM products WHERE id = ? AND is_active = 1", (product_id,)).fetchone()
         if product is None:
             raise PricingError("კალათაში არის პროდუქტი, რომელიც აღარ იყიდება. განაახლე გვერდი.")
+        if product["stock"] is not None and quantity > product["stock"]:
+            raise PricingError(f"„{product['name']}“ მარაგში აღარ არის." if product["stock"] == 0 else
+                               f"„{product['name']}“ მარაგში მხოლოდ {product['stock']} ცალია.")
         promotion, discount = best_promotion(promotions, product, quantity)
         lines.append(PricedLine(
             product_id=product["id"], name=product["name"], unit_price_minor=product["price_minor"],

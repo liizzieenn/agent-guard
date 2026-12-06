@@ -17,7 +17,8 @@ function openProductModal(product) {
   $("productTitle").textContent = product.name;
   $("productCategory").textContent = product.category;
   $("productDescription").textContent = product.description;
-  $("productPrice").innerHTML = productPriceHtml(product) + memberPriceHtml(product);
+  $("productPrice").innerHTML = productPriceHtml(product) + memberPriceHtml(product) + stockHtml(product);
+  $("productAddButton").disabled = product.stock === 0;
   const promotion = product.promotion;
   $("productPromotion").hidden = !promotion;
   $("productPromotion").textContent = promotion
@@ -41,6 +42,7 @@ function openProductModal(product) {
   }
 
   $("productAddButton").onclick = () => {
+    if (product.stock === 0) return;
     addToCart(product.id);
     closeProductModal();
     openCart();

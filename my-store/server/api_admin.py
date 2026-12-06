@@ -48,7 +48,7 @@ def update_order(order_id: int, body: OrderStatusBody, request: Request, db: sql
         raise HTTPException(409, "გაუქმებული შეკვეთის სტატუსი აღარ იცვლება.")
     if body.status == "cancelled":
         try:
-            cancel_order(db, request.app.state.payment_provider, order, by_admin=True)
+            cancel_order(db, request.app.state.payment_provider, order, by_admin=True, solana=request.app.state.solana)
         except OrderError as exc:
             raise HTTPException(exc.status_code, str(exc)) from exc
     else:
@@ -92,7 +92,8 @@ def _refund_or_404(db: sqlite3.Connection, refund_id: int) -> sqlite3.Row:
 def approve_refund(refund_id: int, body: RefundDecision, request: Request, db: sqlite3.Connection = Depends(get_db)):
     refund = _refund_or_404(db, refund_id)
     try:
-        complete_refund_request(db, request.app.state.payment_provider, refund, body.note.strip())
+        complete_refund_request(db, request.app.state.payment_provider, refund, body.note.strip(),
+                                request.app.state.solana)
     except OrderError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
     return {"refund": serialize_refund(_refund_or_404(db, refund_id))}
@@ -139,6 +140,9 @@ class StoreSettingsBody(BaseModel):
     free_delivery_from: float = Field(default=0, ge=0, le=100000)
     subscription_enabled: bool = True
     subscription_price: float = Field(gt=0, le=1000)
+    delivery_days: Optional[int] = Field(default=None, ge=0, le=60)
+    solana_enabled: Optional[bool] = None
+    solana_lamports_per_gel: Optional[int] = Field(default=None, ge=1, le=1_000_000_000)
 
 
 def _settings_response(db: sqlite3.Connection) -> dict:
@@ -158,6 +162,10 @@ def save_settings(body: StoreSettingsBody, db: sqlite3.Connection = Depends(get_
         "free_delivery_from_minor": round(body.free_delivery_from * 100),
         "subscription_enabled": body.subscription_enabled,
         "subscription_price_minor": round(body.subscription_price * 100),
+        **({"delivery_days": body.delivery_days} if body.delivery_days is not None else {}),
+        **({"solana_enabled": body.solana_enabled} if body.solana_enabled is not None else {}),
+        **({"solana_lamports_per_gel": body.solana_lamports_per_gel}
+           if body.solana_lamports_per_gel is not None else {}),
     })
     return _settings_response(db)
 
@@ -180,6 +188,15 @@ def save_seller(body: SellerBody, db: sqlite3.Connection = Depends(get_db)):
     values["seller_iban"] = values["seller_iban"].replace(" ", "").upper()
     update_store_settings(db, {key: values[key] for key in SELLER_FIELDS})
     return _settings_response(db)
+
+
+@router.get("/solana")
+def solana_wallet_info(request: Request):
+    """მაღაზიის devnet საფულე: მისამართი (რეესტრისთვის) და ბალანსი (დაბრუნების საკომისიოსთვის)."""
+    sol = request.app.state.solana
+    balance = sol.balance()
+    return {"address": sol.address, "balance_lamports": balance, "network": "devnet",
+            "explorer_url": f"https://explorer.solana.com/address/{sol.address}?cluster=devnet"}
 
 
 @router.get("/subscriptions")
@@ -274,12 +291,23 @@ def _validated_fields(name: str, category: str, description: str):
     return name, category, description
 
 
+def _parse_stock(raw: str) -> Optional[int]:
+    """ცარიელი = მარაგი არ აღირიცხება; სხვა შემთხვევაში 0-დან 100 000-მდე მთელი რიცხვი."""
+    raw = raw.strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) > 100_000:
+        raise HTTPException(422, "მარაგი უნდა იყოს მთელი რიცხვი 0-დან 100 000-მდე (ან ცარიელი).")
+    return int(raw)
+
+
 @router.post("/products", status_code=201)
 async def create_product(request: Request, name: str = Form(...), category: str = Form(...),
-                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True),
+                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True), stock: str = Form(""),
                          images: List[UploadFile] = File(default=[]), db: sqlite3.Connection = Depends(get_db)):
     name, category, description = _validated_fields(name, category, description)
     price_minor = _parse_price(price)
+    stock_count = _parse_stock(stock)
     if not [f for f in images if f.filename]:
         raise HTTPException(422, "დაამატე მინიმუმ ერთი ფოტო.")
     if len(images) > MAX_IMAGES_PER_PRODUCT:
@@ -288,8 +316,8 @@ async def create_product(request: Request, name: str = Form(...), category: str 
     ts = now_iso()
     with transaction(db):
         product_id = db.execute(
-            "INSERT INTO products (name, category, price_minor, description, is_active, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)", (name, category, price_minor, description, int(is_active), ts, ts)
+            "INSERT INTO products (name, category, price_minor, description, is_active, stock, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (name, category, price_minor, description, int(is_active), stock_count, ts, ts)
         ).lastrowid
         db.executemany("INSERT INTO product_images (product_id, path, position) VALUES (?, ?, ?)",
                        [(product_id, path, i) for i, path in enumerate(paths)])
@@ -299,7 +327,7 @@ async def create_product(request: Request, name: str = Form(...), category: str 
 
 @router.patch("/products/{product_id}")
 async def update_product(product_id: int, request: Request, name: str = Form(...), category: str = Form(...),
-                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True),
+                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True), stock: str = Form(""),
                          remove_images: str = Form(""), images: List[UploadFile] = File(default=[]),
                          db: sqlite3.Connection = Depends(get_db)):
     product = db.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
@@ -307,6 +335,7 @@ async def update_product(product_id: int, request: Request, name: str = Form(...
         raise HTTPException(404, "პროდუქტი ვერ მოიძებნა.")
     name, category, description = _validated_fields(name, category, description)
     price_minor = _parse_price(price)
+    stock_count = _parse_stock(stock)
     existing = [r["path"] for r in db.execute(
         "SELECT path FROM product_images WHERE product_id = ? ORDER BY position, id", (product_id,))]
     to_remove = {p for p in remove_images.split("\n") if p in existing}
@@ -319,8 +348,8 @@ async def update_product(product_id: int, request: Request, name: str = Form(...
     added = await _save_images(request, new_files)
     with transaction(db):
         db.execute("UPDATE products SET name = ?, category = ?, price_minor = ?, description = ?, is_active = ?,"
-                   " updated_at = ? WHERE id = ?",
-                   (name, category, price_minor, description, int(is_active), now_iso(), product_id))
+                   " stock = ?, updated_at = ? WHERE id = ?",
+                   (name, category, price_minor, description, int(is_active), stock_count, now_iso(), product_id))
         db.execute("DELETE FROM product_images WHERE product_id = ?", (product_id,))
         db.executemany("INSERT INTO product_images (product_id, path, position) VALUES (?, ?, ?)",
                        [(product_id, path, i) for i, path in enumerate(remaining + added)])
