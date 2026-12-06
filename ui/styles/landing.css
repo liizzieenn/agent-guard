@@ -434,25 +434,12 @@
 @keyframes ag-robot-meets { to { transform: translateX(var(--ag-touch-x)); } }
 @keyframes ag-human-meets { to { transform: translate(calc(-1 * var(--ag-touch-x)), var(--ag-touch-y)); } }
 
-/* Product and its approval cue share the fingertips' meeting point. */
-.ag-touch { position: absolute; z-index: 3; left: 50.42%; top: 29%; pointer-events: none; }
-.ag-touch-point {
-  position: absolute; inset: -2px auto auto -2px; width: 4px; height: 4px;
-  border-radius: 50%; opacity: 0; background: #b9e284; box-shadow: 0 0 0 6px rgba(153, 211, 93, .2);
+/* The cup stays centered above the exact place where the solid fingertips meet. */
+.ag-touch {
+  position: absolute; z-index: 3; left: 50.42%; top: 29%; width: clamp(25px, 3vw, 42px);
+  transform: translate(-50%, calc(-100% - 3px)); color: #171717; pointer-events: none;
 }
-.ag-touch-card {
-  position: absolute; bottom: clamp(11px, 1.05vw, 17px); left: 0; transform: translateX(-50%);
-  width: clamp(36px, 4.25vw, 56px); aspect-ratio: 1; display: grid; place-items: center;
-  border: 1px solid #d7dad2; border-radius: 31%; background: #fff; color: #171d16;
-  box-shadow: 0 5px 16px rgba(23, 26, 22, .12);
-}
-.ag-touch-cup { width: 57%; height: auto; }
-.ag-touch-check {
-  position: absolute; bottom: -3px; right: -3px; display: grid; place-items: center;
-  width: clamp(13px, 1.5vw, 17px); aspect-ratio: 1; border-radius: 50%; border: 1px solid #fff;
-  background: #4a702f; color: #fff; opacity: 0;
-}
-.ag-touch-check svg { width: 80%; height: 80%; }
+.ag-touch-cup { display: block; width: 100%; height: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .ag-lp-hands[data-ag-motion] img { opacity: 0; }
   .ag-lp-hands[data-ag-motion] .ag-hand {
@@ -465,26 +452,17 @@
   .ag-lp-hands[data-ag-motion] .ag-hand--human {
     clip-path: inset(0 0 0 50%); transform: translate(calc(-1 * var(--ag-touch-progress, 0) * var(--ag-touch-x)), calc(var(--ag-touch-progress, 0) * var(--ag-touch-y)));
   }
-  .ag-lp-hands[data-ag-motion="touch"] .ag-touch-card {
-    background: #e9f7db; border-color: #98b977; box-shadow: 0 5px 18px rgba(67, 107, 39, .2);
-  }
-  .ag-lp-hands[data-ag-motion="touch"] :is(.ag-touch-point, .ag-touch-check) { opacity: 1; }
+  .ag-lp-hands[data-ag-motion="touch"] .ag-touch { color: #238347; }
 }
 @supports (animation-timeline: scroll(nearest block)) and (animation-range: 18px 165px) {
   @media (prefers-reduced-motion: no-preference) {
-    .ag-lp-hands:not([data-ag-motion]) :is(.ag-touch-card, .ag-touch-point, .ag-touch-check) {
-      animation-duration: 1s; animation-fill-mode: both; animation-timing-function: linear;
+    .ag-lp-hands:not([data-ag-motion]) .ag-touch {
+      animation: ag-touch-ink 1s both linear;
       animation-timeline: scroll(nearest block); animation-range: 18px 165px;
     }
-    .ag-lp-hands:not([data-ag-motion]) .ag-touch-card { animation-name: ag-touch-card-approve; }
-    .ag-lp-hands:not([data-ag-motion]) :is(.ag-touch-point, .ag-touch-check) { animation-name: ag-touch-confirm; }
   }
 }
-@keyframes ag-touch-card-approve {
-  96% { background: #fff; border-color: #d7dad2; box-shadow: 0 5px 16px rgba(23, 26, 22, .12); }
-  to { background: #e9f7db; border-color: #98b977; box-shadow: 0 5px 18px rgba(67, 107, 39, .2); }
-}
-@keyframes ag-touch-confirm { 98% { opacity: 0; } to { opacity: 1; } }
+@keyframes ag-touch-ink { 98% { color: #171717; } to { color: #238347; } }
 
 .ag-landing-steps article small {
   display: inline-block;
