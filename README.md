@@ -14,13 +14,13 @@ Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-c
 
 | Step | Do this | Look for this |
 | --- | --- | --- |
-| 1 · Find | Type **„კალამი მინდა“** or use the prepared pen scenario in the isolated Devnet demo. | The product comes from the storefront catalog. The chat can show a price, a product photo when available, and a purchase action. |
+| 1 · Find | In the Agent Guard app, type **„კალამი მინდა“**. | The product comes from the storefront catalog. The chat can show a price, a product photo when available, and a purchase action. |
 | 2 · Check | Start checkout and select a delivery address. For the limit scenario, approve only **₾3**. | The checkout shows **₾3 item + ₾5 delivery = ₾8** without a separate “show total” click. The approved ₾3 ceiling does not cover the order. |
 | 3 · Approve | Explicitly approve the **₾8** amount where the checkout asks for it, or start a new checkout with a ₾8 limit. | Approval applies to the disclosed order. Checkout revalidates the offer. If it has changed, old approval is not silently reused. |
-| 4 · Pay | Choose **Solana Devnet** in a configured demo. Use the prepared demo payer if the host supplied one, or sign from a linked Devnet wallet where supported. | The storefront verifies the expected recipient, amount, order memo, and that the signature has not already been used. The receipt can link to the transaction. |
+| 4 · Pay | Choose the configured payment method in the same checkout: a Flitt test card, or **Solana Devnet** on the prepared Devnet setup. | For a card, the sandbox response determines whether payment succeeds. For Devnet, the storefront verifies the recipient, amount, memo, and signature before marking the order paid. |
 | 5 · After purchase | Open the receipt and request a refund. In a separate run, try **„იგივე მინდა, ოღონდ სამი ცალი“**. | Refund request and refund completion are different states. A repeat order uses the previous item as context and checks the new quantity and total. |
 
-**Evidence from a completed test run:** [Confirmed isolated Solana Devnet transaction](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet). The demo mapped ₾8 to **800,000 lamports (0.0008 test SOL)** at a fixed test rate, not a market exchange rate. The link is evidence of test settlement, not a refund or a live bank charge.
+**Evidence from an earlier checkout rehearsal:** [Confirmed Solana Devnet transaction](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet). The demo mapped ₾8 to **800,000 lamports (0.0008 test SOL)** at a fixed test rate, not a market exchange rate. The link is evidence of test settlement, not a refund or a live bank charge.
 
 ## What the prototype does
 
@@ -93,7 +93,7 @@ flowchart LR
 
 **Requirements:** Python 3.11+, Git, and an Anthropic API key for a live Claude session. Do not add real bank credentials, real card numbers, or wallet seeds to a jury demo.
 
-### A. Standard local checkout (card on the Flitt sandbox)
+### Standard local checkout (card on the Flitt sandbox)
 
 ```bash
 git clone https://github.com/liizzieenn/agent-guard.git
@@ -108,25 +108,21 @@ export TBC_MODE=mock PAYMENT_MODE=mock STORE_PAYMENT_MODE=flitt
 bash scripts/run_all.sh
 ```
 
-Card payments in Yvelaferi go to the **real Flitt sandbox** (TBC's recommended e-commerce gateway) on its public test merchant: no keys needed, but the store needs internet access to `pay.flitt.com`. `run_all` uses `flitt` unless `STORE_PAYMENT_MODE` is already set. Test cards: **4444 5555 1111 6666** is approved, **4000 0000 0000 0002** is declined; any future expiry and CVC. Without internet, set `STORE_PAYMENT_MODE=mock` to use the store's offline test bank.
+Card payments in Yvelaferi go to the **real Flitt sandbox** on its public test merchant: no keys needed, but the store needs internet access to `pay.flitt.com`. `run_all` uses `flitt` unless `STORE_PAYMENT_MODE` is already set. Test cards: **4444 5555 1111 6666** is approved, **4000 0000 0000 0002** is declined; any future expiry and CVC. Without internet, set `STORE_PAYMENT_MODE=mock` to use the store's offline test bank.
 
-For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignored `.env` before starting. Open **http://127.0.0.1:8501/** for Agent Guard and **http://127.0.0.1:8000/** for the Yvelaferi test store. Register test accounts as needed and link the store from checkout when prompted. The landing page is at **http://127.0.0.1:8080/**. Use **Ctrl+C** to stop the launcher.
+For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignored `.env` before starting. Open **http://127.0.0.1:8501/** for Agent Guard and **http://127.0.0.1:8000/** for the Yvelaferi test store. Register test accounts as needed and link the store from checkout when prompted. Use **Ctrl+C** to stop the launcher.
 
 On Windows, create the virtual environment with `py -3.11 -m venv .venv`, activate with `& .\.venv\Scripts\Activate.ps1`, install the same requirements, and copy the template with `Copy-Item .env.example .env`. Set the same variables via PowerShell’s `$env:NAME` syntax and run [`.\scripts\run_all.ps1`](scripts/run_all.ps1).
 
 Delivery and Crypto Shop are separate processes; the default launcher does not start them. See their READMEs for dependencies, and match `DELIVERY_CATALOG_URL` and `CRYPTO_CATALOG_URL` to the running services. The agent defaults are ports **8012** and **8011**, respectively.
 
-### B. Isolated Solana Devnet demo
+### Solana Devnet in the main checkout
 
-```bash
-git fetch origin refs/heads/magazia:refs/remotes/origin/magazia
-# SOLANA_KEYS_DIR must point to the host's private, funded Devnet demo signer directory.
-bash scripts/run_solana_store_demo.sh "$(mktemp -d)" "$PWD/.venv/bin/python"
-```
+Open the **same Agent Guard app** and choose **Solana Devnet** in the order’s payment options on a configured setup. A fresh clone does not enable this payment path or include a funded signer.
 
-Open **http://localhost:8851/** for the isolated UI and **http://localhost:8800/** for its storefront. Link a test store account. Select **Solana Devnet · pen demo** to rehearse the flow. The launcher uses separate databases and a separate merchant wallet. A host can prepare the funded demo signer in advance; the reviewer does not need to generate or fund another wallet on the prepared setup. A fresh clone does **not** contain a funded signer.
+For hosts preparing the Devnet demo, use `PAYMENT_MODE=mock`, `TBC_MODE=mock`, and the tested store mock configuration (`STORE_PAYMENT_MODE=mock`). Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
 
-Where the primary UI is configured for Devnet, a linked user wallet is represented by its **public address**; the user signs in their wallet, not by giving the app a private key. The Devnet checkout is available only when the participating services and storefront are configured for the test path. See the [handover](docs/HANDOVER.md) for environment flags. Without live Claude credentials, the isolated pen rehearsal is a **scripted fallback**, not a live AI demonstration.
+Optionally set `SOLANA_DEMO_PAYER_WALLET` to the public address of a funded test signer held privately in the host’s `SOLANA_KEYS_DIR`. Otherwise, the reviewer can link their public Devnet wallet address and sign in that wallet. Never enter a private key or seed phrase in the app.
 
 ## Reproduce the checks
 
@@ -169,4 +165,4 @@ python -m pytest -q tests/test_budget_confirmation.py tests/test_repeat_order.py
 - **სცადე:** კალამი 3 ₾ ღირს, მიტანა კი 5 ₾. ჯამი პირდაპირ შეკვეთაში ჩანს. 3 ₾-იანი ლიმიტით გადახდა ჩერდება; 8 ₾-ის მკაფიო დასტურის შემდეგ შეუძლია გაგრძელება.
 - **ყოველდღიურად:** მოძებნე თერმოსი, გამოიყენე შენახული მისამართი, შეცვალე გადახდის მეთოდი ან უთხარი „იგივე მინდა, ოღონდ სამი ცალი“. აგენტი ახალ ჯამს ისევ ამოწმებს. ქვითრიდან თანხის დაბრუნების მოთხოვნაც შეგიძლია.
 - **AI-ზე ნამუშევარი:** Claude-ის მოდელი თავიდან არ გაგვიწვრთნია. დავხვეწეთ ქართული დიალოგები, კატალოგის გამოყენება, შეკვეთის კონტექსტი და წესების შემოწმება. ზუსტი სამუშაო საათები დადასტურებული არ არის.
-- **დემოს ფარგლები:** გადახდები სატესტოა: ბარათს ნამდვილი Flitt sandbox ჭრის (სატესტო ბარათი 4444 5555 1111 6666), Solana კი მხოლოდ Devnet-ზეა. Delivery-ისა და Crypto Shop-ის კატალოგები აგენტში საძიებლადაა. ყოველ დილით 9-ზე ყავის შეკვეთა განმეორებადი შესყიდვის მაგალითია, არა დადასტურებული ავტომატური ჩამოჭრა.
+- **დემოს ფარგლები:** გადახდები სატესტოა: ბარათით გადახდა Flitt-ის სატესტო გარემოში მოწმდება (სატესტო ბარათი 4444 5555 1111 6666), Solana კი მხოლოდ Devnet-ზეა. Delivery-ისა და Crypto Shop-ის კატალოგები აგენტში საძიებლადაა. ყოველ დილით 9-ზე ყავის შეკვეთა განმეორებადი შესყიდვის მაგალითია, არა დადასტურებული ავტომატური ჩამოჭრა.
