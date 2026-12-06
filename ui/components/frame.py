@@ -11,14 +11,15 @@ import streamlit as st
 from ui import theme
 from ui.components.sidebar import sidebar
 from ui.markup import esc, md
-from ui.state import current_user, health
+from ui.state import current_user, health, init_state
 
 LOGIN_PAGE = "pages/login.py"
 
 
 def _cookie() -> None:
-    """sign_in/sign_out-ის მომზადებული სკრიპტი ერთხელ: ბრაუზერი cookie-ს იწერს ან შლის."""
-    script = st.session_state.pop("cookie_js", None)
+    """Keep login cookie delivery available through Streamlit page reruns."""
+    script = (st.session_state.get("cookie_js") if current_user() is not None
+              else st.session_state.pop("cookie_js", None))
     if script:
         with st.container(key="cookie_box"):  # styles/auth.css: უხილავი, რომ გვერდზე ცარიელი ადგილი არ დატოვოს
             st.html(script, unsafe_allow_javascript=True)
@@ -45,6 +46,8 @@ def _workspace_bar() -> None:
 
 
 def frame(public: bool = False, *, workspace: bool = True) -> None:
+    # Streamlit can enter a page directly; initialize before reading its auth/chat state.
+    init_state()
     if not public and current_user() is None:
         st.switch_page(LOGIN_PAGE)
     theme.inject()

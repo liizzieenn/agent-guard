@@ -2,13 +2,16 @@
 
 st.session_state: user (auth.User ან None), token (cookie-ს მნიშვნელობა), session (Session), chat ([(role, text)]),
 error, agent, chat_id (ბაზაში), view (ისტორიიდან გახსნილი საუბრის id ან None, როცა მიმდინარე საუბარი ჩანს),
-cookie_js (cookie-ს ჩასაწერი სკრიპტი, რომელსაც frame() ერთხელ ხატავს).
+cookie_js (cookie-ს ჩასაწერი სკრიპტი, რომელიც ერთ დოკუმენტში ჩაწერას არ იმეორებს).
 
 შესვლა გადატვირთვის შემდეგაც რჩება: token ბრაუზერის cookie-შია (ag_session), ახალი Streamlit-სესია მას
 st.context.cookies-დან კითხულობს და მომხმარებელს ბაზაში პოულობს (ui/auth.py). ბოლო დაუსრულებელი საუბარიც
 ბაზიდან გრძელდება.
 """
 import asyncio
+import json
+import re
+import secrets
 import sqlite3
 from collections.abc import Callable
 from typing import Any
@@ -70,10 +73,23 @@ def _cookie_token() -> str | None:
 
 def cookie_script(token: str | None) -> str:
     """ბრაუზერში token-ის ჩაწერა SESSION_DAYS დღით (None: წაშლა). HTTPS-ზე Secure-იც ემატება."""
+    if token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise ValueError("Invalid session token format")
     age = auth.SESSION_DAYS * 86400 if token else 0
-    secure = '(location.protocol === "https:" ? "; Secure" : "")'
-    return (f'<script>document.cookie = "{COOKIE}={token or ""}; Path=/; Max-Age={age}; SameSite=Strict" '
-            f"+ {secure};</script>")
+    pair = json.dumps(f"{COOKIE}={token or ''}")
+    event = json.dumps(secrets.token_hex(12))
+    applied = "parts().includes(pair)" if token else '!parts().some(v => v.startsWith("ag_session="))'
+    return (
+        "<script>(() => {"
+        f"const event = {event}; const pair = {pair};"
+        "const writes = window.__agentGuardCookieWrites ||= new Set();"
+        "if (writes.has(event)) return;"
+        "const parts = () => document.cookie.split(';').map(v => v.trim());"
+        f'document.cookie = pair + "; Path=/; Max-Age={age}; SameSite=Strict" '
+        '+ (location.protocol === "https:" ? "; Secure" : "");'
+        f'if ({applied}) writes.add(event);'
+        "})();</script>"
+    )
 
 
 def current_user() -> auth.User | None:

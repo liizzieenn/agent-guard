@@ -626,3 +626,19 @@ def test_chat_quick_reply_sends_text_without_approval(monkeypatch):
     assert "0.5 ლიტრიანი მინდა, 50 ლარამდე." in page(at)
     assert at.chat_input and not any(k.startswith("quick_reply_") for k in keys(at) if k)
     guard.propose_intent.assert_not_called()
+
+
+def test_direct_agent_page_initializes_existing_cookie(monkeypatch):
+    from ui import state
+
+    user = auth.register("ნინო", "direct@example.ge", "საიდუმლო-123")
+    token = auth.start_session(user.id)
+    monkeypatch.setattr(state, "_cookie_token", lambda: token)
+    guard, merchants, _, _ = build_system()
+    monkeypatch.setattr(state, "build_agent", lambda: ShoppingAgent(guard, merchants, llm=FakeLLM([])))
+    # AppTest treats a standalone page as its own root script; ignore unrelated navigation link registration.
+    monkeypatch.setattr("streamlit.page_link", lambda *args, **kwargs: None)
+    direct = AppTest.from_file(str(Path(APP).parent / "pages" / "agent.py"), default_timeout=30).run()
+    assert not direct.exception
+    assert direct.session_state["user"] == user
+    assert direct.session_state["agent"] is not None and direct.chat_input
