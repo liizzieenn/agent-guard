@@ -112,7 +112,7 @@ def install(app, devnet, genesis, session_of, db, prices, coins, fee_percent):
         if row is None:
             raise HTTPException(404, "შეკვეთა ვერ მოიძებნა.")
         if row["signature"]:
-            raise HTTPException(409, "ეს შეკვეთა უკვე გადახდილია. იხილე პორტფელის ისტორია.")
+            raise HTTPException(409, "ეს შეკვეთა უკვე გადახდილია.")
         if row["expires_at"] <= time.time():
             raise HTTPException(410, "ამ შეკვეთის ვადა ამოიწურა.")
         return row

@@ -39,17 +39,6 @@ async function loadPrices() {
   renderQuote();
 }
 
-async function loadPortfolio() {
-  const p = await api("/api/portfolio");
-  $("holdings").innerHTML = p.holdings.length
-    ? p.holdings.map((h) => `<div class="hold"><span>${h.amount} ${h.symbol}</span><span>${gel(h.value_gel)}</span></div>`).join("")
-    : "ჯერ არაფერი გაქვს.";
-  $("orders").innerHTML = p.orders.map((o) => `<li>${esc(o.created_at.replace("T", " ").slice(0, 16))} ·
-    <b>${o.amount} ${o.symbol}</b> ${(o.gel_minor / 100).toFixed(2)} ₾-ად ·
-    ${o.tx ? `<a href="https://explorer.solana.com/tx/${esc(o.tx)}?cluster=devnet" target="_blank" rel="noopener">devnet ტრანზაქცია</a>` : "შიდა ბალანსი"}
-    ${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ""}</li>`).join("");
-}
-
 function resetCheckout() {
   devnetQuote = null;
   $("devnetForm").hidden = true;
@@ -93,9 +82,8 @@ $("buyForm").addEventListener("submit", async (e) => {
       card_number: $("card").value, address: $("address").value.trim() || null });
     msg.className = "msg ok";
     msg.innerHTML = `✅ იყიდე ${r.amount} ${r.symbol}. ` +
-      (r.explorer ? `<a href="${r.explorer}" target="_blank" rel="noopener">ნახე ტრანზაქცია</a>` : "ჩაირიცხა შენს ბალანსზე.") +
+      (r.explorer ? `<a href="${r.explorer}" target="_blank" rel="noopener">ნახე ტრანზაქცია</a>` : "შეკვეთა მიღებულია.") +
       (r.note ? `<br><span class="small">${esc(r.note)}</span>` : "");
-    loadPortfolio();
   } catch (err) {
     msg.className = "msg err"; msg.textContent = err.message;
   } finally { btn.disabled = false; }
@@ -109,12 +97,11 @@ $("devnetForm").addEventListener("submit", async (e) => {
   try {
     const r = await api("/api/devnet/quote/" + encodeURIComponent(q.id) + "/confirm",
       { signature: $("devnetSignature").value.trim() });
-    await loadPortfolio().catch(() => {});
     if (devnetQuote !== q) return;
     devnetQuote = null;
     $("devnetForm").hidden = true;
     $("msg").className = "msg ok";
-    $("msg").textContent = `გადახდა დადასტურდა. პორტფელში ჩაირიცხა ${r.amount} ${r.symbol}. `;
+    $("msg").textContent = `გადახდა დადასტურდა: ${r.amount} ${r.symbol}. `;
     const link = document.createElement("a");
     link.href = r.explorer; link.target = "_blank"; link.rel = "noopener";
     link.textContent = "ნახე Devnet ტრანზაქცია";
@@ -125,5 +112,4 @@ $("devnetForm").addEventListener("submit", async (e) => {
 });
 
 loadPrices().catch((e) => ($("liveBadge").textContent = e.message));
-loadPortfolio();
 setInterval(() => loadPrices().catch(() => {}), 60000);
