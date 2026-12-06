@@ -7,6 +7,7 @@
   Crypto Shop  სატესტო ბარათით; SOL შეიძლება მომხმარებლის მიბმულ Devnet საფულეზე გაიგზავნოს.
 ბარათის მონაცემები პირდაპირ მაღაზიას მიდის: არც ბაზაში, არც ჩატში, არც LLM-თან.
 """
+import math
 import os
 import re
 
@@ -60,7 +61,9 @@ def _error(response: httpx.Response) -> str:
 
 
 def _terms(text: str) -> set[str]:
-    text = text.casefold()
+    text = text.casefold().strip()
+    if text in {"", "მენიუ", "ჩქარა", "delivery", "საჭმელი", "კატალოგი", "menu", "food"}:
+        return set()
     found = {term for term in _FOOD if term in text}
     if "ყავ" in text:
         found.add("ყავ")
@@ -70,29 +73,52 @@ def _terms(text: str) -> set[str]:
             if tok not in _STOP and not tok.startswith(("ეძებ", "დელივერ", "დილივერ"))}
 
 
-def chqara_offers(text: str, limit: int = 6) -> list[dict]:
+def chqara_offers(text: str, limit: int = 6, *, district: str | None = None) -> list[dict]:
     """საჭმლისა და ყავის შეთავაზებები ჩქარას მენიუდან (ღია ადგილები, ხელმისაწვდომი პროდუქტები)."""
     url = base("chqara")
     if not url:
-        return []
+        raise ServiceShopError("„ჩქარას“ კატალოგი არ არის დაკავშირებული.")
     terms = _terms(text)
     out: list[dict] = []
+    failures = 0
     with _client() as c:
-        venues = [v for v in c.get(url + "/api/venues").json()["venues"]
-                  if v.get("kind") in FOOD_KINDS and v.get("is_open")]
+        response = c.get(url + "/api/venues", params={"district": district} if district else None)
+        if response.status_code == 422 and district:
+            raise ServiceShopError("„ჩქარამ“ ეს უბანი ვერ ამოიცნო. რომელი თბილისის უბანი ვიგულისხმოთ?")
+        response.raise_for_status()
+        venues = [v for v in response.json()["venues"]
+                  if isinstance(v, dict) and type(v.get("id")) is int and v["id"] > 0
+                  and v.get("kind") in FOOD_KINDS and v.get("is_open") is True
+                  and isinstance(v.get("name"), str)]
         for v in venues[:16]:
-            menu = c.get(f"{url}/api/venues/{v['id']}").json().get("menu", [])
+            try:
+                detail = c.get(f"{url}/api/venues/{v['id']}")
+                detail.raise_for_status()
+                menu = detail.json()["menu"]
+                if not isinstance(menu, list):
+                    raise ValueError("invalid menu")
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                failures += 1
+                continue
             for item in menu:
-                if not item.get("is_available"):
+                if (not isinstance(item, dict) or item.get("is_available") is not True
+                        or type(item.get("id")) is not int or item["id"] <= 0
+                        or not isinstance(item.get("name"), str)
+                        or type(item.get("price_minor")) is not int
+                        or not 0 <= item["price_minor"] <= 10_000_000):
                     continue
                 haystack = f"{item['name']} {item.get('section', '')} {v['name']}".casefold()
                 if terms and not any(t in haystack for t in terms):
                     continue
                 out.append({"venue_id": v["id"], "venue": v["name"], "emoji": v.get("emoji", ""),
                             "item_id": item["id"], "name": item["name"], "price_minor": item["price_minor"],
-                            "min_order_minor": v.get("min_order_minor", 0)})
+                            "min_order_minor": v.get("min_order_minor", 0),
+                            "delivery_percent": v.get("delivery_percent"),
+                            "eta_minutes": v.get("eta_minutes") if district else None})
                 if len(out) >= limit:
                     return out
+    if not out and failures:
+        raise ServiceShopError("„ჩქარას“ მენიუ სრულად ვერ გადამოწმდა. სცადე ხელახლა.")
     return out
 
 
@@ -141,11 +167,19 @@ def chqara_order(token: str, order: dict) -> dict:
 def crypto_offers(text: str, limit: int = 6) -> tuple[list[dict], dict]:
     url = base("crypto")
     if not url:
+        raise ServiceShopError("Crypto Shop-ის კატალოგი არ არის დაკავშირებული.")
+    query = text.casefold().strip()
+    wanted = symbols(query)
+    broad = query in {"", "ყველა", "ყველა მონეტა", "მონეტები", "კრიპტო", "crypto", "crypto shop", "all"}
+    if not wanted and not broad:
         return [], {}
     with _client() as c:
-        data = c.get(url + "/api/prices").json()
-    wanted = symbols(text.casefold())
-    coins = [x for x in data.get("coins", []) if not wanted or x.get("symbol") in wanted][:limit]
+        response = c.get(url + "/api/prices")
+        response.raise_for_status()
+        data = response.json()
+    coins = [x for x in data["coins"] if isinstance(x, dict) and isinstance(x.get("symbol"), str)
+             and (not wanted or x["symbol"] in wanted) and isinstance(x.get("name"), str)
+             and type(x.get("gel")) in (float, int) and math.isfinite(x["gel"]) and 0 < x["gel"] < 1e9][:limit]
     return coins, {k: data.get(k) for k in ("fee_percent", "min_gel", "max_gel", "live")}
 
 
