@@ -1,14 +1,15 @@
-"""ჩატის ქვეშ: „ჩქარას“ (საჭმელი, ყავა) და Crypto Shop-ის შეთავაზებები ღილაკებით და შეკვეთის ფანჯარა.
+"""ჩატის ქვეშ დასტურის ბარათი: „ჩქარას“ (საჭმელი, ყავა) ან Crypto Shop-ის შეკვეთა (pending kind "service_order").
 
-შეკვეთა მხოლოდ ღილაკით „ვადასტურებ“ იქმნება (მომხმარებლის დასტური), არა ჩატის ტექსტით.
-ბარათის ველები ფანჯრის დახურვისას ქრება და მხოლოდ მაღაზიას იგზავნება. ლოგიკა: ui/service_shops.py.
-სტილი: styles/cards.css (.st-key-service_offers).
+ბარათს აგენტი ამზადებს request_service_order-ით (agent/service_tools.py); შეკვეთა იქმნება მხოლოდ ღილაკით
+„ვადასტურებ“. ბარათის მონაცემები მხოლოდ მაღაზიას იგზავნება: არც ბაზაში, არც ჩატში, არც LLM-თან.
+ლოგიკა: agent/service_shops.py. სტილი: styles/cards.css (.st-key-card_service_order).
 """
 import httpx
 import streamlit as st
 
-from ui import addresses, devnet_wallets, service_shops
-from ui.service_shops import ServiceShopError
+from agent import service_shops
+from agent.service_shops import ServiceShopError
+from ui import addresses, devnet_wallets
 
 CHQARA_TEST_CARD = "სატესტო ბარათი: 4111 1111 1111 1111 (ვადა მომავალი, CVC ნებისმიერი); 4000 0000 0000 0002 უარყოფილია."
 CRYPTO_TEST_CARD = "სატესტო ბარათი: 4242 4242 4242 4242; ბოლოს 0002 = უარყოფილი."
@@ -19,19 +20,14 @@ def _gel(minor: int) -> str:
     return f"{lari}.{tetri:02d} ₾" if tetri else f"{lari} ₾"
 
 
-def _done(text: str) -> None:
-    """შედეგი ჩატში, როგორც ასისტენტის პასუხი, და გვერდის განახლება."""
-    from ui.state import persist
+def _done(agent, text: str | None) -> None:
+    """შედეგი აგენტს და ჩატს (act → finish_service_order → გადახატვა)."""
+    from ui.state import act
 
-    ss = st.session_state
-    ss.chat.append(("assistant", text))
-    ss.pop("service_offers", None)
-    persist()
-    st.rerun()
+    act(agent.finish_service_order, text)
 
 
-@st.dialog("შეკვეთა · ჩქარა", width="medium")
-def chqara_checkout(offer: dict) -> None:
+def chqara_checkout(agent, offer: dict, default_quantity: int = 1) -> None:
     from ui.state import require_user
 
     user = require_user()
@@ -39,15 +35,16 @@ def chqara_checkout(offer: dict) -> None:
     token = st.context.cookies.get(service_shops.CHQARA_COOKIE)
     account = service_shops.chqara_account(token)
     if account is None:
-        st.info("შეკვეთა თქვენი „ჩქარას“ ანგარიშით იქმნება. ჯერ შედით „ჩქარაში“, შემდეგ დაბრუნდით და ისევ დააჭირეთ „შეკვეთას“.")
+        st.info("შეკვეთა თქვენი „ჩქარას“ ანგარიშით იქმნება. ჯერ შედით „ჩქარაში“, შემდეგ დაბრუნდით და განაახლეთ გვერდი.")
         st.link_button("„ჩქარაში“ შესვლა", service_shops.public_url("chqara") + "/", icon=":material/open_in_new:")
+        st.markdown("[„ჩქარაში“ უკვე შევედი, განვაახლოთ](/agent)")
         return
     try:
         districts = service_shops.chqara_districts()
     except (httpx.HTTPError, ValueError, KeyError):
         st.error("„ჩქარა“ არ პასუხობს. სცადეთ ცოტა ხანში.")
         return
-    quantity = st.number_input("რაოდენობა", 1, 20, 1)
+    quantity = st.number_input("რაოდენობა", 1, 20, int(default_quantity))
     district = st.selectbox("უბანი", districts)
     try:
         q = service_shops.chqara_quote(offer["venue_id"], offer["item_id"], int(quantity), district)
@@ -92,20 +89,20 @@ def chqara_checkout(offer: dict) -> None:
             st.error(str(exc))
             return
         paid = "გადახდილია ბარათით" if done["payment_status"] == "paid" else "გადახდა კურიერთან, ნაღდით"
-        _done(f"✅ „ჩქარაში“ შეკვეთა მიღებულია: **{done['number']}**\n\n"
+        _done(agent, f"✅ „ჩქარაში“ შეკვეთა მიღებულია: **{done['number']}**\n\n"
               f"- {offer['name']} × {int(quantity)} · {done['venue']['name']}\n"
               f"- სულ {_gel(done['total_minor'])} (მიტანა {_gel(done['delivery_fee_minor'])}) · {paid}\n"
               f"- მიტანა ~{done['eta_minutes']} წთ · {city.strip()}, {street.strip()} {house.strip()}\n\n"
               f"[სტატუსის ნახვა „ჩქარაში“]({service_shops.public_url('chqara')}/)")
 
 
-@st.dialog("ყიდვა · Crypto Shop", width="medium")
-def crypto_checkout(coin: dict, limits: dict) -> None:
+def crypto_checkout(agent, coin: dict, limits: dict, default_gel: float | None = None) -> None:
     from ui.state import require_user
 
     st.markdown(f"**{coin['symbol']}** · {coin['name']} · 1 {coin['symbol']} ≈ {coin['gel']:,.2f} ₾")
     low, high = float(limits.get("min_gel") or 5), float(limits.get("max_gel") or 5000)
-    gel = st.number_input("თანხა ლარებში", low, high, max(low, 20.0), step=5.0)
+    start = min(high, max(low, float(default_gel or 20.0)))
+    gel = st.number_input("თანხა ლარებში", low, high, start, step=5.0)
     fee = float(limits.get("fee_percent") or 0)
     st.caption(f"საკომისიო {fee:g}% · მიიღებთ ≈ {gel * (1 - fee / 100) / coin['gel']:.6f} {coin['symbol']}"
                + ("" if limits.get("live") else " · საცდელი კურსი"))
@@ -124,37 +121,18 @@ def crypto_checkout(coin: dict, limits: dict) -> None:
             return
         where = (f"გაიგზავნა თქვენს Devnet საფულეზე ([ტრანზაქცია]({r['explorer']}))" if r.get("tx")
                  else "ჩაირიცხა Crypto Shop-ის შიდა ბალანსზე")
-        _done(f"✅ Crypto Shop: ნაყიდია **{r['amount']} {r['symbol']}** ({gel:,.2f} ₾, საკომისიო {r['fee_gel']:.2f} ₾).\n\n"
+        _done(agent, f"✅ Crypto Shop: ნაყიდია **{r['amount']} {r['symbol']}** ({gel:,.2f} ₾, საკომისიო {r['fee_gel']:.2f} ₾).\n\n"
               f"{where}." + (f"\n\n{r['note']}" if r.get("note") else ""))
 
 
-def service_offers(kind: str, user_text: str, message_index: int) -> None:
-    """ჩატის ბოლო პასუხის ქვეშ: შეთავაზების ბარათები ღილაკით „შეკვეთა“ / „ყიდვა“."""
-    ss = st.session_state
-    cache = ss.get("service_offers")
-    if not cache or cache[0] != (kind, message_index):
-        try:
-            data = (service_shops.chqara_offers(user_text), {}) if kind == "chqara" \
-                else service_shops.crypto_offers(user_text)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            data = ([], {})
-        cache = ss["service_offers"] = ((kind, message_index), data)
-    offers, limits = cache[1]
-    if not offers:
-        return
-    with st.container(key="service_offers"):
-        st.caption("შეკვეთა აქედანვე" if kind == "chqara" else "ყიდვა აქედანვე")
-        columns = st.columns(min(len(offers), 3))
-        for i, offer in enumerate(offers):
-            with columns[i % len(columns)].container(border=True):
-                if kind == "chqara":
-                    st.markdown(f"**{offer['emoji']} {offer['name']}**")
-                    st.caption(f"{offer['venue']} · {_gel(offer['price_minor'])} + მიტანა 15%")
-                    if st.button("შეკვეთა", key=f"svc_chqara_{offer['venue_id']}_{offer['item_id']}",
-                                 type="primary", width="stretch"):
-                        chqara_checkout(offer)
-                else:
-                    st.markdown(f"**{offer['symbol']}** · {offer['name']}")
-                    st.caption(f"{offer['gel']:,.2f} ₾")
-                    if st.button("ყიდვა", key=f"svc_crypto_{offer['symbol']}", type="primary", width="stretch"):
-                        crypto_checkout(offer, limits)
+def service_order_card(agent, p: dict) -> None:
+    """აგენტის მომზადებული შეკვეთა: მომხმარებელი ავსებს, ამოწმებს და ადასტურებს ან აუქმებს."""
+    with st.container(border=True, key="card_service_order"):
+        if p["shop"] == "chqara":
+            st.markdown("**შეკვეთა · ჩქარა**")
+            chqara_checkout(agent, p["offer"], p.get("quantity") or 1)
+        else:
+            st.markdown("**ყიდვა · Crypto Shop**")
+            crypto_checkout(agent, p["coin"], p.get("limits") or {}, p.get("gel"))
+        if st.button("გაუქმება", key="service_order_cancel"):
+            _done(agent, None)

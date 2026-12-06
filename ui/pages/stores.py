@@ -5,9 +5,10 @@
 """
 import streamlit as st
 
+from agent import service_shops
 from agent.service_catalogs import sources
 from common.merchants import MERCHANTS, checkout_allowed, jury_mode
-from ui import service_shops, stores
+from ui import stores
 from ui.components.frame import frame
 from ui.components.header import page_header
 from ui.markup import esc, md, pill

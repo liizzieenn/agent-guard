@@ -12,7 +12,7 @@ import re
 
 import httpx
 
-from agent.service_catalogs import _FOOD, _STOP, sources, symbols
+from .service_catalogs import _FOOD, _STOP, sources, symbols
 
 CHQARA_COOKIE = "chqara_session"
 CRYPTO_COOKIE = "crypto_session"
@@ -138,14 +138,14 @@ def chqara_order(token: str, order: dict) -> dict:
     return r.json()["order"]
 
 
-def crypto_offers(text: str) -> tuple[list[dict], dict]:
+def crypto_offers(text: str, limit: int = 6) -> tuple[list[dict], dict]:
     url = base("crypto")
     if not url:
         return [], {}
     with _client() as c:
         data = c.get(url + "/api/prices").json()
     wanted = symbols(text.casefold())
-    coins = [x for x in data.get("coins", []) if not wanted or x.get("symbol") in wanted][:6]
+    coins = [x for x in data.get("coins", []) if not wanted or x.get("symbol") in wanted][:limit]
     return coins, {k: data.get(k) for k in ("fee_percent", "min_gel", "max_gel", "live")}
 
 
@@ -162,3 +162,30 @@ def crypto_buy(symbol: str, gel: float, card_number: str, address: str | None, s
     if r.status_code != 200:
         raise ServiceShopError(_error(r))
     return r.json()
+
+
+def chqara_item(venue_id: int, item_id: int) -> dict:
+    """მაღაზიიდან ხელახლა წაკითხული პროდუქტი (ფასი და სახელი არასოდეს მოდის მოდელისგან)."""
+    with _client() as c:
+        r = c.get(f"{base('chqara')}/api/venues/{int(venue_id)}")
+    if r.status_code != 200:
+        raise ServiceShopError("ეს ადგილი „ჩქარაში“ ვერ მოიძებნა.")
+    data = r.json()
+    v = data["venue"]
+    if v.get("kind") not in FOOD_KINDS:
+        raise ServiceShopError("აქედან მხოლოდ საჭმლისა და ყავის შეკვეთაა შესაძლებელი.")
+    if not v.get("is_open"):
+        raise ServiceShopError(f"„{v['name']}“ ახლა დაკეტილია.")
+    item = next((m for m in data.get("menu", []) if m.get("id") == int(item_id)), None)
+    if not item or not item.get("is_available"):
+        raise ServiceShopError("ეს პროდუქტი ახლა მიუწვდომელია.")
+    return {"venue_id": v["id"], "venue": v["name"], "emoji": v.get("emoji", ""), "item_id": item["id"],
+            "name": item["name"], "price_minor": item["price_minor"], "min_order_minor": v.get("min_order_minor", 0)}
+
+
+def crypto_coin(symbol: str) -> tuple[dict, dict]:
+    coins, limits = crypto_offers("", limit=100)
+    coin = next((c for c in coins if c.get("symbol") == symbol.upper()), None)
+    if coin is None:
+        raise ServiceShopError("ასეთი მონეტა Crypto Shop-ში არ არის.")
+    return coin, limits

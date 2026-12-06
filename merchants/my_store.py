@@ -23,7 +23,7 @@ from mcp.server.mcpserver import MCPServer
 from common.clock import iso, utcnow
 from common.crypto import sha256_hash
 from common.http import HttpClient
-from common.merchants import solana_store_demo_enabled, MERCHANTS, payment_methods, site_url, solana_wallet
+from common.merchants import solana_store_demo_enabled, MERCHANTS, payment_methods, public_site_url, site_url, solana_wallet
 
 STORE = "store_main"
 SESSION_COOKIE = "store_session"  # my-store/server/security.py
@@ -86,7 +86,7 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
                "category_ka": p["category"], "price": _gel(p["price_minor"]), "sizes": [],
                "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
                "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
-               "url": f"{site_url(STORE)}/#product-{p['id']}"}
+               "url": f"{public_site_url(STORE)}/#product-{p['id']}"}
         images = p.get("images")
         if isinstance(images, list):
             out["images"] = [path for path in images[:8] if isinstance(path, str) and len(path) <= 200]

@@ -23,8 +23,10 @@ export STORE_UPLOADS_DIR="$state/uploads"
 # მაღაზიის საჯარო მისამართი (ბრაუზერისთვის); აგენტი და connector მას შიგნიდან მიმართავენ.
 export STORE_PUBLIC_URL="https://$PUBLIC_HOST/yvelaferi" MY_STORE_URL="http://127.0.0.1:8000"
 export CHQARA_PUBLIC_URL="https://$PUBLIC_HOST/chqara" CRYPTO_PUBLIC_URL="https://$PUBLIC_HOST/crypto"
-export AGENT_GUARD_JURY_MODE=1 PAYMENT_MODE=mock TBC_MODE=mock STORE_PAYMENT_MODE=mock
-export PREAUTH_MODE=cart STORE_SOLANA_CHECKOUT=0 STORE_SOLANA_PRIMARY=0 AUDIT_ANCHOR=0
+# აგენტი ისევე იქცევა, როგორც ლოკალურად (.env: AGENT_GUARD_JURY_MODE=0, PREAUTH_MODE=intent). ჟიურის რეჟიმი
+# პასუხებს ჭრის და შაბლონურ პასუხებს აბრუნებს, ამიტომ აქ გამორთულია. ფული მაინც mock-ია.
+export AGENT_GUARD_JURY_MODE="${AGENT_GUARD_JURY_MODE:-0}" PAYMENT_MODE=mock TBC_MODE=mock STORE_PAYMENT_MODE=mock
+export PREAUTH_MODE="${PREAUTH_MODE:-intent}" STORE_SOLANA_CHECKOUT=0 STORE_SOLANA_PRIMARY=0 AUDIT_ANCHOR=0
 # Solana Devnet: secret STORE_SOLANA_KEY = მაღაზიის store_wallet.json-ის შიგთავსი (64 ბაიტიანი JSON მასივი).
 # არ არის მითითებული → Solana გამორთულია. გასაღები ლოგში არ იბეჭდება.
 if [[ -n "${STORE_SOLANA_KEY:-}" ]]; then

@@ -3,13 +3,20 @@ from types import SimpleNamespace
 
 from streamlit.testing.v1 import AppTest
 
-from ui import addresses, devnet_wallets, service_shops, state
+from agent import service_shops
+from ui import addresses, devnet_wallets, state
 
 SCRIPT = '''
 import streamlit as st
-from ui.components.service_shop import service_offers
+from ui.components.service_shop import service_order_card
+
+class Agent:
+    async def finish_service_order(self, s, summary):
+        st.session_state["finished"] = summary
+        return summary or "გაუქმდა"
+
 st.session_state.setdefault("chat", [])
-service_offers(KIND, "კაპუჩინო", 2)
+service_order_card(Agent(), PENDING)
 '''
 
 OFFER = {"venue_id": 8, "venue": "დილის ფინჯანი", "emoji": "☕", "item_id": 3, "name": "კაპუჩინო",
@@ -17,65 +24,66 @@ OFFER = {"venue_id": 8, "venue": "დილის ფინჯანი", "emoji
 COIN = {"symbol": "SOL", "name": "Solana", "gel": 150.0, "decimals": 9}
 
 
-def run(kind, monkeypatch):
-    monkeypatch.setattr(service_shops, "chqara_offers", lambda text: [OFFER])
-    monkeypatch.setattr(service_shops, "crypto_offers",
-                        lambda text: ([COIN], {"fee_percent": 1.5, "min_gel": 5, "max_gel": 5000, "live": False}))
-    monkeypatch.setattr(service_shops, "chqara_account", lambda token: None)
+def common(monkeypatch):
     monkeypatch.setattr(state, "require_user", lambda: SimpleNamespace(id="u1", name="ნინო"))
+    monkeypatch.setattr(state, "act", lambda fn, *a, user_text=None: state.st.session_state.__setitem__("acted", a))
     monkeypatch.setattr(addresses, "for_user", lambda uid: [])
     monkeypatch.setattr(devnet_wallets, "address_for_user", lambda uid: None)
-    at = AppTest.from_string(SCRIPT.replace("KIND", repr(kind)), default_timeout=10).run()
+
+
+def app(pending):
+    at = AppTest.from_string(SCRIPT.replace("PENDING", repr(pending)), default_timeout=10).run()
     assert not at.exception
     return at
 
 
-def test_chqara_offer_has_order_button_and_asks_to_sign_in(monkeypatch):
-    at = run("chqara", monkeypatch)
-    button = at.button(key="svc_chqara_8_3")
-    assert button.label == "შეკვეთა"
-    button.click().run()
-    assert not at.exception
+def test_chqara_card_asks_to_sign_in_first(monkeypatch):
+    common(monkeypatch)
+    monkeypatch.setattr(service_shops, "chqara_account", lambda token: None)
+    at = app({"kind": "service_order", "shop": "chqara", "offer": OFFER, "quantity": 2})
     assert any("შედით „ჩქარაში“" in info.value for info in at.info)
 
 
-def test_crypto_offer_opens_buy_form(monkeypatch):
-    at = run("crypto", monkeypatch)
-    at.button(key="svc_crypto_SOL").click().run()
-    assert not at.exception
+def test_crypto_card_has_card_form_and_cancel(monkeypatch):
+    common(monkeypatch)
+    at = app({"kind": "service_order", "shop": "crypto", "coin": COIN, "limits": {"min_gel": 5, "max_gel": 5000}, "gel": 30})
     assert any(t.label == "ბარათის ნომერი" for t in at.text_input)
+    assert at.number_input[0].value == 30
+    at.button(key="service_order_cancel").click().run()
+    assert at.session_state["acted"] == (None,)
+
+
+def test_signed_in_chqara_order_needs_confirm(monkeypatch):
+    common(monkeypatch)
+    placed = []
+    monkeypatch.setattr(service_shops, "chqara_account", lambda token: {"name": "ნინო", "phone": "599123456"})
+    monkeypatch.setattr(service_shops, "chqara_districts", lambda: ["ვაკე"])
+    monkeypatch.setattr(service_shops, "chqara_quote", lambda *a: {
+        "subtotal_minor": 1400, "delivery_percent": 15, "delivery_fee_minor": 210, "total_minor": 1610,
+        "eta_minutes": 25, "min_order_ok": True, "venue": {"min_order_minor": 0}})
+    monkeypatch.setattr(service_shops, "chqara_order", lambda token, order: placed.append(order) or {
+        "number": "F-ABC123", "payment_status": "cash_on_delivery", "total_minor": 1610,
+        "delivery_fee_minor": 210, "eta_minutes": 25, "venue": {"name": "დილის ფინჯანი"}})
+    at = app({"kind": "service_order", "shop": "chqara", "offer": OFFER, "quantity": 2})
+    assert at.number_input[0].value == 2 and not placed
+    {t.label: t for t in at.text_input}["ქუჩა"].input("ჭავჭავაძე").run()
+    {t.label: t for t in at.text_input}["სახლის ნომერი"].input("12").run()
+    next(b for b in at.button if b.label.startswith("ვადასტურებ")).click().run()
+    assert not at.exception
+    assert placed and placed[0]["payment_method"] == "cash" and placed[0]["items"][0]["quantity"] == 2
+    assert "F-ABC123" in at.session_state["acted"][0]
 
 
 def test_reply_kind():
     assert service_shops.reply_kind("**ჩქარა · Delivery**\n\n- x") == "chqara"
-    assert service_shops.reply_kind("**Crypto Shop**\n\n- SOL") == "crypto"
     assert service_shops.reply_kind("ჩვეულებრივი პასუხი") is None
 
 
-def test_signed_in_chqara_order_needs_confirm_and_lands_in_chat(monkeypatch):
-    placed = []
-    monkeypatch.setattr(service_shops, "chqara_offers", lambda text: [OFFER])
-    monkeypatch.setattr(service_shops, "chqara_account", lambda token: {"name": "ნინო", "phone": "599123456"})
-    monkeypatch.setattr(service_shops, "chqara_districts", lambda: ["ვაკე"])
-    monkeypatch.setattr(service_shops, "chqara_quote", lambda *a: {
-        "subtotal_minor": 700, "delivery_percent": 15, "delivery_fee_minor": 105, "total_minor": 805,
-        "eta_minutes": 25, "min_order_ok": True, "venue": {"min_order_minor": 0}})
-    monkeypatch.setattr(service_shops, "chqara_order", lambda token, order: placed.append(order) or {
-        "number": "F-ABC123", "payment_status": "cash_on_delivery", "total_minor": 805,
-        "delivery_fee_minor": 105, "eta_minutes": 25, "venue": {"name": "დილის ფინჯანი"}})
-    monkeypatch.setattr(state, "require_user", lambda: SimpleNamespace(id="u1", name="ნინო"))
-    monkeypatch.setattr(state, "persist", lambda: None)
-    monkeypatch.setattr(addresses, "for_user", lambda uid: [])
-    at = AppTest.from_string(SCRIPT.replace("KIND", repr("chqara")), default_timeout=10).run()
-    at.button(key="svc_chqara_8_3").click().run()
-    assert not at.exception and not placed
-    fields = {t.label: t for t in at.text_input}
-    fields["ქუჩა"].input("ჭავჭავაძე").run()
-    fields = {t.label: t for t in at.text_input}
-    fields["სახლის ნომერი"].input("12").run()
-    confirm = next(b for b in at.button if b.label.startswith("ვადასტურებ"))
-    confirm.click().run()
-    assert not at.exception
-    assert placed and placed[0]["payment_method"] == "cash" and placed[0]["card"] is None
-    assert placed[0]["address"]["house_number"] == "12"
-    assert "F-ABC123" in at.session_state["chat"][-1][1]
+def test_store_links_use_public_url_on_cloudflare(monkeypatch):
+    from common.merchants import public_site_url
+    from ui.store_accounts import merchant_login_url
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("STORE_PUBLIC_URL", "https://ag.example.workers.dev/yvelaferi")
+    assert merchant_login_url("store_main") == "https://ag.example.workers.dev/yvelaferi/account.html"
+    monkeypatch.delenv("STORE_PUBLIC_URL")
+    assert public_site_url("store_main") == "http://127.0.0.1:8000"

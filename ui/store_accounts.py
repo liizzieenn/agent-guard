@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
-from common.merchants import MERCHANTS, merchant_name, needs_account, site_url
+from common.merchants import MERCHANTS, merchant_name, needs_account, public_site_url, site_url
 from ui import db
 
 SESSION_COOKIE = "store_session"  # my-store/server/security.py
@@ -104,7 +104,7 @@ def _save(user_id: str, merchant_id: str, token: str, label: str, *, browser_lin
 
 
 def merchant_login_url(merchant_id: str) -> str:
-    return site_url(merchant_id).rstrip("/") + "/account.html"
+    return public_site_url(merchant_id).rstrip("/") + "/account.html"
 
 
 def behind_public_proxy() -> bool:

@@ -8,7 +8,7 @@
 import streamlit as st
 
 from agent.loop import Session, reply_reports_no_matches
-from ui import history, service_shops
+from ui import history
 from ui.components.cards import action_cards, done_card, firewall_alerts
 from ui.components.demo import welcome
 from ui.components.feed import firewall_feed
@@ -19,7 +19,6 @@ from ui.components.mandate import voucher
 from ui.components.plugin_checkout import capture_plugin_offer, plugin_checkout_panel
 from ui.components.product_recommendations import product_recommendations
 from ui.components.quick_replies import display_reply, quick_replies
-from ui.components.service_shop import service_offers
 from ui.format import tbilisi_time
 from ui.receipts import receipt_key, receipt_rows
 from ui.state import act, continue_chat, queue_chat_action, queued_chat_action, require_user
@@ -77,12 +76,6 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
             with action_slot.container():
                 # Older saved conversations may already contain candidates from a fuzzy search.
                 latest = next((text for role, text in reversed(messages) if role == "assistant"), "")
-                # „ჩქარა“ / Crypto Shop: ძებნის პასუხის ქვეშ შეკვეთის ღილაკები
-                kind = service_shops.reply_kind(latest) if agent is not None and messages \
-                    and messages[-1][0] == "assistant" else None
-                if kind:
-                    asked = next((text for role, text in reversed(messages) if role == "user"), "")
-                    service_offers(kind, asked, len(messages))
                 matches = not reply_reports_no_matches(latest)
                 if matches:
                     product_recommendations(agent, s)

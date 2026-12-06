@@ -356,6 +356,9 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         address_card(agent, p)
     elif p["kind"] == "checkout_details":
         checkout_details(agent, p)
+    elif p["kind"] == "service_order":  # „ჩქარა“ / Crypto Shop
+        from ui.components.service_shop import service_order_card
+        service_order_card(agent, p)
     elif p["kind"] == "solana_quote":
         with st.container(border=True):
             title("wallet", "საცდელი Solana გადახდის დასტური")

@@ -122,6 +122,14 @@ def site_url(merchant_id: str) -> str:
     return env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""
 
 
+def public_site_url(merchant_id: str) -> str:
+    """მაღაზიის მისამართი ბრაუზერისთვის (ბმულები, ფოტოები, შესვლა). Cloudflare-ზე STORE_PUBLIC_URL
+    (https://<host>/yvelaferi), ლოკალურად იგივე, რაც site_url."""
+    if merchant_id == "store_main" and env("STORE_PUBLIC_URL", "").strip():
+        return env("STORE_PUBLIC_URL", "").strip().rstrip("/")
+    return site_url(merchant_id)
+
+
 JURY_MERCHANT = "store_main"
 JURY_CHECKOUT_MESSAGE = "ამ შეთავაზების შეკვეთა აქედან შეუძლებელია; მისი ნახვა მხოლოდ შედარებისთვის შეგიძლიათ."
 

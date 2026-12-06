@@ -41,6 +41,7 @@ from common.merchants import (
     merchant_website,
     needs_account,
     payment_methods,
+    public_site_url,
     site_url,
     solana_store_demo_enabled,
     personal_devnet_wallet_required,
@@ -52,6 +53,7 @@ from mandate.models import ShipTo
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
 from . import reorder_intent as reorder
+from . import service_tools
 
 MAX_STEPS = 20
 THERMOS_QUESTION = "რა მოცულობის თერმოსი გინდათ და რა ბიუჯეტში? თუ მოცულობას მნიშვნელობა არ აქვს, მითხარით."
@@ -496,6 +498,8 @@ class ShoppingAgent:
         self.today = today
         self.user_data = user_data
         self.tools = _tools(merchants.ids)
+        if self.checkout_forms:  # „ჩქარა“ (საჭმელი, ყავა) და Crypto Shop
+            self.tools.extend(service_tools.TOOLS)
 
         if self.checkout_forms:
             self.tools.append({
@@ -529,18 +533,6 @@ class ShoppingAgent:
         if had_card:
             s.log("card_in_chat_redacted")
             text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
-        if self.checkout_forms and not had_card and not s.pending and s.intent_status not in {"active", "awaiting_funds"}:
-            from .service_catalogs import catalog_for, lookup
-
-            catalog = catalog_for(text)
-            if catalog:
-                s.recommendations.clear()
-                s.quick_offer_keys.clear()
-                s.selected_offer = s.ui_note = None
-                reply = ("ჩქარას მენიუ ვნახო თუ Crypto Shop-ის ფასები? ერთი მიმართულება აირჩიეთ."
-                         if catalog == "both" else await lookup(catalog, text))
-                s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
-                return reply
         if not had_card and "?" not in text and self.checkout_method_options(s):
             words = normalized.replace("-", " ")
             methods = {
@@ -1163,7 +1155,7 @@ class ShoppingAgent:
                 title = label(product["title_ka"])
                 vendor = label(merchant_name(mid))
                 url = product.get("url")
-                own = site_url(mid)
+                own = public_site_url(mid)
                 if isinstance(url, str) and own and not re.search(r"[\s<>\\]", url):
                     try:
                         target, origin = urlsplit(url), urlsplit(own)
@@ -1284,7 +1276,7 @@ class ShoppingAgent:
             if isinstance(path, str) and re.fullmatch(
                     r"/?(?:images|uploads)/products/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,149}\.(?:jpe?g|png|webp|avif|gif)",
                     path, re.IGNORECASE):
-                return f"{origin}/{path.lstrip('/')}"
+                return f"{public_site_url(mid)}/{path.lstrip('/')}"
         return None
 
     async def _fill_legacy_photos(self, s: Session, keys: list[tuple[str, str]]) -> None:
@@ -1600,6 +1592,10 @@ class ShoppingAgent:
         if s.pending and s.pending.get("kind") == "checkout_details":
             s.pending = None
         return "ფორმა დავხურე. შეკვეთა არ გაფორმებულა."
+
+    async def finish_service_order(self, s: Session, summary: str | None) -> str:
+        """UI: „ჩქარას“ / Crypto Shop-ის შეკვეთის ბარათი დადასტურდა (summary) ან გაუქმდა (None)."""
+        return service_tools.finish(s, summary)
 
     async def finish_store_connection(self, s: Session, approved: bool) -> str:
         pending = s.pending
@@ -2027,6 +2023,8 @@ class ShoppingAgent:
             return reply.strip() or "ამჯერად პასუხი ვერ მოვამზადე. გთხოვთ, სცადოთ ხელახლა."
 
         prompt = system_prompt(self.today())
+        if self.checkout_forms:
+            prompt += "\n" + service_tools.PROMPT_KA + "\n"
         if jury_mode():
             prompt += ("\nშიდა შეკვეთის წესი: checkout მხოლოდ checkout_allowed კატალოგისთვისაა. წესი მომხმარებელს არ გაუმეორო. "
                          "მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
@@ -2118,6 +2116,8 @@ class ShoppingAgent:
                     return reply
                 if s.pending["kind"] in ("store_connection", "checkout_details", "solana_verify"):
                     return PENDING_TEXT[s.pending["kind"]]
+                if s.pending["kind"] == service_tools.PENDING_KIND:
+                    return (text.strip() + "\n\n" if text.strip() else "") + service_tools.PENDING_TEXT
                 public = _customer_reply(text) if jury_mode() else text.strip()
                 return public or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
         return await finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
@@ -2195,6 +2195,8 @@ class ShoppingAgent:
     # ---------- tool-ების შესრულება ----------
 
     async def _exec(self, s: Session, name: str, a: dict) -> Any:
+        if name in service_tools.NAMES and self.checkout_forms:
+            return await service_tools.run(s, name, a)
         if name == "request_checkout_details" and self.checkout_forms:
             turns = sum(m.get("role") == "user" and isinstance(m.get("content"), str)
                         and not m["content"].startswith("[UI]") for m in s.messages)
