@@ -18,8 +18,8 @@ class Member:
 TEAM = (
     Member("ლიზი დეკანოზიშვილი", "https://www.linkedin.com/in/lizidekanozishvili"),
     Member("ლევან ნამიჩეიშვილი", "https://ge.linkedin.com/in/levan-namitcheishvili-884b4125a"),
-    Member("ანრი არკანია"),
-    Member("ოთარ კუხიანიძე"),
+    Member("ანრი არკანია", "https://ge.linkedin.com/in/anri-arkania-150972296"),
+    Member("ოთარ კუხიანიძე", "https://ge.linkedin.com/in/otar-kukhianidze-51b009237"),
 )
 TECH = ["Claude", "AP2-სტილის მანდატები", "MCP მაღაზიები", "TBC Checkout", "FastAPI", "Streamlit", "SQLite"]
 
