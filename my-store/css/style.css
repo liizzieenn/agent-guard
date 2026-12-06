@@ -17,7 +17,7 @@
 
 /* ---------- ფერები: ფორთოხლისფერი აქცენტი (ღია და ბნელი რეჟიმი) ---------- */
 :root {
-  --orange: #ff7a00; --orange-hover: #ed6a00; --orange-soft: #fff1e3; --orange-deep: #c2410c;
+  --orange: #e05a00; --orange-hover: #c44e00; --orange-soft: #fdeee2; --orange-deep: #a83a06;
   --bg: #fffaf5; --card: #fff; --ink: #1f1300; --mute: #7a6758; --line: #f1e1d2;
   --accent: var(--orange); --accent-ink: #fff; --brand: var(--orange); --brand-ink: #fff;
   --danger: #c81e1e; --danger-bg: #fde8e8; --warn: #b45309; --ok: #15803d;
@@ -26,11 +26,11 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --orange: #ff8a1f; --orange-hover: #ff9a3d; --orange-soft: #33200d; --orange-deep: #ffb36b;
+    --orange: #ec6a0c; --orange-hover: #f57d22; --orange-soft: #33200d; --orange-deep: #ffb36b;
     --bg: #140c05; --card: #1e140b; --ink: #fff4ea; --mute: #b8a391; --line: #3a2a1c;
     --accent-ink: #1f1300; --brand-ink: #1f1300;
     --danger: #f87171; --danger-bg: #3b1a1a; --warn: #fbbf24; --ok: #4ade80;
-    --header: #ff7a00;
+    --header: #d95600;
   }
 }
 
@@ -466,7 +466,7 @@ h1, h2, h3, legend, .logo { letter-spacing: .01em; }
 .header-user { color: #fff; opacity: .9; }
 
 .hero { max-width: 1100px; margin: 20px auto 0; padding: 36px 28px; border-radius: 24px;
-  background: linear-gradient(135deg, #ff7a00 0%, #ff9d2e 55%, #ffb648 100%); color: #fff; }
+  background: linear-gradient(135deg, #d95600 0%, #e66d0e 55%, #ee8a24 100%); color: #fff; }
 .hero h1 { color: #fff; max-width: 22ch; font-weight: 900; }
 .hero p { color: #fff; opacity: .95; }
 @media (max-width: 1140px) { .hero { margin: 16px; } }
@@ -476,7 +476,7 @@ h1, h2, h3, legend, .logo { letter-spacing: .01em; }
 .categories button[aria-pressed="true"] { background: var(--orange); border-color: var(--orange); color: #fff; }
 
 .product-card { border-radius: 18px; transition: transform .15s, box-shadow .15s, border-color .15s; }
-.product-card:hover { transform: translateY(-2px); border-color: var(--orange); box-shadow: 0 10px 24px rgba(255, 122, 0, .14); }
+.product-card:hover { transform: translateY(-2px); border-color: var(--orange); box-shadow: 0 10px 24px rgba(224, 90, 0, .16); }
 .price { color: var(--ink); }
 .add-button, .primary-button { background: var(--orange); color: #fff; border-radius: 999px; font-weight: 800; }
 .add-button:hover:not(:disabled), .primary-button:hover:not(:disabled) { background: var(--orange-hover); }
