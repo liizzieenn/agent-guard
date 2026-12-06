@@ -280,9 +280,11 @@ def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> Non
     sync_user_data()
     previous_receipt = receipt_key(ss.session.payment)
     remember_receipt(ss.session, ss.chat)
-    if user_text:
-        ss.chat.append(("user", user_text))
     ss.error = None
+    if user_text:
+        visible, _ = redact_cards(user_text)
+        ss.chat.append(("user", visible))
+        persist()
     try:
         with st.spinner("აგენტი მუშაობს…"):
             reply = asyncio.run(fn(ss.session, *args))
