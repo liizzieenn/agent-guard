@@ -580,6 +580,8 @@ class ShoppingAgent:
         if s.intent_status in {"awaiting_funds", "active"}:
             raise ToolError("მიზანი უკვე დადასტურებულია.")
         hints = {"query_ka": a["query_ka"]}
+        if _requires_size(a["category"], a["query_ka"]) and not str(a.get("size") or "").strip():
+            raise ToolError("ამ ნივთის შესაძენად ჯერ მომხმარებელს ჰკითხე ზომა.")
         if a.get("size"):
             hints["size"] = a["size"]
         method = a.get("payment_method")
@@ -708,6 +710,19 @@ class ShoppingAgent:
             if k not in s.products:
                 raise ToolError(f"ჯერ ნახე პროდუქტი {x['sku']} search_products ან get_product-ით.")
             item = {"sku": x["sku"], "quantity": int(x.get("quantity") or 1)}
+            sizes = s.products[k].get("sizes") or []
+            if sizes and (not x.get("size") or str(x["size"]).casefold() not in {str(v).casefold() for v in sizes}):
+                raise ToolError("ამ ნივთს უნდა ჰქონდეს მაღაზიაში ხელმისაწვდომი, მომხმარებლის მიერ არჩეული ზომა.")
+            if k == (a["merchant_id"], a["sku"]):
+                hints = s.require_intent()["constraints"].get("item_hints", {})
+                selected = hints.get("size")
+                if selected and str(x.get("size", "")).casefold() != str(selected).casefold():
+                    raise ToolError("შეთავაზების ზომა დადასტურებულ ზომას არ ემთხვევა.")
+                product = s.products[k]
+                if _requires_size(str(product.get("category", "")), str(hints.get("query_ka", ""))) and not sizes:
+                    verified = product.get("size") or (product.get("attributes") or {}).get("size")
+                    if not selected or str(verified or "").casefold() != str(selected).casefold():
+                        raise ToolError("გამყიდველმა ამ ნივთის არჩეული ზომა ვერ დაადასტურა; კალათაში ნუ დაამატებ.")
             if x.get("size"):
                 item["size"] = x["size"]
             items.append(item)
@@ -834,3 +849,10 @@ class ShoppingAgent:
 
 def _address_line(a: dict) -> str:
     return ", ".join(str(a[k]) for k in ADDRESS_FIELDS if a.get(k))
+
+
+def _requires_size(category: str, query: str) -> bool:
+    q = query.casefold()
+    return category.casefold() in {"kids_outerwear", "footwear", "shoes"} or any(
+        term in q for term in ("ფეხსაცმ", "ბოტას", "ჩექმ", "სანდალ", "ქურთუკ", "შარვალ", "მაისურ",
+                              "shoe", "sneaker", "boot", "jacket", "trousers"))

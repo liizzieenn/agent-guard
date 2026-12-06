@@ -153,7 +153,7 @@ def test_bundle_offer_only_before_cart():
     script = offer_script(ids)[:4] + [
         lambda r: (ids.update(single=r[0]["quote_id"]) or [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})]),
         lambda r: [("create_quote", {"merchant_id": "store_b", "sku": JKT, "size": "128", "quantity": 1,
-                                     "bundle_with": [{"sku": HAT, "quantity": 1}]})],
+                                     "bundle_with": [{"sku": HAT, "size": "52", "quantity": 1}]})],
         lambda r: [("offer_bundle", {"quote_id": r[0]["quote_id"], "single_quote_id": ids["single"]})],
         "კალათა უკვე მზადაა.",
     ]
