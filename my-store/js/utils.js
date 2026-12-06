@@ -154,3 +154,11 @@ function memberPriceHtml(product) {
 function statusBadgeHtml(status) {
   return `<span class="status-badge status-${escapeHtml(status)}">${escapeHtml(ORDER_STATUS_LABELS[status] || status)}</span>`;
 }
+
+// მარაგი: null = არ აღირიცხება (არაფერს ვაჩვენებთ)
+function stockHtml(product) {
+  if (product.stock === null || product.stock === undefined) return "";
+  if (product.stock === 0) return '<span class="stock stock-out">ამოიწურა</span>';
+  if (product.stock <= 5) return `<span class="stock stock-low">დარჩა ${product.stock} ცალი</span>`;
+  return `<span class="stock stock-in">მარაგშია: ${product.stock} ცალი</span>`;
+}

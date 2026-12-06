@@ -80,7 +80,7 @@ def buy(world):
     script = buy_script(s)
     del script[5]  # ბარათი არ სჭირდება: მეორე request_payment არ არის
     a = ShoppingAgent(guard, merchants, llm=FakeLLM(script))
-    run(a.send(s, "ტერმოსი"))
+    run(a.send(s, "თერმოსი"))
     run(a.approve_intent(s, True))
     return a, s, user
 

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS products (
     price_minor INTEGER NOT NULL CHECK (price_minor > 0),
     description TEXT NOT NULL DEFAULT '',
     is_active   INTEGER NOT NULL DEFAULT 1,
+    stock       INTEGER CHECK (stock IS NULL OR stock >= 0),  -- NULL = მარაგი არ აღირიცხება
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
@@ -191,6 +192,7 @@ MIGRATIONS = [
     ("orders", "member_order", "INTEGER NOT NULL DEFAULT 0"),
     ("payments", "payer", "TEXT"),          # Solana: გადამხდელის საფულე (დაბრუნება აქ მიდის)
     ("payments", "lamports", "INTEGER"),    # Solana: გადახდილი lamports
+    ("products", "stock", "INTEGER"),       # მარაგი ცალებში; NULL = არ აღირიცხება (შეუზღუდავი)
 ]
 
 DEFAULT_SETTINGS = {
@@ -211,7 +213,7 @@ SEED_PRODUCTS = [
     ("ჰაკათონის ჰუდი", "ტანსაცმელი", 8500,
      "შავი ჰუდი ლურჯ-მწვანე წარწერით I prompt therefore, I am. ახალია, ცელოფანშია შეფუთული.",
      ["images/products/hoodie-1.jpg", "images/products/hoodie-2.jpg", "images/products/hoodie-3.jpg"]),
-    ("ტერმოსი", "აქსესუარები", 3500,
+    ("თერმოსი", "აქსესუარები", 3500,
      "შავი მეტალის ბოთლი კარაბინით. აქვს UG-ის ლოგო და თბილისის ფერადი ილუსტრაცია.",
      ["images/products/thermos-1.jpg"]),
     ("ჩანთა", "აქსესუარები", 2000,
@@ -289,6 +291,7 @@ def init_db(path: Path) -> None:
             if column not in columns:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         _widen_payment_methods(conn)
+        conn.execute("UPDATE products SET name = 'თერმოსი' WHERE name = 'ტერმოსი'")  # ძველი ბაზის შეცდომა
         conn.executemany("INSERT OR IGNORE INTO store_settings (key, value) VALUES (?, ?)",
                          list(DEFAULT_SETTINGS.items()))
         if conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:

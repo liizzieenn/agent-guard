@@ -7,7 +7,7 @@ from tests.test_my_store import GOOD_CARD, THERMOS, build, buy_script, linked_se
 
 
 def bought(store, intent=THERMOS):
-    """ტერმოსი ნაყიდია ბარათით (ან კურიერთან). აბრუნებს (agent, session, store-user, adapter)."""
+    """თერმოსი ნაყიდია ბარათით (ან კურიერთან). აბრუნებს (agent, session, store-user, adapter)."""
     guard, merchants, adapter = build(store)
     s, user = linked_session(store)
     script = buy_script(s, intent)
@@ -15,7 +15,7 @@ def bought(store, intent=THERMOS):
     if cash:
         del script[5]
     a = ShoppingAgent(guard, merchants, llm=FakeLLM(script))
-    run(a.send(s, "ტერმოსი"))
+    run(a.send(s, "თერმოსი"))
     run(a.approve_intent(s, True))
     if not cash:
         run(a.provide_card(s, GOOD_CARD))

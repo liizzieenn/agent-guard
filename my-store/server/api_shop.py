@@ -30,7 +30,7 @@ def serialize_product(db: sqlite3.Connection, product: sqlite3.Row, promotions, 
     return {
         "id": product["id"], "name": product["name"], "category": product["category"],
         "price_minor": product["price_minor"], "description": product["description"],
-        "is_active": bool(product["is_active"]), "images": images,
+        "is_active": bool(product["is_active"]), "images": images, "stock": product["stock"],
         "promotion": display_promotion(promotions, product),
         # არაგამომწერს ვაჩვენებთ, რას მიიღებდა გამოწერით
         "member_promotion": display_promotion(member_promotions, product) if member_promotions else None,
@@ -175,9 +175,12 @@ def place_order(body: OrderBody, request: Request, user=Depends(require_user), d
     address = body.address.model_dump()
     for key in ("city", "street", "house_number", "details", "door_code"):
         address[key] = address[key].strip()
-    order_id = create_order(db, user_id=user["id"], lines=lines, payment_method=body.payment_method,
-                            contact={"name": body.contact.name.strip(), "phone": phone}, address=address,
-                            delivery_fee_minor=fee, member=member)
+    try:
+        order_id = create_order(db, user_id=user["id"], lines=lines, payment_method=body.payment_method,
+                                contact={"name": body.contact.name.strip(), "phone": phone}, address=address,
+                                delivery_fee_minor=fee, member=member)
+    except OrderError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
 
     payment_url = None
     if body.payment_method == "card":

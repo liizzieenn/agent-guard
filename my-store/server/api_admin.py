@@ -291,12 +291,23 @@ def _validated_fields(name: str, category: str, description: str):
     return name, category, description
 
 
+def _parse_stock(raw: str) -> Optional[int]:
+    """ცარიელი = მარაგი არ აღირიცხება; სხვა შემთხვევაში 0-დან 100 000-მდე მთელი რიცხვი."""
+    raw = raw.strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) > 100_000:
+        raise HTTPException(422, "მარაგი უნდა იყოს მთელი რიცხვი 0-დან 100 000-მდე (ან ცარიელი).")
+    return int(raw)
+
+
 @router.post("/products", status_code=201)
 async def create_product(request: Request, name: str = Form(...), category: str = Form(...),
-                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True),
+                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True), stock: str = Form(""),
                          images: List[UploadFile] = File(default=[]), db: sqlite3.Connection = Depends(get_db)):
     name, category, description = _validated_fields(name, category, description)
     price_minor = _parse_price(price)
+    stock_count = _parse_stock(stock)
     if not [f for f in images if f.filename]:
         raise HTTPException(422, "დაამატე მინიმუმ ერთი ფოტო.")
     if len(images) > MAX_IMAGES_PER_PRODUCT:
@@ -305,8 +316,8 @@ async def create_product(request: Request, name: str = Form(...), category: str 
     ts = now_iso()
     with transaction(db):
         product_id = db.execute(
-            "INSERT INTO products (name, category, price_minor, description, is_active, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)", (name, category, price_minor, description, int(is_active), ts, ts)
+            "INSERT INTO products (name, category, price_minor, description, is_active, stock, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (name, category, price_minor, description, int(is_active), stock_count, ts, ts)
         ).lastrowid
         db.executemany("INSERT INTO product_images (product_id, path, position) VALUES (?, ?, ?)",
                        [(product_id, path, i) for i, path in enumerate(paths)])
@@ -316,7 +327,7 @@ async def create_product(request: Request, name: str = Form(...), category: str 
 
 @router.patch("/products/{product_id}")
 async def update_product(product_id: int, request: Request, name: str = Form(...), category: str = Form(...),
-                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True),
+                         price: str = Form(...), description: str = Form(""), is_active: bool = Form(True), stock: str = Form(""),
                          remove_images: str = Form(""), images: List[UploadFile] = File(default=[]),
                          db: sqlite3.Connection = Depends(get_db)):
     product = db.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
@@ -324,6 +335,7 @@ async def update_product(product_id: int, request: Request, name: str = Form(...
         raise HTTPException(404, "პროდუქტი ვერ მოიძებნა.")
     name, category, description = _validated_fields(name, category, description)
     price_minor = _parse_price(price)
+    stock_count = _parse_stock(stock)
     existing = [r["path"] for r in db.execute(
         "SELECT path FROM product_images WHERE product_id = ? ORDER BY position, id", (product_id,))]
     to_remove = {p for p in remove_images.split("\n") if p in existing}
@@ -336,8 +348,8 @@ async def update_product(product_id: int, request: Request, name: str = Form(...
     added = await _save_images(request, new_files)
     with transaction(db):
         db.execute("UPDATE products SET name = ?, category = ?, price_minor = ?, description = ?, is_active = ?,"
-                   " updated_at = ? WHERE id = ?",
-                   (name, category, price_minor, description, int(is_active), now_iso(), product_id))
+                   " stock = ?, updated_at = ? WHERE id = ?",
+                   (name, category, price_minor, description, int(is_active), stock_count, now_iso(), product_id))
         db.execute("DELETE FROM product_images WHERE product_id = ?", (product_id,))
         db.executemany("INSERT INTO product_images (product_id, path, position) VALUES (?, ?, ?)",
                        [(product_id, path, i) for i, path in enumerate(remaining + added)])

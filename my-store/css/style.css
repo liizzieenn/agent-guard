@@ -414,3 +414,11 @@ ul.benefits.small li::before { content: "• "; color: var(--member); }
 .merchant-note::selection { color: #d62828; background: #ffe5e5; }
 .solana-pay { border: 1px dashed var(--border, #d0d7de); border-radius: 10px; padding: 12px; margin: 12px 0; }
 code.break { word-break: break-all; }
+
+/* ---------- მარაგი ---------- */
+.stock { display: inline-block; font-size: .8rem; font-weight: 600; }
+.stock-in { color: var(--ok); }
+.stock-low { color: var(--warn); }
+.stock-out { color: var(--danger); }
+.price-group + .stock, #productPrice .stock { display: block; margin-top: 4px; }
+.add-button:disabled, #productAddButton:disabled { opacity: .5; cursor: not-allowed; }

@@ -76,15 +76,17 @@ function renderProducts() {
       <div class="product-card-body">
         <h3><button type="button" class="link-button"></button></h3>
         <small class="muted"></small>
+        ${stockHtml(product)}
         <div class="row">
           <span class="price-group">${productPriceHtml(product)}</span>
-          <button type="button" class="add-button">დამატება</button>
+          <button type="button" class="add-button" ${product.stock === 0 ? "disabled" : ""}>${product.stock === 0 ? "ამოიწურა" : "დამატება"}</button>
         </div>
       </div>`;
     if (product.images[0]) card.querySelector(".product-card-photo").appendChild(createImage(product.images[0], product.name));
     card.querySelector(".link-button").textContent = product.name;
     card.querySelector("small").textContent = product.category;
     card.querySelector(".add-button").onclick = () => {
+      if (product.stock === 0) return;
       addToCart(product.id);
       openCart();
     };

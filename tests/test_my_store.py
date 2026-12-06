@@ -37,7 +37,7 @@ APP = str(Path(__file__).resolve().parent.parent / "ui" / "app.py")
 STORE_PASSWORD = "store-pass-123"
 GOOD_CARD = {"number": "4111111111111111", "expiry": "12/39", "cvc": "123", "holder": "NINO BERIDZE"}
 DECLINED_CARD = {**GOOD_CARD, "number": "4000000000000002"}
-THERMOS = {"natural_language_ka": "ტერმოსი მინდა, 50 ლარამდე", "category": "accessories", "query_ka": "ტერმოსი",
+THERMOS = {"natural_language_ka": "თერმოსი მინდა, 50 ლარამდე", "category": "accessories", "query_ka": "თერმოსი",
            "max_total_gel": 50, "max_items": 1, "recipient_ka": "ნინო ბერიძე", "phone": "599 12 34 56",
            "city": "თბილისი", "address_ka": "ვაჟა-ფშაველას გამზ. 12, ბინა 5", "payment_method": "card_prepaid"}
 
@@ -81,7 +81,7 @@ def build(store):
 def buy_script(s: Session, intent: dict = THERMOS) -> list:
     """propose → (დასტური) → ძებნა → quote → კალათა → გადახდა → (ბარათი) → გადახდა თავიდან → შეჯამება."""
     return [[("propose_intent", intent)],
-            [("search_products", {"merchant_id": "store_main", "query_ka": "ტერმოსი"})],
+            [("search_products", {"merchant_id": "store_main", "query_ka": "თერმოსი"})],
             lambda r: [("create_quote", {"merchant_id": "store_main", "sku": r[0][0]["sku"], "quantity": 1})],
             lambda r: [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})],
             lambda r: [("request_payment", {"cart_id": r[0]["cart_id"]})],
@@ -102,7 +102,7 @@ def linked_session(store) -> tuple[Session, TestClient]:
 
 def test_connector_maps_catalog_and_quotes_from_store(store):
     _, merchants, _ = build(store)
-    found = run(merchants.call("store_main", "search_products", {"query_ka": "ტერმოსი"}))
+    found = run(merchants.call("store_main", "search_products", {"query_ka": "თერმოსი"}))
     assert found[0]["sku"] == "MS-3" and found[0]["category"] == "accessories" and found[0]["price"]["amount_minor"] == 3500
     q = run(merchants.call("store_main", "create_quote", {"items": [{"sku": "MS-3", "quantity": 2}]}))
     store_q = TestClient(store).post("/api/cart/quote", json={"items": [{"product_id": 3, "quantity": 2}]}).json()
@@ -123,7 +123,7 @@ def test_card_purchase_is_ordered_and_paid_in_store(store):
     guard, merchants, adapter = build(store)
     s, user = linked_session(store)
     a = ShoppingAgent(guard, merchants, llm=FakeLLM(buy_script(s)))
-    run(a.send(s, "ტერმოსი მინდა"))
+    run(a.send(s, "თერმოსი მინდა"))
     run(a.approve_intent(s, True))
     assert s.require_intent()["funding"]["mode"] == "merchant_checkout" and s.intent_status == "active"  # hold არ არის
     assert s.pending and s.pending["kind"] == "card" and s.payment is None
@@ -144,7 +144,7 @@ def test_declined_card_cancels_store_order(store):
     guard, merchants, _ = build(store)
     s, user = linked_session(store)
     a = ShoppingAgent(guard, merchants, llm=FakeLLM(buy_script(s)))
-    run(a.send(s, "ტერმოსი"))
+    run(a.send(s, "თერმოსი"))
     run(a.approve_intent(s, True))
     run(a.provide_card(s, DECLINED_CARD))
     pay = [e for e in s.events if e["kind"] == "tool" and e["name"] == "request_payment"][-1]["output"]
@@ -159,7 +159,7 @@ def test_cash_on_delivery_orders_without_card(store):
     script = buy_script(s, {**THERMOS, "payment_method": "cash_on_delivery"})
     del script[5]  # ბარათი არ სჭირდება: მეორე request_payment არ არის
     a = ShoppingAgent(guard, merchants, llm=FakeLLM(script))
-    run(a.send(s, "ტერმოსი"))
+    run(a.send(s, "თერმოსი"))
     run(a.approve_intent(s, True))
     assert s.payment and s.payment["status"] == "pay_on_delivery"
     [order] = user.get("/api/orders").json()["orders"]
@@ -171,7 +171,7 @@ def test_store_needs_linked_account(store):
     a = ShoppingAgent(guard, merchants, llm=FakeLLM([[("discover_stores", {})], "დააკავშირეთ ანგარიში."]))
     s = Session(trusted=["store_main"])
     assert a.allowed(s) == [] and a.needs_login(s) == ["store_main"]
-    run(a.send(s, "ტერმოსი"))
+    run(a.send(s, "თერმოსი"))
     found = s.events[0]["output"]
     assert found["trusted"] == [] and found["needs_login"][0]["merchant_id"] == "store_main"
 

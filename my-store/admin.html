@@ -145,7 +145,9 @@
       <div class="field-row">
         <div class="field grow"><label for="pfCategory">კატეგორია *</label><input id="pfCategory" name="category" list="categoryOptions" maxlength="60" required></div>
         <div class="field narrow wide-narrow"><label for="pfPrice">ფასი (₾) *</label><input id="pfPrice" name="price" inputmode="decimal" placeholder="29.90" required></div>
+        <div class="field narrow wide-narrow"><label for="pfStock">მარაგი (ცალი)</label><input id="pfStock" name="stock" inputmode="numeric" placeholder="∞"></div>
       </div>
+      <p class="muted small">მარაგი ცარიელი = არ აღირიცხება. შეკვეთისას ავტომატურად აკლდება, გაუქმებისას ბრუნდება.</p>
       <datalist id="categoryOptions"></datalist>
       <div class="field"><label for="pfDescription">აღწერა</label><textarea id="pfDescription" name="description" rows="4" maxlength="2000"></textarea></div>
       <div class="field">

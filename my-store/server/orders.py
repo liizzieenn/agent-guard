@@ -107,6 +107,10 @@ def create_order(db: sqlite3.Connection, *, user_id: int, lines: List[PricedLine
     status = "awaiting_payment" if prepaid else "new"
     payment_status = "pending" if prepaid else "unpaid"
     with transaction(db):
+        for line in lines:  # მარაგი ატომურად: ორი ერთდროული შეკვეთა ბოლო ცალს ორჯერ ვერ იყიდის
+            if not db.execute("UPDATE products SET stock = stock - ? WHERE id = ? AND (stock IS NULL OR stock >= ?)",
+                              (line.quantity, line.product_id, line.quantity)).rowcount:
+                raise OrderError(f"„{line.name}“ მარაგში საკმარისი რაოდენობით აღარ არის.", 409)
         number = db.execute("SELECT COALESCE(MAX(number), 1000) + 1 FROM orders").fetchone()[0]
         order_id = db.execute(
             "INSERT INTO orders (number, user_id, status, payment_method, payment_status, subtotal_minor,"
@@ -261,6 +265,12 @@ def return_money(db: sqlite3.Connection, provider, order: sqlite3.Row, amount_mi
                (refunded, payment_status, ts, order["id"]))
 
 
+def restore_stock(db: sqlite3.Connection, order_id: int) -> None:
+    db.execute("UPDATE products SET stock = stock + (SELECT COALESCE(SUM(quantity), 0) FROM order_items"
+               " WHERE order_id = ? AND product_id = products.id) WHERE stock IS NOT NULL"
+               " AND id IN (SELECT product_id FROM order_items WHERE order_id = ?)", (order_id, order_id))
+
+
 def cancel_order(db: sqlite3.Connection, provider, order: sqlite3.Row, *, by_admin: bool, solana=None) -> None:
     allowed = ORDER_STATUSES[:-1] if by_admin else USER_CANCELLABLE
     previous_status = order["status"]
@@ -270,12 +280,18 @@ def cancel_order(db: sqlite3.Connection, provider, order: sqlite3.Row, *, by_adm
                          (now_iso(), order["id"], *allowed)).rowcount
     if not changed:
         raise OrderError("ამ ეტაპზე შეკვეთის გაუქმება აღარ შეიძლება. მოითხოვე თანხის დაბრუნება მიღების შემდეგ.")
+    if previous_status != "delivered":  # ნივთი მაღაზიაშია: მარაგში ბრუნდება
+        restore_stock(db, order["id"])
     if order["payment_status"] in ("paid", "partially_refunded") and (order["payment_method"] in ("card", "solana")
                                                                       or by_admin):
         try:
             return_money(db, provider, order, order["total_minor"] - order["refunded_minor"], solana)
         except OrderError:
             db.execute("UPDATE orders SET status = ? WHERE id = ?", (previous_status, order["id"]))
+            if previous_status != "delivered":
+                db.execute("UPDATE products SET stock = stock - (SELECT COALESCE(SUM(quantity), 0) FROM order_items"
+                           " WHERE order_id = ? AND product_id = products.id) WHERE stock IS NOT NULL"
+                           " AND id IN (SELECT product_id FROM order_items WHERE order_id = ?)", (order["id"], order["id"]))
             raise
     ts = now_iso()
     db.execute("UPDATE orders SET payment_status = CASE WHEN payment_status IN ('unpaid', 'pending') THEN 'failed'"
