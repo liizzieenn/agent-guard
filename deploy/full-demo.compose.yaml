@@ -9,6 +9,8 @@ services:
     environment:
       AGENT_PUBLIC_HOST: ${AGENT_PUBLIC_HOST:?Set your HTTPS agent host}
       STORE_PUBLIC_HOST: ${STORE_PUBLIC_HOST:?Set your HTTPS store host}
+      DELIVERY_PUBLIC_HOST: ${DELIVERY_PUBLIC_HOST:?Set your HTTPS delivery (Chqara) host}
+      CRYPTO_PUBLIC_HOST: ${CRYPTO_PUBLIC_HOST:?Set your HTTPS Crypto Shop host}
       DEMO_DATA_DIR: /state
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Use a dedicated demo API key}
       MANDATE_HMAC_KEY: ${MANDATE_HMAC_KEY:?Generate a dedicated mandate secret}
@@ -26,6 +28,8 @@ services:
     environment:
       AGENT_PUBLIC_HOST: ${AGENT_PUBLIC_HOST:?Set your HTTPS agent host}
       STORE_PUBLIC_HOST: ${STORE_PUBLIC_HOST:?Set your HTTPS store host}
+      DELIVERY_PUBLIC_HOST: ${DELIVERY_PUBLIC_HOST:?Set your HTTPS delivery (Chqara) host}
+      CRYPTO_PUBLIC_HOST: ${CRYPTO_PUBLIC_HOST:?Set your HTTPS Crypto Shop host}
       AGENT_DEMO_USER: ${AGENT_DEMO_USER:?Set a demo access name}
       AGENT_DEMO_PASSWORD_HASH: ${AGENT_DEMO_PASSWORD_HASH:?Set a Caddy password hash}
     ports:

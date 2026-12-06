@@ -18,6 +18,10 @@
 !merchants/**
 !my-store/
 !my-store/**
+!delivery-app/
+!delivery-app/**
+!crypto-shop/
+!crypto-shop/**
 !payment_adapter/
 !payment_adapter/**
 !ui/

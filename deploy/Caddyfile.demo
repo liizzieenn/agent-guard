@@ -9,3 +9,11 @@
     respond @admin 404
     reverse_proxy app:8000
 }
+{$DELIVERY_PUBLIC_HOST} {
+    @admin path /api/admin /api/admin/* /admin /admin/* /admin.html
+    respond @admin 404
+    reverse_proxy app:8012
+}
+{$CRYPTO_PUBLIC_HOST} {
+    reverse_proxy app:8011
+}
