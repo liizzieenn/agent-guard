@@ -52,6 +52,33 @@ PY
         printf 'STORE_SOLANA_KEY is not a valid keypair; Solana stays off\n' >&2
     fi
 fi
+# Optional shared jury payer; source key is server-only and separate from the merchant.
+unset SOLANA_DEMO_PAYER_WALLET
+if [[ "$STORE_SOLANA_CHECKOUT" == 1 && -n "${STORE_DEVNET_DEMO_PAYER_KEY:-}" ]]; then
+    keys="$state/devnet-keys"
+    mkdir -p -m 700 "$keys"
+    if payer=$(python - "$keys/payer.json" <<'PY_PAYER'
+import json, os, sys
+from solders.keypair import Keypair
+
+kp = Keypair.from_bytes(bytes(json.loads(os.environ["STORE_DEVNET_DEMO_PAYER_KEY"])))
+if str(kp.pubkey()) == os.environ["SOLANA_WALLET_STORE_MAIN"]:
+    raise SystemExit("Jury payer must differ from the merchant wallet")
+with os.fdopen(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "w") as f:
+    json.dump(list(bytes(kp)), f)
+print(kp.pubkey())
+PY_PAYER
+    ); then
+        export SOLANA_KEYS_DIR="$keys" SOLANA_DEMO_PAYER_WALLET="$payer"
+        printf 'Optional jury payer configured for Devnet only
+' >&2
+    else
+        rm -f "$keys/payer.json"
+        printf 'Invalid Devnet jury payer; personal wallets stay available
+' >&2
+    fi
+fi
+unset STORE_DEVNET_DEMO_PAYER_KEY
 export STORE_ADMIN_EMAIL="${STORE_ADMIN_EMAIL:-}" STORE_ADMIN_PASSWORD="${STORE_ADMIN_PASSWORD:-}"
 export CHQARA_DB="$state/delivery/chqara.sqlite3" CHQARA_ADMIN="${CHQARA_ADMIN:-}" CRYPTO_DATA_DIR="$state/crypto"
 export MANDATE_URL=http://127.0.0.1:8001 FIREWALL_URL=http://127.0.0.1:8002
