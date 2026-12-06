@@ -23,7 +23,7 @@ from mcp.server.mcpserver import MCPServer
 from common.clock import iso, utcnow
 from common.crypto import sha256_hash
 from common.http import HttpClient
-from common.merchants import MERCHANTS, payment_methods, site_url
+from common.merchants import solana_store_demo_enabled, MERCHANTS, payment_methods, site_url
 
 STORE = "store_main"
 SESSION_COOKIE = "store_session"  # my-store/server/security.py
@@ -137,6 +137,13 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
                "discounts": discounts, "total": _gel(q["total_minor"]),
                "delivery_eta": iso((created + timedelta(days=DELIVERY_DAYS)).replace(hour=20, minute=0, second=0)),
                "expires_at": iso(created + QUOTE_TTL), "payment_methods": payment_methods(STORE)}
+        if solana_store_demo_enabled():
+            details = call("GET", "/api/solana")
+            if details.get("enabled") and details.get("network") == "devnet" and details.get("wallet"):
+                for item in lines:
+                    item["payee_wallet"] = details["wallet"]
+            else:
+                out["payment_methods"] = [m for m in out["payment_methods"] if m != "solana_devnet"]
         out["quote_hash"] = sha256_hash(out)
         return out
 

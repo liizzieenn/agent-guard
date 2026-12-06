@@ -79,6 +79,7 @@ PENDING_TEXT = {
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
     "bundle": "ამ ნივთზე აქციაა ნაკრებით. გადაწყვიტეთ, გინდათ თუ არა მეორე ნივთიც.",
     "address": "წინა ყიდვიდან შენახული მისამართი გაქვთ. გამოვიყენო, თუ სხვაზე მოგიტანოთ?",
+    "solana_verify": "Devnet გადარიცხვა მზადაა. მაღაზიის დასტურს იმავე ტრანზაქციაზე გადაამოწმეთ.",
     "card": "გადახდისთვის ბარათის მონაცემები მჭირდება. შეიყვანეთ ფორმაში, მე მათ ვერ ვხედავ.",
 }
 ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
@@ -1495,6 +1496,20 @@ class ShoppingAgent:
         s.pending = None
         return await self.send(s, f"[UI] ბარათი ვერ დადასტურდა (სტატუსი: {s.intent_status}). აუხსენი მომხმარებელს.")
 
+    async def verify_devnet_payment(self, s: Session) -> str:
+        pending = s.pending or {}
+        if pending.get("kind") != "solana_verify":
+            raise ToolError("მიმდინარე Devnet გადახდა არ არის.")
+        before = pending["payment"]
+        result = self.guard.payment_status(before["payment_id"])
+        if result.get("payment_id") != before["payment_id"] or result.get("cart_id") != before["cart_id"]:
+            raise ToolError("მაღაზიის პასუხი ამ კალათას არ ემთხვევა.")
+        if result.get("status") == "captured":
+            s.payment, s.pending = result, None
+            self._refresh_intent(s)
+            return f"მაღაზიამ Devnet გადახდა დაადასტურა. შეკვეთა {result['order_id']}."
+        return PENDING_TEXT["solana_verify"]
+
     async def decide_payment(self, s: Session, approve: bool) -> str:
         """UI: Firewall-ის ask_human ბარათზე მომხმარებლის პასუხი → ახალი decision → adapter resume."""
         assert s.pending and s.pending["kind"] == "payment"
@@ -1502,6 +1517,9 @@ class ShoppingAgent:
         decision = self.guard.human_choice(p["decision"]["decision_id"], "approve" if approve else "reject")
         s.log("payment_human", decision_id=decision["decision_id"], approve=approve)
         s.payment = self.guard.resume_payment(p["payment_id"], decision["decision_id"])
+        if self._set_devnet_pending(s, s.payment):
+            s.payment = None
+            return PENDING_TEXT["solana_verify"]
         self._refresh_intent(s)
         if s.payment["status"] == "rejected_by_human":
             return await self.send(s, "[UI] მომხმარებელმა გადახდა უარყო. შესთავაზე სხვა ვარიანტი ან დაასრულე.")
@@ -1787,7 +1805,7 @@ class ShoppingAgent:
                     reply = self._budget_question(s, s.pending)
                     s.messages.append({"role": "assistant", "content": reply})
                     return reply
-                if s.pending["kind"] in ("store_connection", "checkout_details"):
+                if s.pending["kind"] in ("store_connection", "checkout_details", "solana_verify"):
                     return PENDING_TEXT[s.pending["kind"]]
                 public = _customer_reply(text) if jury_mode() else text.strip()
                 return public or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
@@ -2307,6 +2325,12 @@ class ShoppingAgent:
         if s.payment and s.payment.get("status") in ORDER_DONE:
             s.intent = self.guard.get_mandate(s.require_intent()["id"])
 
+    def _set_devnet_pending(self, s: Session, result: dict) -> bool:
+        if result.get("status") != "pending_devnet_verification":
+            return False
+        s.pending = {"kind": "solana_verify", "payment": result}
+        return True
+
     def _request_payment(self, s: Session, cart_id: str) -> dict:
         if cart_id not in s.carts:
             raise ToolError("კალათა ხელმოწერილი არ არის.")
@@ -2333,6 +2357,9 @@ class ShoppingAgent:
         s.card = None  # ერთჯერადი: adapter-მა უკვე მიიღო (ask_human-ის დროს მასთან ინახება)
         decision = res.get("decision") or {}
         s.log("payment", status=res["status"], verdict=decision.get("verdict"))
+        if self._set_devnet_pending(s, res):
+            return {"status": res["status"], "payment_id": res["payment_id"],
+                    "note": "მაღაზიის დასტურს ველოდებით; მეორე გადარიცხვა არ გააკეთო."}
         if res["status"] == "requires_human":
             s.pending = {"kind": "payment", "payment": res}
             return {"status": "requires_human", "explanation_ka": decision.get("explanation_ka"),

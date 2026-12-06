@@ -343,6 +343,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             p["status"] = "capturing"
 
     def refresh_payment(p: dict, bg: BackgroundTasks | None) -> None:
+        if p.get("status") == "pending_devnet_verification" and bg is not None:
+            verify_store_devnet(p, bg)
+            return
         if p.get("_outcome_pending"):
             outcome(p, p.pop("_outcome_pending"))
         if p["status"] in FINAL or not p["provider"].get("pay_id"):
@@ -353,6 +356,66 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             return
         with lock:
             apply_payment(p, s["status"], s.get("result_code"), bg)
+
+    def verify_store_devnet(p: dict, bg: BackgroundTasks) -> None:
+        """Reconcile only the already-signed transfer; never send a second transaction."""
+        with lock:
+            if p.get("status") != "pending_devnet_verification":
+                return
+            proof = p["provider"]["chain"]
+            mid = p["provider"]["merchant_id"]
+            checkout = StoreCheckout(stores[mid])
+            try:
+                order = checkout.verify_solana(p["_devnet_account"], p["provider"]["store_order_id"],
+                                              proof["signature"])
+                confirmed = order.solana or {}
+                if (order.payment_status != "paid" or confirmed.get("signature") != proof["signature"]
+                        or order.order_id != p["provider"]["store_order_id"]
+                        or order.total_minor != p["amount"]["amount_minor"]):
+                    return
+            except (CheckoutError, KeyError, TypeError, ValueError):
+                return
+            p.pop("_devnet_account", None)
+            proof["status"] = "verified_by_store"
+            p.update(status="captured", order_id=f"№{order.number}")
+            outcome(p, "captured")
+            audit_event(bg, "payment.captured", p, "Devnet: მაღაზიამ გადარიცხვა დაადასტურა.")
+
+    def store_devnet_capture(p: dict, pm: dict, bg: BackgroundTasks, checkout: StoreCheckout,
+                             intent: dict, account: str) -> dict:
+        from common.solana import SolanaError, explorer_tx
+        from .store_devnet import broadcast_devnet, checked_terms, sign_devnet
+
+        order = None
+        try:
+            order = checkout.place_order(account, p["_cart"], intent["ship_to"], "solana")
+            wallet, lamports, memo = checked_terms(order, pm["amount"]["amount_minor"])
+            rpc, signature, raw = sign_devnet(wallet, lamports, memo)
+        except (CheckoutError, SolanaError, KeyError, TypeError, ValueError, OSError):
+            if order is not None:
+                checkout.cancel(account, order)  # no broadcast has happened
+            p.update(status="declined", decline={"code": "DEVNET_PRECHECK",
+                                                 "message_ka": "Devnet-ის გადახდის პირობები ვერ დადასტურდა."})
+            outcome(p, "failed")
+            audit_event(bg, "payment.declined", p, "Devnet: ტრანზაქცია არ გამოგზავნილა.")
+            return public(p)
+        p["provider"].update(store_order_id=order.order_id, chain={
+            "network": "devnet", "signature": signature, "explorer_url": explorer_tx(signature),
+            "lamports": lamports, "wallet": wallet, "memo": memo, "status": "awaiting_store_verification"})
+        p["_devnet_account"] = account
+        p["status"] = "pending_devnet_verification"
+        try:
+            broadcast_devnet(rpc, signature, raw)
+            if rpc.wait(signature, timeout=8.0) == "failed":
+                checkout.cancel(account, order)
+                p.pop("_devnet_account", None)
+                p.update(status="declined", decline=_decline("decline_chain_error"))
+                outcome(p, "failed")
+                return public(p)
+        except (CheckoutError, SolanaError, KeyError, TypeError, ValueError):
+            pass  # broadcast outcome can be unknown: use the same signature to reconcile
+        verify_store_devnet(p, bg)
+        return public(p)
 
     def store_capture(p: dict, pm: dict, bg: BackgroundTasks) -> dict:
         """ნამდვილი მაღაზია: შეკვეთა მომხმარებლის ანგარიშით, ბარათით (მაღაზიის ბანკი) ან კურიერთან."""
@@ -366,6 +429,11 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             if not secret.get("account"):
                 raise CheckoutError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.")
             intent = call(mandate, "GET", f"/mandates/{pm['intent_id']}", "MANDATE")
+            if intent["constraints"].get("payment_method") == "solana_devnet":
+                from common.merchants import solana_store_demo_enabled
+                if mid != "store_main" or not solana_store_demo_enabled():
+                    raise CheckoutError("DEVNET_DISABLED", "Devnet მხოლოდ ცალკე საცდელ მაღაზიაშია დაშვებული.")
+                return store_devnet_capture(p, pm, bg, checkout, intent, secret["account"])
             order = checkout.place_order(secret["account"], p["_cart"], intent["ship_to"], "cash" if cash else "card")
             p["provider"]["store_order_id"] = order.order_id
             if order.total_minor > pm["amount"]["amount_minor"]:  # მაღაზია მეტს ითხოვს, ვიდრე ხელმოწერილია

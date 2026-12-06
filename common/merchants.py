@@ -21,6 +21,7 @@ from common.config import env
 # cash_on_delivery (ნაღდით კურიერთან). თითო მაღაზიას განსხვავებული ნაკრები აქვს, რომ ფილტრი დემოზე ჩანდეს.
 PAYMENT_METHODS_KA = {
     "card_prepaid": "ბარათით წინასწარ",
+    "solana_devnet": "Solana Devnet (საცდელი SOL)",
     "card_on_delivery": "ბარათით კურიერთან",
     "cash_on_delivery": "ნაღდით კურიერთან",
 }
@@ -52,8 +53,17 @@ def merchant_website(merchant_id: str) -> str:
     return MERCHANTS.get(merchant_id, {}).get("website", "")
 
 
+def solana_store_demo_enabled() -> bool:
+    """Only the isolated local storefront can opt into this devnet rail."""
+    return (env("STORE_SOLANA_CHECKOUT", "0") == "1"
+            and site_url("store_main") == "http://localhost:8800"
+            and env("TBC_MODE", "") == "mock"
+            and bool(env("SOLANA_WALLET_STORE_MAIN", "").strip()))
+
+
 def payment_methods(merchant_id: str) -> list[str]:
-    return list(MERCHANTS.get(merchant_id, {}).get("payment_methods", []))
+    base = list(MERCHANTS.get(merchant_id, {}).get("payment_methods", []))
+    return base + ["solana_devnet"] if merchant_id == "store_main" and solana_store_demo_enabled() else base
 
 
 def payee_account(merchant_id: str) -> str | None:
@@ -67,7 +77,7 @@ def solana_wallet(merchant_id: str) -> str | None:
     წყარო: SOLANA_WALLET_STORE_A და ა.შ. .env-ში, ან .solana/keys/store_a.json (python -m payment_adapter.solana_setup).
     checkout="merchant" მაღაზიას (საკუთარი ბანკი) devnet საფულე არ აქვს."""
     m = MERCHANTS.get(merchant_id)
-    if not m or m.get("checkout") == "merchant":
+    if not m or (m.get("checkout") == "merchant" and not (merchant_id == "store_main" and solana_store_demo_enabled())):
         return None
     try:
         from common.solana import wallet_address

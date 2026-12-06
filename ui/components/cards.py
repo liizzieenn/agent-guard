@@ -112,6 +112,8 @@ def intent_card(agent, intent: dict) -> None:
         rows.append(("ბარათზე დაიბლოკება", hold))
     elif funding.get("mode") == "on_delivery":
         rows.append(("ბარათზე დაიბლოკება", '<span class="ag-muted">არაფერი · თანხას კურიერი მიიღებს</span>'))
+    elif c.get("payment_method") == "solana_devnet":
+        rows.append(("ქსელი", "Solana Devnet · მხოლოდ საცდელი SOL"))
     elif funding.get("mode") == "merchant_checkout":
         rows.append(("ბარათზე დაიბლოკება", ('<span class="ag-muted">არაფერი · ბარათს გადახდისას შეიყვანთ, '
                                             'თანხას მაღაზიის ბანკი ჩამოჭრის</span>')))
@@ -314,6 +316,15 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         address_card(agent, p)
     elif p["kind"] == "checkout_details":
         checkout_details(agent, p)
+    elif p["kind"] == "solana_verify":
+        payment = p["payment"]
+        proof = (payment.get("provider") or {}).get("chain") or {}
+        title("wallet", "Devnet: მაღაზიის დასტურის მოლოდინში")
+        st.caption("ახალი გადარიცხვა არ იგზავნება. გადაამოწმეთ იმავე ტრანზაქციის სტატუსი.")
+        if proof.get("explorer_url"):
+            st.link_button("Solana Explorer (Devnet)", proof["explorer_url"])
+        if st.button("მაღაზიაში სტატუსის შემოწმება", key="solana_recheck", type="primary"):
+            act(agent.verify_devnet_payment)
     elif p["kind"] == "repeat_confirm":
         repeat_confirmation_card(agent, p)
     elif p["kind"] == "intent":

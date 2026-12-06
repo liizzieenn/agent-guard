@@ -12,7 +12,7 @@ from ui.markup import address_html, md
 from ui.state import act, require_user
 
 _NEW = "new"
-_SUPPORTED_METHODS = frozenset({"card_prepaid", "cash_on_delivery"})
+_SUPPORTED_METHODS = frozenset({"card_prepaid", "solana_devnet", "cash_on_delivery"})
 
 
 def _address_fields(key: str) -> dict:
@@ -84,7 +84,8 @@ def checkout_details(agent, p: dict) -> None:
                 color = st.text_input("ფერი", value=str(p.get("color_preference_ka") or ""), max_chars=80,
                                       placeholder="მაგ. შავი, ან ფერს მნიშვნელობა არ აქვს",
                                       key=f"{key}_color").strip() if p.get("requires_color") else None
-                method = st.radio("გადახდის მეთოდი", methods, index=None, format_func=PAYMENT_METHODS_KA.__getitem__,
+                method = st.radio("გადახდის მეთოდი", methods, index=methods.index("solana_devnet") if "solana_devnet" in methods else None,
+                                  format_func=PAYMENT_METHODS_KA.__getitem__,
                                   key=f"{key}_payment")
                 st.caption("ამ ფორმით მხოლოდ შეკვეთის მონახაზი შეიქმნება. შეკვეთას ცალკე დაადასტურებთ.")
                 if st.form_submit_button("შეკვეთის მომზადება", type="primary", width="stretch", key=f"{key}_submit"):

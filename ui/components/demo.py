@@ -8,6 +8,7 @@ import httpx
 import streamlit as st
 
 from agent.clients import ToolError
+from common.merchants import solana_store_demo_enabled
 from ui.markup import esc, md
 from ui.state import act, friendly, queue_chat_action
 
@@ -71,6 +72,16 @@ def welcome() -> None:
     """ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი."""
     md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2></div>')
     chat_id = st.session_state.chat_id
+    if solana_store_demo_enabled():
+        with st.container(border=True):
+            from agent.cli import has_credentials
+            st.markdown("**Solana Devnet · კალმის დემო**")
+            if not has_credentials():
+                st.caption("ამ გაშვებაში მოდელი არ არის მიბმული: კალმის სცენარი წინასწარ შერჩეულია; გადარიცხვა და მაღაზიის გადამოწმება ცოცხალია.")
+            st.caption("კალამი 3 ₾ + მიტანა 5 ₾. 3 ₾-იანი ლიმიტი დაბლოკავს შეკვეთას; 8 ₾-ზე გადარიცხვას მაღაზია თავად გადაამოწმებს.")
+            st.button("მაჩვენე კალამი", key="solana_pen_demo", type="primary",
+                      on_click=_enqueue_welcome_action, args=("send", "მაჩვენე კალამი", chat_id))
+        return
     cols = st.columns(len(SCENARIOS), gap="medium")
     for col, (key, label, note, text) in zip(cols, SCENARIOS):
         with col, st.container(key=f"sc_{key}"):

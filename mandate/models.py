@@ -45,7 +45,7 @@ class PaymentState(_Strict):
 
 # ---------- Intent ----------
 
-PaymentMethod = Literal["card_prepaid", "card_on_delivery", "cash_on_delivery"]
+PaymentMethod = Literal["card_prepaid", "card_on_delivery", "cash_on_delivery", "solana_devnet"]
 ON_DELIVERY = {"card_on_delivery", "cash_on_delivery"}
 
 
