@@ -31,29 +31,38 @@ for key in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL", "AG_PLUGIN_VERCEL_HOS
     host = os.getenv(key, "")
     if host and all(ch.isalnum() or ch in ".-" for ch in host):
         hosts.append(host)
-transport = TransportSecuritySettings(allowed_hosts=hosts,
-                                      allowed_origins=[f"https://{host}" for host in hosts if "*" not in host])
-mcp_app = build_server(transport=httpx.MockTransport(catalog_fixture), catalog_only=True).streamable_http_app(
-    json_response=True, stateless_http=True, max_request_body_size=32768, transport_security=transport)
+# Explicitly allow first-party connector origins; keep Host and Origin validation on.
+client_origins = ["https://chatgpt.com", "https://claude.ai", "https://gemini.google.com"]
+transport = TransportSecuritySettings(
+    allowed_hosts=hosts,
+    allowed_origins=client_origins + [f"https://{host}" for host in hosts if "*" not in host],
+)
+def create_app() -> FastAPI:
+    mcp_app = build_server(transport=httpx.MockTransport(catalog_fixture), catalog_only=True).streamable_http_app(
+        json_response=True, stateless_http=True, max_request_body_size=32768, transport_security=transport)
 
 
-@asynccontextmanager
-async def lifespan(_app):
-    async with mcp_app.router.lifespan_context(mcp_app):
-        yield
+    @asynccontextmanager
+    async def lifespan(_app):
+        async with mcp_app.router.lifespan_context(mcp_app):
+            yield
 
 
-app = FastAPI(title="Agent Guard Catalog Demo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Agent Guard Catalog Demo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
-@app.get("/", response_class=HTMLResponse)
-async def demo_web():
-    return (DATA.parent / "hosted.html").read_text(encoding="utf-8")
+    @app.get("/", response_class=HTMLResponse)
+    async def demo_web():
+        return (DATA.parent / "hosted.html").read_text(encoding="utf-8")
 
 
-@app.get("/health")
-async def health():
-    return {"status": "ok", "catalog": "bundled-demo", "checkout": False}
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "catalog": "bundled-demo", "checkout": False}
 
 
-app.mount("/", mcp_app)
+    app.mount("/", mcp_app)
+    return app
+
+
+app = create_app()

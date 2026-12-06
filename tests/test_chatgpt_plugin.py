@@ -108,8 +108,8 @@ def test_public_developer_guide_is_reachable_and_does_not_claim_unset_deployment
 
 def test_hosted_demo_uses_bundled_catalog_and_has_no_checkout():
     from fastapi.testclient import TestClient
-    from chatgpt_vercel import app
-    with TestClient(app, base_url="http://127.0.0.1:8930") as client:
+    from chatgpt_vercel import create_app
+    with TestClient(create_app(), base_url="http://127.0.0.1:8930") as client:
         assert "დეველოპერებისთვის" in client.get("/").text
         assert client.get("/health").json() == {"status": "ok", "catalog": "bundled-demo", "checkout": False}
         r = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
@@ -121,3 +121,21 @@ def test_hosted_demo_uses_bundled_catalog_and_has_no_checkout():
         assert item["price_minor"] == 3500 and "checkout_url" not in item
         assert result["_meta"]["photos"][item["sku"]].startswith("data:image/")
         assert "დემო კატალოგია" in result["structuredContent"]["note"]
+
+
+def test_hosted_mcp_accepts_chatgpt_origin_without_opening_unrelated_origins():
+    from fastapi.testclient import TestClient
+    from chatgpt_vercel import create_app
+
+    headers = {"Accept": "application/json, text/event-stream", "Origin": "https://chatgpt.com"}
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-03-26", "capabilities": {},
+        "clientInfo": {"name": "ChatGPT verification", "version": "1"},
+    }}
+    with TestClient(create_app(), base_url="http://127.0.0.1:8930") as client:
+        r = client.post("/mcp", headers=headers, json=init)
+        assert r.status_code == 200 and r.json()["result"]["capabilities"]["tools"] is not None
+        r = client.post("/mcp", headers=headers, json={"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})
+        assert [tool["name"] for tool in r.json()["result"]["tools"]] == ["search_products"]
+        headers["Origin"] = "https://example.test"
+        assert client.post("/mcp", headers=headers, json=init).status_code == 403
