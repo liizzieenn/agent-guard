@@ -40,22 +40,35 @@ async function searchAddress(query) {
 }
 
 function getCurrentPosition() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error("unsupported"));
-      return;
-    }
+  const ask = (options) => new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
       (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
       reject,
-      { timeout: 10000, enableHighAccuracy: true, maximumAge: 60000 }
+      options
     );
+  });
+  if (!navigator.geolocation || !window.isSecureContext) {
+    return Promise.reject(new Error(navigator.geolocation ? "insecure" : "unsupported"));
+  }
+  // ჯერ ზუსტი GPS; თუ ვერ მოასწრო ან ვერ დაადგინა (მაგ. კომპიუტერზე GPS არ არის), ვცდით Wi-Fi-ით
+  return ask({ timeout: 10000, enableHighAccuracy: true, maximumAge: 60000 }).catch((error) => {
+    if (error && error.code === 1) throw error; // ნებართვაზე უარი: თავიდან აღარ ვკითხავთ
+    return ask({ timeout: 20000, enableHighAccuracy: false, maximumAge: 300000 });
   });
 }
 
 function geolocationErrorText(error) {
   if (error && error.code === 1) {
-    return "მდებარეობაზე წვდომა არ დაუშვი. ჩართე ბრაუზერის პარამეტრებში ან აირჩიე რუკაზე.";
+    return "მდებარეობაზე წვდომა არ დაუშვი. დააჭირე მისამართის ზოლში ბოქლომს → მდებარეობა → დაშვება, ან აირჩიე რუკაზე.";
+  }
+  if (error && error.code === 2) {
+    return "კომპიუტერმა მდებარეობა ვერ დაადგინა. Mac-ზე: System Settings → Privacy & Security → Location Services → ჩართე შენი ბრაუზერისთვის. ან აირჩიე რუკაზე.";
+  }
+  if (error && error.code === 3) {
+    return "მდებარეობის დადგენას დიდი დრო დასჭირდა. შეამოწმე Wi-Fi და სცადე თავიდან, ან აირჩიე რუკაზე.";
+  }
+  if (error && error.message === "insecure") {
+    return "მდებარეობა მუშაობს მხოლოდ https-ზე ან 127.0.0.1/localhost-ზე. გახსენი საიტი ასეთი მისამართით ან აირჩიე რუკაზე.";
   }
   if (error && error.message === "unsupported") {
     return "ამ ბრაუზერში მდებარეობის დადგენა არ მუშაობს. აირჩიე რუკაზე.";
