@@ -104,8 +104,11 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
         all_ = [p for p in products()
                 if (not category or category in (p["category"], p["category_ka"]))
                 and (max_price_minor is None or p["price"]["amount_minor"] <= max_price_minor)]
-        words = [w for w in re.split(r"\W+", query_ka.lower()) if len(w) > 2]
-        hits = [p for p in all_ if any(w[:5] in f"{p['title_ka']} {p['description_ka']} {p['category_ka']}".lower()
+        def searchable(value: str) -> str:
+            return value.casefold().replace("ტერმოს", "თერმოს")
+
+        words = [w for w in re.split(r"\W+", searchable(query_ka)) if len(w) > 2]
+        hits = [p for p in all_ if any(w[:5] in searchable(f"{p['title_ka']} {p['description_ka']} {p['category_ka']}")
                                        for w in words)]
         return (hits or all_)[:limit]  # ვერაფერი იპოვა: მთელი კატალოგი, აგენტი თვითონ აირჩევს
 
