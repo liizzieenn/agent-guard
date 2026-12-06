@@ -221,6 +221,7 @@ class Session:
     events: list[dict] = field(default_factory=list)  # ჟურნალი UI-სთვის
     user_id: str = "u_demo"          # შესული მომხმარებელი (UI); ხელმოწერით ჩაიწერება intent მანდატში
     trusted: list[str] | None = None  # მომხმარებლის სანდო მაღაზიები (UI ბაზიდან); None: ყველა, რაც აგენტს აქვს
+    removed_stores: set[str] = field(default_factory=set)
     bundle: dict | None = None       # ნაკრებზე თანხმობის შემდეგ: {quote_id, previous_intent} ახალი მიზნის დასტურამდე
     saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
     chosen_address: dict | None = None  # მომხმარებელმა UI-ში აირჩია; propose_intent(use_saved_address) იყენებს
@@ -449,12 +450,14 @@ class ShoppingAgent:
         """მიზანში ჩასაწერი მაღაზიები: სანდოები, რომლებთანაც აგენტს კავშირი აქვს (რიგი: აგენტის სიით).
         ანგარიშიან მაღაზიაში მხოლოდ მაშინ, თუ მომხმარებელს ანგარიში დაკავშირებული აქვს."""
         ids = self.merchants.ids if jury_mode() or s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
-        return [m for m in ids if checkout_allowed(m) and (not needs_account(m) or m in s.store_accounts)]
+        return [m for m in ids if m not in s.removed_stores and checkout_allowed(m)
+                and (not needs_account(m) or m in s.store_accounts)]
 
     def needs_login(self, s: Session) -> list[str]:
         """სანდო მაღაზიები, რომლებშიც ყიდვას ანგარიშის დაკავშირება აკლია."""
         ids = self.merchants.ids if jury_mode() or s.trusted is None else [m for m in self.merchants.ids if m in s.trusted]
-        return [m for m in ids if checkout_allowed(m) and needs_account(m) and m not in s.store_accounts]
+        return [m for m in ids if m not in s.removed_stores and checkout_allowed(m)
+                and needs_account(m) and m not in s.store_accounts]
 
     async def provide_card(self, s: Session, card: dict | None) -> str:
         """UI: მომხმარებელმა ბარათი შეიყვანა (None: უარი). მონაცემები LLM-ს არ გადაეცემა, მხოლოდ ბოლო 4 ციფრი."""
@@ -529,6 +532,8 @@ class ShoppingAgent:
             return self._suggest_store(s, a)
         read_only = jury_mode() and name in {"search_products", "get_product"}
         if read_only:
+            if a.get("merchant_id") in s.removed_stores:
+                raise ToolError("ეს მაღაზია მომხმარებელმა თავისი სიიდან ამოიღო.")
             if a.get("merchant_id") not in self.merchants.ids:
                 raise ToolError("შედარება მხოლოდ ინტეგრირებულ მაღაზიებშია შესაძლებელი.")
         else:
@@ -712,13 +717,15 @@ class ShoppingAgent:
         trusted = self.allowed(s)
         asked = {e.get("merchant_id") for e in s.events if e.get("kind") in ("store_suggested", "store_declined")}
         login = self.needs_login(s)
-        other = [m for m in self.merchants.ids if m not in trusted and m not in asked and m not in login]
+        other = [m for m in self.merchants.ids if m not in s.removed_stores
+                 and m not in trusted and m not in asked and m not in login]
         ref = lambda m: {"merchant_id": m, "name_ka": merchant_name(m), "website": merchant_website(m),
                          "payment_methods": payment_methods(m)}
         out = {"trusted": [ref(m) for m in trusted], "other": [ref(m) for m in other],
                "note": "other-ში ვერ იყიდი. თუ რომელიმე გამოგადგება, შესთავაზე suggest_store-ით."}
         if jury_mode():
-            out["comparison_only"] = [ref(m) for m in self.merchants.ids if not checkout_allowed(m)]
+            out["comparison_only"] = [ref(m) for m in self.merchants.ids
+                                      if m not in s.removed_stores and not checkout_allowed(m)]
             out["other"] = [ref(m) for m in other if checkout_allowed(m)]
             out["note"] = JURY_CHECKOUT_MESSAGE
         if login:
@@ -729,6 +736,8 @@ class ShoppingAgent:
 
     def _suggest_store(self, s: Session, a: dict) -> dict:
         mid = a["merchant_id"]
+        if mid in s.removed_stores:
+            raise ToolError("ეს მაღაზია მომხმარებელმა თავისი სიიდან ამოიღო.")
         if not checkout_allowed(mid):
             raise ToolError(JURY_CHECKOUT_MESSAGE)
         if s.intent_status in {"awaiting_funds", "active"}:

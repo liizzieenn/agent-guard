@@ -68,6 +68,11 @@ TABLES = {
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, store_id)
 )""",
+    "removed_stores": """(
+    user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, store_id)
+)""",
     "addresses": """(
     id           TEXT PRIMARY KEY,
     user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

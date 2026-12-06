@@ -193,6 +193,7 @@ def sync_user_data() -> None:
     if user is not None:
         s = st.session_state.session
         s.trusted = stores.trusted_ids(user.id)
+        s.removed_stores = stores.removed_ids(user.id)
         s.saved_addresses = [a.for_agent() for a in addresses.for_user(user.id)]
         s.store_accounts = store_accounts.tokens(user.id)
 
