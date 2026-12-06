@@ -12,7 +12,7 @@ import re
 import uuid
 from dataclasses import dataclass
 
-from agent.loop import Session
+from agent.loop import Session, without_thinking
 from ui import db
 from ui.format import ORDER_DONE
 
@@ -59,7 +59,7 @@ def _plain(obj):
 
 
 def dump_session(s: Session) -> dict:
-    return {"user_id": s.user_id, "llm": json.loads(json.dumps(s.messages, default=_plain)), "trace_id": s.trace_id, "intent": s.intent, "quotes": s.quotes, "carts": s.carts,
+    return {"user_id": s.user_id, "llm": json.loads(json.dumps(without_thinking(s.messages), default=_plain)), "trace_id": s.trace_id, "intent": s.intent, "quotes": s.quotes, "carts": s.carts,
             "payment": s.payment, "pending": s.pending, "events": s.events,
             "products": [[m, sku, p] for (m, sku), p in s.products.items()],
             "blocked": [list(k) for k in s.blocked], "chosen_address": s.chosen_address, "ui_note": s.ui_note,

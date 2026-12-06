@@ -440,6 +440,74 @@ def test_saved_chat_can_be_continued():
     assert history.list_chats(uid(at))[0].status == "paid"
 
 
+def test_existing_chat_continues_after_model_configuration_changes(monkeypatch):
+    from datetime import UTC, datetime
+    from ui import state
+
+    guard, merchants, _, _ = build_system()
+    calls = []
+    fresh = SimpleNamespace(type="thinking", signature="fresh")
+    tool = SimpleNamespace(type="tool_use", id="current_lookup", name="get_product",
+                           input={"merchant_id": "store_a", "sku": "A01"})
+    done = SimpleNamespace(type="text", text="არაფერი შევუკვეთე.")
+    user = auth.register("ნინო", "resume@example.ge", "საიდუმლო-123")
+    chat_id = history.new_id()
+    original_dump = history.dump_session
+
+    def legacy_dump(session):
+        return {**original_dump(session), "llm": [
+            {"role": "user", "content": "განვიხილოთ თერმოსი"},
+            {"role": "assistant", "content": [
+                {"type": "thinking", "signature": "old", "thinking": ""},
+                {"type": "redacted_thinking", "data": "old"},
+                {"type": "text", "text": "თერმოსი მონიშნულია."},
+            ]},
+        ]}
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(history, "dump_session", legacy_dump)
+        history.save(user.id, chat_id, [("user", "განვიხილოთ თერმოსი"),
+                                        ("assistant", "თერმოსი მონიშნულია.")], Session(user_id=user.id))
+
+    def model(prompt, messages, tools):
+        old = messages[1]["content"]
+        assert old == [{"type": "text", "text": "თერმოსი მონიშნულია."}]
+        if not calls:
+            calls.append(prompt)
+            assert messages[-1]["content"] == "არაფერი შეუკვეთო"
+            return SimpleNamespace(stop_reason="tool_use", content=[fresh, tool])
+        assert prompt == calls[0]
+        assert messages[-2]["content"][0] is fresh
+        assert messages[-1]["content"][0]["tool_use_id"] == tool.id
+        return SimpleNamespace(stop_reason="end_turn", content=[done])
+
+    dates = iter([datetime(2026, 12, 6, tzinfo=UTC), datetime(2026, 12, 7, tzinfo=UTC)])
+    agent = ShoppingAgent(guard, merchants, llm=model, today=lambda: next(dates))
+    monkeypatch.setattr(state, "build_agent", lambda: agent)
+    token = auth.start_session(user.id)
+    monkeypatch.setattr(state, "_cookie_token", lambda: token)
+    at = AppTest.from_file(APP, default_timeout=30).run().switch_page("pages/agent.py").run()
+    assert at.session_state["chat_id"] == chat_id
+    at.chat_input[0].set_value("არაფერი შეუკვეთო").run()
+    assert not at.exception and not at.error
+    assert done.text in page(at) and "თერმოსი მონიშნულია." in page(at)
+    saved = history.get_chat(user.id, chat_id).session
+    assert saved.payment is None and saved.intent is None
+    assert not any(b.get("type") in {"thinking", "redacted_thinking"}
+                   for m in saved.messages if isinstance(m["content"], list) for b in m["content"])
+
+
+def test_model_error_does_not_expose_provider_details():
+    import anthropic
+    import httpx
+    from ui.state import friendly
+
+    response = httpx.Response(400, request=httpx.Request("POST", "https://example.test/v1/messages"))
+    err = anthropic.BadRequestError("Invalid signature in thinking block: provider details",
+                                     response=response, body=None)
+    assert friendly(err) == "აგენტმა პასუხი ვერ დაასრულა. შეგიძლიათ იმავე საუბარში ხელახლა სცადოთ."
+
+
 def test_reload_restores_login_and_unfinished_chat(monkeypatch):
     """ახალი ჩანართი cookie-ით: შესული რჩება და ბოლო დაუსრულებელი საუბარი ისევ მიმდინარეა."""
     first = app_with("ნაყიდია.")

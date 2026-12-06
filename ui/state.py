@@ -16,6 +16,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
+import anthropic
 import httpx
 import streamlit as st
 
@@ -59,6 +60,8 @@ def friendly(exc: Exception) -> str:
         return "ერთ-ერთი სერვისი არ პასუხობს. გაუშვით `./scripts/run_all.sh` და სცადეთ თავიდან."
     if isinstance(exc, ToolError):
         return f"სერვისმა უარი თქვა: {exc}"
+    if isinstance(exc, anthropic.APIError):
+        return "აგენტმა პასუხი ვერ დაასრულა. შეგიძლიათ იმავე საუბარში ხელახლა სცადოთ."
     name = type(exc).__name__
     if "Authentication" in name or "api_key" in str(exc).lower():
         return "Claude API-ის გასაღები არ მუშაობს. შეამოწმეთ `ANTHROPIC_API_KEY` `.env`-ში."

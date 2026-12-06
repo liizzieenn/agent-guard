@@ -438,6 +438,23 @@ class Session:
         return (self.intent or {}).get("state", {}).get("status")
 
 
+def without_thinking(messages: list) -> list:
+    """Remove old signed model internals without changing texts or tool call/result pairs."""
+    out = []
+    for message in messages:
+        content = message.get("content")
+        if message.get("role") == "assistant" and isinstance(content, list):
+            blocks = [block for block in content
+                      if (block.get("type") if isinstance(block, dict) else getattr(block, "type", None))
+                      not in {"thinking", "redacted_thinking"}]
+            if not blocks:
+                continue
+            if len(blocks) != len(content):
+                message = {**message, "content": blocks}
+        out.append(message)
+    return out
+
+
 def default_llm() -> LLM:
     import anthropic
     client = anthropic.Anthropic()
@@ -1098,6 +1115,9 @@ class ShoppingAgent:
     # ---------- ციკლი ----------
 
     async def _run(self, s: Session) -> str:
+        # A new user turn may resume old history with a different prompt or tool schema.
+        # Within this turn, echo fresh response blocks unchanged during tool continuation.
+        s.messages[:] = without_thinking(s.messages)
         s.recommendations.clear()
         text = ""
         searches: dict[tuple[str, str, str], set[str]] = {}
@@ -1147,33 +1167,33 @@ class ShoppingAgent:
                 return "ძიებაში გამოჩნდა ვარიანტები, მაგრამ მათი შეჯამება ვერ მოვამზადე. გთხოვთ, ძიება გაიმეოროთ."
             return reply.strip() or "ამჯერად პასუხი ვერ მოვამზადე. გთხოვთ, სცადოთ ხელახლა."
 
+        prompt = system_prompt(self.today())
+        if jury_mode():
+            prompt += ("\nშიდა შეკვეთის წესი: checkout მხოლოდ checkout_allowed კატალოგისთვისაა. წესი მომხმარებელს არ გაუმეორო. "
+                         "მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
+                         "საყიდლად ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
+                         "მომხმარებლის არჩევანს დაელოდე, შემდეგ დააზუსტე საქონლის ნაკლული დეტალები და მხოლოდ მერე propose_intent-ში ჩაწერე "
+                         "product_sku და verified_details_ka. "
+                         "ნებისმიერი კონკრეტული პროდუქტის რეკომენდაციამდე გამოიძახე search_products ან get_product. "
+                         "კატალოგიდან ნაპოვნ შეთავაზებებს ჩატი ავტომატურად აჩვენებს ფოტოებით, ცალკე თხოვნის გარეშეც. "
+                         "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
+                         "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
+        if self.checkout_forms:
+            prompt += ("\nმომხმარებლის მიერ არჩეული და გადამოწმებული ნივთით შეკვეთის გაგრძელებისას "
+                       "request_checkout_details-ის ფორმა გახსენი. რაოდენობა, ბიუჯეტი, მისამართი, "
+                       "ტელეფონი და გადახდის გზა თავისუფალ ჩატში არ ჩამოათვლევინო. "
+                       "ფორმის გაგზავნა ჯერ მანდატის შექმნაა, არა გადახდა.")
+        if self.merchants.ids == ["store_main"]:
+            prompt += ("\nამ აპში ამჟამად გამოსაძიებლად ხელმისაწვდომია ერთი კატალოგი. "
+                       "მოძებნე მხოლოდ მასში; სხვა მაღაზიების შემოწმებას ნუ დაჰპირდები. "
+                       "თუ ვერ იპოვე, მოკლედ უთხარი, რომ კატალოგში ვერ იპოვე.")
+        user_turns = [m for m in s.messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
+        if (len(user_turns) == 2 and any(m.get("role") == "assistant" and m.get("content") == THERMOS_QUESTION
+                                         for m in s.messages)):
+            prompt += ("\nახლა თერმოსის მოცულობისა და ბიუჯეტის დაზუსტებას უპასუხეს. სანამ მისამართს, ანგარიშს ან "
+                       "გადახდას ახსენებ, სანდო კატალოგებში წაიკითხე შეთავაზებები, აჩვენე შესაბამისი "
+                       "ნივთები და დაელოდე არჩევანს. უცნობი მოცულობა ან თბოიზოლაციის დრო არ გამოიგონო.")
         for _ in range(MAX_STEPS):
-            prompt = system_prompt(self.today())
-            if jury_mode():
-                prompt += ("\nშიდა შეკვეთის წესი: checkout მხოლოდ checkout_allowed კატალოგისთვისაა. წესი მომხმარებელს არ გაუმეორო. "
-                             "მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
-                             "საყიდლად ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
-                             "მომხმარებლის არჩევანს დაელოდე, შემდეგ დააზუსტე საქონლის ნაკლული დეტალები და მხოლოდ მერე propose_intent-ში ჩაწერე "
-                             "product_sku და verified_details_ka. "
-                             "ნებისმიერი კონკრეტული პროდუქტის რეკომენდაციამდე გამოიძახე search_products ან get_product. "
-                             "კატალოგიდან ნაპოვნ შეთავაზებებს ჩატი ავტომატურად აჩვენებს ფოტოებით, ცალკე თხოვნის გარეშეც. "
-                             "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
-                             "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
-            if self.checkout_forms:
-                prompt += ("\nმომხმარებლის მიერ არჩეული და გადამოწმებული ნივთით შეკვეთის გაგრძელებისას "
-                           "request_checkout_details-ის ფორმა გახსენი. რაოდენობა, ბიუჯეტი, მისამართი, "
-                           "ტელეფონი და გადახდის გზა თავისუფალ ჩატში არ ჩამოათვლევინო. "
-                           "ფორმის გაგზავნა ჯერ მანდატის შექმნაა, არა გადახდა.")
-            if self.merchants.ids == ["store_main"]:
-                prompt += ("\nამ აპში ამჟამად გამოსაძიებლად ხელმისაწვდომია ერთი კატალოგი. "
-                           "მოძებნე მხოლოდ მასში; სხვა მაღაზიების შემოწმებას ნუ დაჰპირდები. "
-                           "თუ ვერ იპოვე, მოკლედ უთხარი, რომ კატალოგში ვერ იპოვე.")
-            user_turns = [m for m in s.messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
-            if (len(user_turns) == 2 and any(m.get("role") == "assistant" and m.get("content") == THERMOS_QUESTION
-                                             for m in s.messages)):
-                prompt += ("\nახლა თერმოსის მოცულობისა და ბიუჯეტის დაზუსტებას უპასუხეს. სანამ მისამართს, ანგარიშს ან "
-                           "გადახდას ახსენებ, სანდო კატალოგებში წაიკითხე შეთავაზებები, აჩვენე შესაბამისი "
-                           "ნივთები და დაელოდე არჩევანს. უცნობი მოცულობა ან თბოიზოლაციის დრო არ გამოიგონო.")
             resp = self.llm(prompt, s.messages, self.tools)
             if resp.stop_reason == "refusal":
                 return "ბოდიში, ამ თხოვნას ვერ შევასრულებ."
