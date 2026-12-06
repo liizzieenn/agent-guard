@@ -159,6 +159,7 @@ def test_ui_shows_price_change_and_pays(monkeypatch, db):
         guard, merchants, llm=FakeLLM([ASK_ADDRESS] + bump_script("გადახდილია, 244₾.", ids)))
     at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
     at.run()
+    at.switch_page("pages/agent.py").run()
     at.button(key="example").click().run()
     at.chat_input[0].set_value(ADDRESS).run()
     at.button(key="intent_yes").click().run()

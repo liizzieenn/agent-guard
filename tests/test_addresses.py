@@ -140,7 +140,8 @@ def logged_in(user: auth.User, script: list) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = agent(script)
     at.session_state["user"] = user
-    return at.run()
+    at.run()
+    return at.switch_page("pages/agent.py").run()
 
 
 def keys(at: AppTest) -> set:

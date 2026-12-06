@@ -29,9 +29,9 @@ def main() -> None:
     member = "visible" if signed_in else "hidden"
     guest = "hidden" if signed_in else "visible"
     page = st.navigation([
-        st.Page("pages/landing.py", title="მთავარი", default=not signed_in, visibility=guest),
+        st.Page("pages/landing.py", title="მთავარი", default=True, visibility=guest),
         st.Page("pages/agent.py", title="აგენტი", icon=":material/smart_toy:",
-                default=signed_in, visibility=member),
+                visibility=member),
         st.Page("pages/mandates.py", title="ჩემი მანდატები", icon=":material/verified:", visibility=member),
         st.Page("pages/stores.py", title="მაღაზიები", icon=":material/storefront:", visibility=member),
         st.Page("pages/payment_methods.py", title="გადახდის მეთოდები",

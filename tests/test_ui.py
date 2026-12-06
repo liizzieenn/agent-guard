@@ -47,7 +47,8 @@ def app_with(final: str, intent: dict = INTENT, user: auth.User | None = None) -
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(script(final, intent)))
     at.session_state["user"] = user or auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
-    return at.run()
+    at.run()
+    return at.switch_page("pages/agent.py").run()
 
 
 def uid(at: AppTest) -> str:
@@ -270,6 +271,8 @@ def test_reload_restores_login_and_unfinished_chat(monkeypatch):
     again.run()
     assert not again.exception
     assert again.session_state["user"] == user and again.session_state["chat_id"] == chat_id
+    assert "შენ ადგენ წესებს" in page(again)
+    again.switch_page("pages/agent.py").run()
     assert "intent_yes" in keys(again) and again.chat_message
 
 
@@ -363,7 +366,8 @@ def app_script(steps: list) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = ShoppingAgent(guard, merchants, llm=FakeLLM(steps))
     at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
-    return at.run()
+    at.run()
+    return at.switch_page("pages/agent.py").run()
 
 
 def test_demo_buttons_on_start():
@@ -371,8 +375,7 @@ def test_demo_buttons_on_start():
     assert {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
     assert "demo_shock" not in keys(at)
     assert all(element.label != "დემოს პარამეტრები" for element in at.get("expander"))
-    assert "ag-workspace-bar" in page(at) and "მთავარ გვერდზე" in page(at)
-    assert all("ag-workspace-bar" not in item.value for item in at.sidebar.markdown)
+    assert any(link.label == "მთავარ გვერდზე" for link in at.page_link)
 
 
 def test_demo_full_then_refund_button():
