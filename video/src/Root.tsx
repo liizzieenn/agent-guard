@@ -7,12 +7,14 @@ import { FIX_FRAMES, S2Fix } from "./hack/S2Fix";
 import { REAL_FRAMES, RESULT_FRAMES, S3Result, SReal } from "./hack/S3Result";
 import { END_FRAMES, S4Tech, SEnd, STitle, TECH_FRAMES, TITLE_FRAMES } from "./hack/S4Tech";
 import { Demo2, DEMO2_FRAMES } from "./demo2/Demo2";
+import { Promo2, PROMO2_FRAMES } from "./promo2/Promo2";
 import { FPS } from "./theme";
 
 const size = { fps: FPS, width: 1920, height: 1080 };
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="HackPromo" component={Promo2} durationInFrames={PROMO2_FRAMES} {...size} />
     <Composition id="Demo2Min" component={Demo2} durationInFrames={DEMO2_FRAMES} {...size} />
     <Composition id="Hackathon" component={HackVideo} durationInFrames={HACK_FRAMES} {...size} />
     <Folder name="Hackathon-Scenes">
