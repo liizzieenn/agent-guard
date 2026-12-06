@@ -36,7 +36,7 @@ async function loadMyOrders() {
 function renderMyOrders() {
   const list = $("myOrders");
   if (!myOrders.length) {
-    list.innerHTML = '<div class="empty">შეკვეთები ჯერ არ გაქვს. <a href="index.html">გადადი მაღაზიაში</a></div>';
+    list.innerHTML = '<div class="empty">შეკვეთები ჯერ არ გაქვს. <a href="yvelaferi.html">გადადი მაღაზიაში</a></div>';
     return;
   }
   list.innerHTML = myOrders.map(orderHtml).join("");

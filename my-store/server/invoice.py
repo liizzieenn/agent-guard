@@ -104,7 +104,7 @@ def render_order_invoice(order: dict, store: dict, account: Optional[dict]) -> s
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ინვოისი INV-{number}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 rx=%2224%22 fill=%22%23FF7A00%22/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/images/favicon.svg">
 <style>
   * {{ box-sizing: border-box; }}
   body {{ margin: 0; background: #f1f3f5; color: #1d2329; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }}

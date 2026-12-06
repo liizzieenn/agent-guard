@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 from mcp.server.mcpserver import MCPServer
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
 from common.clock import iso, utcnow
@@ -313,6 +313,8 @@ def build_app(store: str):
     """MCP (/mcp) + API + სტატიკური საიტი (/) ერთ Starlette აპში."""
     app = build_server(store).streamable_http_app()
     if SITE_DIR.is_dir():
+        # საიტის მთავარი გვერდი my-store/yvelaferi.html-ია (index.html აღარ არის)
+        app.add_route("/", lambda request: FileResponse(SITE_DIR / "yvelaferi.html"), methods=["GET", "HEAD"])
         app.mount("/", StaticFiles(directory=SITE_DIR, html=True), name="site")
     return app
 
