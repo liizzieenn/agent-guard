@@ -279,7 +279,7 @@ def test_guest_gets_content_landing_and_separate_auth_page():
     at.run()
     assert "login_submit" not in keys(at) and "new_chat" not in keys(at)
     assert {"landing_demo_toggle", "landing_demo_replay"} <= keys(at)
-    assert "დემო საუბრია სიმულირებული" in page(at) and "AI ყიდულობს შენს წესებში." in page(at)
+    assert "დემო საუბრია სიმულირებული" in page(at) and "შენ ადგენ წესებს. აგენტი ყიდულობს." in page(at)
     assert any("სცადე" in item.value for item in at.markdown)
     assert any(link.label == "Agent Guard" for link in at.page_link)
 
