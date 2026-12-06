@@ -18,7 +18,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 5
+VERSION = 6
 
 TABLES = {
     "users": """(
@@ -166,7 +166,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
             if "mandates" in existing:
                 _rebuild(conn, "mandates")
         # 1 → 2: addresses; 2 → 3: store_accounts; 3 → 4: demo_payment_methods; 4 → 5: preferences/subscriptions.
-        # ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
+        # 5 → 6: removed_stores. ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
         for name, ddl in TABLES.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
         for sql in INDEXES:
