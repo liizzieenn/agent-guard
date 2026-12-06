@@ -386,7 +386,7 @@
   flex-direction: column;
   height: auto;
   min-height: 0;
-  gap: clamp(2rem, 4vw, 4rem);
+  gap: clamp(3.125rem, 4vw, 4rem);
   padding-top: clamp(7.5rem, 10vw, 9rem);
 }
 .ag-lp-hero-inner { width: 100%; margin: 0 auto; }
@@ -407,3 +407,39 @@
 @media (max-width: 809px) {
   .ag-lp-hero { padding-top: 3rem; }
 }
+
+/* Keep a single readable image without scroll animation support or when motion is reduced. */
+.ag-hand { display: none; }
+@supports (animation-timeline: scroll(nearest block)) and (animation-range: 18px 250px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .ag-lp-hands img { opacity: 0; }
+    .ag-hand {
+      display: block;
+      position: absolute;
+      inset: 0;
+      background: url("/app/static/img/hero-hands.png") center / contain no-repeat;
+      animation-duration: 1s;
+      animation-fill-mode: both;
+      animation-timing-function: ease-in-out;
+      animation-timeline: scroll(nearest block);
+      animation-range: 18px 250px;
+    }
+    .ag-hand--robot { clip-path: inset(0 50% 0 0); animation-name: ag-robot-meets; }
+    .ag-hand--human { clip-path: inset(0 0 0 50%); animation-name: ag-human-meets; }
+  }
+}
+@keyframes ag-robot-meets { to { transform: translateX(2.06%); } }
+@keyframes ag-human-meets { to { transform: translate(-2.06%, 5%); } }
+.ag-landing-steps article small {
+  display: inline-block;
+  padding: .25rem .5rem;
+  margin-top: .6rem;
+  border-radius: 6px;
+  background: #eff4e6;
+  color: #35452e;
+  font-size: .775rem;
+  line-height: 1.45;
+}
+
+/* Clip decoration without creating an inner scrolling region for the scroll timeline. */
+.ag-lp-hero { overflow: clip; }
