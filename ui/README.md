@@ -137,7 +137,7 @@ ui/
   (`needs_login`).
 - **ბარათი:** გადახდისას აგენტი ჩერდება (pending `card`), ჩატის ქვეშ ჩნდება ფორმა (`components/card_form.py`).
   მონაცემები `Session.card` → payment adapter → მაღაზიის ბანკის გვერდი, მერე იშლება. ჩატში დაწერილი ბარათის
-  ნომერი იფარება (`common/redact.py`). სატესტო ბარათები: 4111 1111 1111 1111 (გადის), 4000 0000 0000 0002 (უარი).
+  ნომერი იფარება (`common/redact.py`). სატესტო ბარათები: 4444 5555 1111 6666 (გადის, mock და Flitt), 4000 0000 0000 0002 (უარი).
 - **გზა:** `merchants/my_store.py` (MCP connector: ძებნა, quote) → Mandate (`funding.mode = merchant_checkout`,
   ჩვენი hold არ არის) → Firewall → `payment_adapter/store_checkout.py` (შეკვეთა მომხმარებლის ანგარიშით, ჯამის
   შემოწმება, ბარათი მაღაზიის ბანკზე ან ნაღდი კურიერთან).

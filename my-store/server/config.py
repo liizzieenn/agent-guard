@@ -30,7 +30,7 @@ class Settings:
     admin_email: str
     admin_password: str
     admin_name: str
-    payment_mode: str  # mock | sandbox
+    payment_mode: str  # mock | flitt | tbc
     tbc_base_url: str
     tbc_api_key: str
     tbc_client_id: str

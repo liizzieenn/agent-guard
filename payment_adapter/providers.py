@@ -1,4 +1,4 @@
-"""გადახდის პროვაიდერები: Mock (ნაგულისხმევი) და TBC Checkout sandbox.
+"""გადახდის პროვაიდერები: Mock (ნაგულისხმევი), TBC Checkout sandbox, Flitt სატესტო მერჩანტი და Solana devnet.
 
 v0.2 ნაკადი ორ ნაბიჯად (preAuth):
   1. create  — ბანკი თანხას ბლოკავს (hold). სტატუსი WaitingConfirm = authorized.
@@ -15,6 +15,7 @@ Mock წესები (contracts/mock_rules.json), amount_minor % 100-ის �
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import uuid
@@ -187,6 +188,105 @@ class TbcSandboxProvider:
 
     def cancel(self, pay_id: str, amount_minor: int) -> dict:
         self._send("POST", f"/v1/tpay/payments/{pay_id}/cancel", json={"amount": gel_decimal(amount_minor)})
+        return self.get_status(pay_id)
+
+
+FLITT_TEST_MERCHANT_ID = 1549901  # Flitt-ის საჯარო სატესტო მერჩანტი (docs.flitt.com/api/testing)
+FLITT_TEST_SECRET = "test"
+FLITT_BASE = "https://pay.flitt.com"
+
+
+def flitt_signature(secret: str, params: dict) -> str:
+    """Flitt: sha1(secret|მნიშვნელობები ანბანური რიგით), ცარიელი ველები გამოტოვებულია."""
+    values = [str(params[k]) for k in sorted(params) if k != "signature" and params[k] not in ("", None)]
+    return hashlib.sha1("|".join([secret, *values]).encode("utf-8")).hexdigest()
+
+
+class FlittSandboxProvider:
+    """Flitt (TBC-ის რეკომენდებული e-commerce) სატესტო მერჩანტზე. PAYMENT_MODE=flitt.
+
+    მხოლოდ საჯარო სატესტო მერჩანტი 1549901 (secret "test"): სხვა merchant_id კოდშივე უარყოფილია,
+    ამიტომ რეალური ფული ვერ ჩამოიჭრება. გასაღებები და რეგისტრაცია არ სჭირდება.
+
+    preAuth ნაკადი TBC-ის სტატუსებზე აისახება (contracts/tbc_status_map.json უცვლელია):
+      POST /api/checkout/url (preauth=Y) → checkout_url = approval_url, მომხმარებელი ბარათს Flitt-ის გვერდზე შეიყვანს
+      approved + capture_status=hold → WaitingConfirm;  POST /api/capture/order_id → Succeeded
+      POST /api/reverse/order_id: ჩამოუჭრელ hold-ზე ათავისუფლებს (reversed → Returned), ჩამოჭრილზე აბრუნებს
+      declined, ან processing + response_code (ბარათი უარყოფილია) → Failed
+    სატესტო ბარათები: 4444555511116666 (წარმატება), 4444111155556666 (უარი), ვადა/CVV ნებისმიერი.
+    """
+    mode = "flitt"
+    callback_path = "/flitt/callback"
+
+    def __init__(self, merchant_id: int = FLITT_TEST_MERCHANT_ID, secret: str = FLITT_TEST_SECRET,
+                 http: httpx.Client | None = None, order_prefix: str = "ag"):
+        if int(merchant_id) != FLITT_TEST_MERCHANT_ID:
+            raise ValueError("Flitt sandbox only: merchant_id must be the public test merchant 1549901")
+        self.merchant_id, self.secret, self.order_prefix = int(merchant_id), secret, order_prefix
+        self.http = http or httpx.Client(base_url=FLITT_BASE, timeout=20.0)
+
+    def _call(self, path: str, params: dict) -> dict:
+        req = {**params, "merchant_id": self.merchant_id}
+        req["signature"] = flitt_signature(self.secret, req)
+        try:
+            r = self.http.post(path, json={"request": req})
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"Flitt unreachable ({type(exc).__name__})") from exc
+        try:
+            res = r.json().get("response") or {}
+        except ValueError as exc:
+            raise ProviderError("Flitt returned non-JSON") from exc
+        if r.status_code >= 400 or res.get("response_status") != "success":
+            raise ProviderError(f"Flitt {res.get('error_code', r.status_code)}: {res.get('error_message', r.text[:200])}")
+        return res
+
+    @staticmethod
+    def _map(res: dict) -> dict:
+        """Flitt-ის order status → TBC-ის „ნედლი" სტატუსი."""
+        try:
+            extra = json.loads(res.get("additional_info") or "{}")
+        except ValueError:
+            extra = {}
+        order, code = res.get("order_status"), res.get("response_code")
+        captured = round(float(extra.get("capture_amount") or 0) * 100)
+        refunded = int(res.get("reversal_amount") or 0)
+        if order == "declined" or (order == "processing" and code):
+            return {"status": "Failed", "result_code": f"flitt_{code}" if code else "decline_generic"}
+        if order == "expired":
+            return {"status": "Expired", "result_code": None}
+        if order == "reversed":
+            return {"status": "Returned", "result_code": None}
+        if order == "approved":
+            if extra.get("capture_status") != "captured":
+                return {"status": "WaitingConfirm", "result_code": None}
+            if refunded >= captured > 0:
+                return {"status": "Returned", "result_code": None}
+            return {"status": "PartialReturned" if refunded else "Succeeded", "result_code": None}
+        return {"status": "Processing" if order == "processing" else "Created", "result_code": None}
+
+    def create(self, *, merchant_payment_id: str, total_minor: int, currency: str = "GEL", return_url: str = "",
+               callback_url: str = "", expiration_minutes: int = 30, **_: object) -> dict:
+        # სატესტო მერჩანტი საერთოა ყველასთვის, ამიტომ order_id უნიკალური სუფიქსით
+        order_id = f"{self.order_prefix}-{merchant_payment_id}-{uuid.uuid4().hex[:8]}"
+        res = self._call("/api/checkout/url", {
+            "order_id": order_id, "order_desc": f"Agent Guard {merchant_payment_id}", "amount": int(total_minor),
+            "currency": currency, "preauth": "Y", "lang": "ka", "lifetime": int(expiration_minutes) * 60,
+            "response_url": return_url, "server_callback_url": callback_url})
+        return {"pay_id": order_id, "status": "Created", "result_code": None, "approval_url": res.get("checkout_url")}
+
+    def get_status(self, pay_id: str) -> dict:
+        return self._map(self._call("/api/status/order_id", {"order_id": pay_id}))
+
+    def complete(self, pay_id: str, amount_minor: int) -> dict:
+        res = self._call("/api/capture/order_id", {"order_id": pay_id, "amount": int(amount_minor), "currency": "GEL"})
+        if res.get("capture_status") not in ("captured", "hold") and res.get("response_code"):
+            return {"status": "Failed", "result_code": f"flitt_{res['response_code']}"}
+        return self.get_status(pay_id)
+
+    def cancel(self, pay_id: str, amount_minor: int) -> dict:
+        res = self._call("/api/reverse/order_id", {"order_id": pay_id, "amount": int(amount_minor), "currency": "GEL"})
+        if res.get("reverse_status") == "declined":
+            raise ProviderError(f"Flitt reverse declined: {res.get('response_description', '')}")
         return self.get_status(pay_id)
 
 

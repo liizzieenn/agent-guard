@@ -15,7 +15,7 @@ from ui.format import gel, store
 from ui.markup import esc, md
 from ui.state import act, require_user
 
-TEST_CARDS = "სატესტო ბარათები: 4111 1111 1111 1111 გადის, 4000 0000 0000 0002 უარყოფილია. ვადა: ნებისმიერი მომავალი."
+TEST_CARDS = "სატესტო ბარათები: 4444 5555 1111 6666 გადის, 4000 0000 0000 0002 უარყოფილია. ვადა: ნებისმიერი მომავალი."
 
 
 def _check(number: str, expiry: str, cvc: str) -> str | None:
@@ -84,7 +84,7 @@ def card_form(agent, p: dict) -> None:
                 st.switch_page("pages/payment_methods.py")
         st.caption("გამოიყენეთ მხოლოდ სატესტო ბარათი.")
         with st.form("card_entry", border=False, clear_on_submit=True):
-            number = st.text_input("ბარათის ნომერი", key="card_number", placeholder="4111 1111 1111 1111")
+            number = st.text_input("ბარათის ნომერი", key="card_number", placeholder="4444 5555 1111 6666")
             c1, c2 = st.columns(2)
             expiry = c1.text_input("ვადა", key="card_expiry", placeholder="MM/YY")
             cvc = c2.text_input("CVC", key="card_cvc", type="password", max_chars=4)

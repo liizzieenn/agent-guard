@@ -156,7 +156,7 @@ def test_linked_demo_card_pays_in_store(store):
     run(a.approve_intent(s, True))
     run(a.provide_card(s, credentials))
 
-    assert s.payment and s.payment["status"] == "captured" and s.payment["card_last4"] == "1111"
+    assert s.payment and s.payment["status"] == "captured" and s.payment["card_last4"] == "6666"
     assert s.card is None and s.intent_status == "consumed"
     [order] = user.get("/api/orders").json()["orders"]
     assert order["payment_status"] == "paid"
