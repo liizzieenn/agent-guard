@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from common.merchants import (
-    JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, jury_mode,
+    JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, jury_mode, order_endpoint,
     merchant_checkout,
     merchant_name,
     merchant_website,
@@ -184,8 +184,11 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
          "description": "Agent Guard-ში შენახული გეგმის ჩანაწერის წაშლა; მაღაზიაში გამოწერას არ აუქმებს.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "record_id": {"type": "string"}}, "required": ["record_id"]}},
+        {"name": "get_order_options",
+         "description": "მხოლოდ ამ საუბარში გაფორმებული შეკვეთის სტატუსი და დასაშვები მოქმედებები; არაფერს ცვლის.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
         {"name": "get_invoice",
-         "description": "ამ საუბარში დასრულებული „ყველაფერი“ მაღაზიის შეკვეთის HTML ინვოისის ჩამოტვირთვის მომზადება. "
+         "description": "მიმდინარე შეკვეთის ინვოისი მხოლოდ იმ გამყიდველისგან, რომელსაც დამოწმებული ინტეგრაცია აქვს. "
                         "ინვოისის HTML შენ არ გეჩვენება; UI-ში ჩამოტვირთვის ღილაკი გამოჩნდება.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
     ]
@@ -213,6 +216,7 @@ class Session:
     store_accounts: dict[str, str] = field(default_factory=dict, repr=False)  # merchant_id → მაღაზიის სესია
     card: dict | None = field(default=None, repr=False)  # {number, expiry, cvc, holder}; გადახდის შემდეგ იშლება
     invoice_html: str | None = field(default=None, repr=False)  # დროებითია; history.dump_session-ში არ იწერება
+    order_actions: dict | None = field(default=None, repr=False)
     invoice_order_id: int | None = field(default=None, repr=False)  # რომელი შეკვეთისაა invoice_html
 
     def log(self, kind: str, **data) -> None:
@@ -497,6 +501,8 @@ class ShoppingAgent:
         if name in {"get_personal_context", "remember_preference", "forget_preference",
                     "save_subscription_plan", "remove_subscription_plan"}:
             return self._personal_data_tool(s, name, a)
+        if name == "get_order_options":
+            return await self._get_order_options(s)
         if name == "get_invoice":
             return await self._get_invoice(s)
         if name == "discover_stores":
@@ -560,21 +566,49 @@ class ShoppingAgent:
 
     async def _get_invoice(self, s: Session) -> dict:
         payment = s.payment
-        if not payment or payment.get("status") not in ORDER_DONE:
+        if not payment or payment.get("status") not in ORDER_DONE | {"partially_refunded", "refund_requested", "refunded"}:
             raise ToolError("ინვოისისთვის ამ საუბარში დასრულებული შეკვეთა ვერ ვიპოვე.")
         cart = s.carts.get(payment.get("cart_id", ""))
-        if not cart or cart.get("merchant", {}).get("id") != "store_main":
-            raise ToolError("ინვოისის ჩამოტვირთვა ამჟამად მხოლოდ „ყველაფერი“ მაღაზიის შეკვეთებისთვისაა.")
+        merchant = ((cart or {}).get("merchant") or {}).get("id")
+        if not merchant:
+            raise ToolError("ვერ დადასტურდა, რომელმა მაღაზიამ გასცა შეკვეთა.")
         order_id = payment.get("order_id")
-        account = s.store_accounts.get("store_main")
+        if not order_endpoint(merchant, "invoice_path", order_id):
+            raise ToolError("ამ გამყიდველის დამოწმებული ინვოისის ჩამოტვირთვის ინტეგრაცია არ გვაქვს.")
+        account = s.store_accounts.get(merchant)
         if not isinstance(order_id, int) or isinstance(order_id, bool) or order_id < 1:
             raise ToolError("შეკვეთის ნომერი არასწორია; ინვოისს ვერ მოვითხოვ.")
         if not account:
-            raise ToolError("„ყველაფერი“ მაღაზიის ანგარიში აღარ არის დაკავშირებული. დააკავშირეთ ხელახლა.")
+            raise ToolError("გამყიდველის ანგარიში აღარ არის დაკავშირებული. დააკავშირეთ ხელახლა.")
         if s.invoice_html is None or s.invoice_order_id != order_id:  # ახალი შეკვეთა: ძველ ინვოისს არ ვაჩვენებთ
-            s.invoice_html = await self.merchants.fetch_invoice("store_main", account, order_id)
+            s.invoice_html = await self.merchants.fetch_invoice(merchant, account, order_id)
             s.invoice_order_id = order_id
         return {"status": "ready", "order_id": order_id, "note": "ინვოისი UI-ში ჩამოსატვირთად გამოჩნდება."}
+
+    async def prepare_invoice(self, s: Session) -> str:
+        await self._get_invoice(s)
+        return ""  # პირადი HTML მხოლოდ ჩამოტვირთვის ღილაკს გადაეცემა
+
+    async def _get_order_options(self, s: Session) -> dict:
+        payment = s.payment or {}
+        if payment.get("status") not in ORDER_DONE | {"partially_refunded", "refund_requested", "refunded", "cancelled"}:
+            raise ToolError("ამ საუბარში გაფორმებული შეკვეთა ვერ ვიპოვე.")
+        cart = s.carts.get(payment.get("cart_id", "")) or {}
+        merchant = (cart.get("merchant") or {}).get("id")
+        order_id = payment.get("order_id")
+        if not merchant or not order_endpoint(merchant, "order_path", order_id):
+            raise ToolError("ამ მაღაზიიდან შეკვეთის მოქმედებებს ვერ გადავამოწმებ.")
+        account = s.store_accounts.get(merchant)
+        if not account:
+            raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის.")
+        s.order_actions = None
+        result = await self.merchants.order_options(merchant, account, order_id)
+        s.order_actions = {"order_id": order_id, **result}
+        return result
+
+    async def check_order_actions(self, s: Session) -> str:
+        await self._get_order_options(s)
+        return ""  # შედეგი UI ბარათში გამოჩნდება
 
     def _propose_intent(self, s: Session, a: dict) -> dict:
         if s.intent_status in {"awaiting_funds", "active"}:
@@ -847,12 +881,11 @@ class ShoppingAgent:
                 "note": note}
 
 
-def _address_line(a: dict) -> str:
-    return ", ".join(str(a[k]) for k in ADDRESS_FIELDS if a.get(k))
-
-
 def _requires_size(category: str, query: str) -> bool:
     q = query.casefold()
     return category.casefold() in {"kids_outerwear", "footwear", "shoes"} or any(
         term in q for term in ("ფეხსაცმ", "ბოტას", "ჩექმ", "სანდალ", "ქურთუკ", "შარვალ", "მაისურ",
                               "shoe", "sneaker", "boot", "jacket", "trousers"))
+
+def _address_line(a: dict) -> str:
+    return ", ".join(str(a[k]) for k in ADDRESS_FIELDS if a.get(k))

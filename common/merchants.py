@@ -39,7 +39,8 @@ MERCHANTS: dict[str, dict] = {
                    "url_env": "STORE_MAIN_MCP_URL", "default_trusted": True,
                    "payment_methods": ["card_prepaid", "cash_on_delivery"],
                    "checkout": "merchant", "needs_account": True,
-                   "site_env": "MY_STORE_URL", "site_url": "http://127.0.0.1:8000"},
+                   "site_env": "MY_STORE_URL", "site_url": "http://127.0.0.1:8000",
+                   "invoice_path": "/api/orders/{order_id}/invoice", "order_path": "/api/orders/{order_id}"},
 }
 
 
@@ -113,3 +114,11 @@ def checkout_allowed(merchant_id: str) -> bool:
                 and target.username is None and target.password is None)
     except ValueError:
         return False
+
+
+def order_endpoint(merchant_id: str, capability: str, order_id: int) -> str | None:
+    """Explicit registered capabilities only: never guess an endpoint or use a product-supplied URL."""
+    if capability not in {"invoice_path", "order_path"} or type(order_id) is not int or order_id < 1:
+        return None
+    pattern = MERCHANTS.get(merchant_id, {}).get(capability)
+    return pattern.format(order_id=order_id) if isinstance(pattern, str) else None

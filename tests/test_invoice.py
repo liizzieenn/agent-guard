@@ -80,3 +80,19 @@ def test_invoice_fails_closed(monkeypatch, merchant_id, status, content_type, me
 
     with pytest.raises(ToolError, match=message):
         asyncio.run(merchants.fetch_invoice(merchant_id, "private-session", 42))
+
+
+def test_order_options_never_return_personal_data(monkeypatch):
+    app = FastAPI()
+
+    @app.get("/api/orders/{order_id}")
+    def order(order_id: int):
+        return {"order": {"id": order_id, "status": "confirmed", "can_cancel": True,
+                          "can_request_refund": False, "refund_deadline": None,
+                          "customer": {"phone": "hidden"}, "address": "hidden"}}
+
+    monkeypatch.setattr("agent.clients.site_url", lambda _: "http://store.test")
+    merchants = Merchants({}, invoice_transport=httpx.ASGITransport(app=app))
+    result = asyncio.run(merchants.order_options("store_main", "private-session", 42))
+    assert result == {"status": "confirmed", "can_cancel": True,
+                      "can_request_refund": False, "refund_deadline": None}
