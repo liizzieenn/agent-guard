@@ -25,7 +25,10 @@ def connection_card(agent, pending: dict) -> None:
         done, cancel = st.columns(2)
         if done.button("ანგარიშის დაკავშირება", key="store_connect_current", type="primary"):
             try:
-                store_accounts.connect_browser_session(require_user().id, mid, st.context.headers.get("Host", ""),
+                # Cloudflare-ზე Worker კონტეინერს შიდა Host-ით (container) მიმართავს; საჯაროს X-Forwarded-Host-ში წერს
+                h = st.context.headers
+                host = h.get("X-Forwarded-Host") if store_accounts.behind_public_proxy() else None
+                store_accounts.connect_browser_session(require_user().id, mid, host or h.get("Host", ""),
                                                        st.context.cookies.get(store_accounts.SESSION_COOKIE))
             except store_accounts.StoreAccountError as exc:
                 st.error(str(exc))

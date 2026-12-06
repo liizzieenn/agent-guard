@@ -107,6 +107,11 @@ def merchant_login_url(merchant_id: str) -> str:
     return site_url(merchant_id).rstrip("/") + "/account.html"
 
 
+def behind_public_proxy() -> bool:
+    """Cloudflare-ის კონტეინერი: PUBLIC_HOST-ს Worker აწვდის (ლოკალურად ცარიელია)."""
+    return bool(os.environ.get("PUBLIC_HOST", "").strip())
+
+
 def connect_browser_session(user_id: str, merchant_id: str, host: str, token: str | None) -> Linked:
     """After explicit consent, verify the merchant's existing same-host local login."""
     if merchant_id not in account_stores():
