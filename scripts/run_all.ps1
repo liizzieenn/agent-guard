@@ -12,6 +12,10 @@ if (-not (Test-Path $python)) { $python = "python" }
 
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
+# Yvelaferi card payments go to the real Flitt sandbox (public test merchant, no keys).
+# For the offline mock bank:  $env:STORE_PAYMENT_MODE = "mock"; .\scripts\run_all.ps1
+if (-not $env:STORE_PAYMENT_MODE) { $env:STORE_PAYMENT_MODE = "flitt" }
+Write-Host "Yvelaferi card payments: STORE_PAYMENT_MODE=$($env:STORE_PAYMENT_MODE)"
 New-Item -ItemType Directory -Force -Path (Join-Path $root "logs") | Out-Null
 
 $services = @(

@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 trap 'kill 0' EXIT
+# „ყველაფრის“ ბარათით გადახდა ნამდვილ Flitt sandbox-ზე (გასაღებების გარეშე). mock-ისთვის:
+#   STORE_PAYMENT_MODE=mock ./scripts/run_all.sh
+export STORE_PAYMENT_MODE="${STORE_PAYMENT_MODE:-flitt}"
+echo "Yvelaferi card payments: STORE_PAYMENT_MODE=$STORE_PAYMENT_MODE"
 python -m uvicorn mandate.api:app --port 8001 &
 python -m uvicorn firewall.api:app --port 8002 &
 python -m uvicorn payment_adapter.api:app --port 8003 &
