@@ -236,7 +236,8 @@ def sync_user_data() -> None:
 def remember_address() -> None:
     """დადასტურებული მიზნის მისამართი „ჩემს მისამართებში" (მეორე ყიდვისას აგენტი შესთავაზებს)."""
     user, s = current_user(), st.session_state.session
-    if user is None or not s.intent or not s.intent.get("approved_by") or not s.intent.get("ship_to"):
+    if (user is None or not s.remember_delivery or not s.intent
+            or not s.intent.get("approved_by") or not s.intent.get("ship_to")):
         return
     if st.session_state.get("remembered_intent") == s.intent["id"]:
         return

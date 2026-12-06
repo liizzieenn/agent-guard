@@ -11,6 +11,7 @@ from common.merchants import order_endpoint
 from ui import payment_methods, stores
 from ui.components.address import address_card, can_change, change_panel
 from ui.components.card_form import card_form
+from ui.components.checkout_details import checkout_details
 from ui.components.icons import icon
 from ui.components.store_link import connection_card
 from ui.format import day, deadline, gel, payment_method, store
@@ -295,6 +296,8 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         store_card(agent, p)
     elif p["kind"] == "address":
         address_card(agent, p)
+    elif p["kind"] == "checkout_details":
+        checkout_details(agent, p)
     elif p["kind"] == "intent":
         intent_card(agent, p["intent"])
     elif p["kind"] == "funding":

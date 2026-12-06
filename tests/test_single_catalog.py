@@ -16,9 +16,9 @@ def test_web_only_exposes_main_catalog_and_never_falls_back(monkeypatch):
                         "შემოწმებულ კატალოგში ვარიანტი ვერ ვიპოვე."])
     created = []
 
-    def factory(network_guard, merchants, user_data=None):
+    def factory(network_guard, merchants, user_data=None, **kwargs):
         created.append(merchants)
-        return ShoppingAgent(guard, merchants, llm=scripted, user_data=user_data)
+        return ShoppingAgent(guard, merchants, llm=scripted, user_data=user_data, **kwargs)
 
     monkeypatch.setattr(cli, "ShoppingAgent", factory)
     agent = state.build_agent()

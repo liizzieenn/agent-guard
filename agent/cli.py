@@ -57,7 +57,7 @@ def build_agent(user_data: UserData | None = None, *, merchant_ids: tuple[str, .
     if merchant_ids is not None:
         targets = {mid: targets[mid] for mid in merchant_ids}
     merchants = Merchants(targets, names={mid: MERCHANTS[mid]["name_ka"] for mid in targets})
-    return ShoppingAgent(guard, merchants, user_data=user_data)
+    return ShoppingAgent(guard, merchants, user_data=user_data, checkout_forms=merchant_ids == ("store_main",))
 
 
 async def main() -> None:

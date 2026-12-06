@@ -20,6 +20,7 @@
 """
 import asyncio
 import json
+import math
 import os
 import re
 from collections.abc import Callable
@@ -27,8 +28,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import httpx
+from pydantic import ValidationError
 
 from common.crypto import sha256_hash
 from common.merchants import (
@@ -41,6 +44,7 @@ from common.merchants import (
     site_url,
 )
 from common.redact import redact_cards
+from mandate.models import ShipTo
 
 from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
@@ -68,6 +72,7 @@ PENDING_TEXT = {
     "funding": "დაადასტურეთ ბარათი ბანკის გვერდზე, მერე გავაგრძელებ.",
     "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
     "store_connection": "ამ ნივთისთვის მაღაზიის ანგარიშის დაკავშირება შეგიძლიათ ქვემოთ.",
+    "checkout_details": "შეავსეთ შეკვეთის დეტალები ფორმაში. გადახდა ჯერ არ შესრულდება.",
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
     "bundle": "ამ ნივთზე აქციაა ნაკრებით. გადაწყვიტეთ, გინდათ თუ არა მეორე ნივთიც.",
     "address": "წინა ყიდვიდან შენახული მისამართი გაქვთ. გამოვიყენო, თუ სხვაზე მოგიტანოთ?",
@@ -396,6 +401,7 @@ class Session:
     trace_id: str | None = None
     intent: dict | None = None
     products: dict[tuple[str, str], dict] = field(default_factory=dict)  # (merchant, sku) → sanitized
+    remember_delivery: bool = True  # UI can opt out on this order; old sessions keep the existing behavior.
     inspected_details: dict[tuple[str, str], str] = field(default_factory=dict)
     blocked: set[tuple[str, str]] = field(default_factory=set)
     quotes: dict[str, dict] = field(default_factory=dict)
@@ -448,12 +454,27 @@ def default_llm() -> LLM:
 class ShoppingAgent:
     def __init__(self, guard: Guard, merchants: Merchants, llm: LLM | None = None,
                  today: Callable[[], datetime] = lambda: datetime.now(UTC),
-                 user_data: UserData | None = None):
+                 user_data: UserData | None = None, *, checkout_forms: bool = False):
+        self.checkout_forms = checkout_forms
         self.guard, self.merchants = guard, merchants
         self.llm = llm or default_llm()
         self.today = today
         self.user_data = user_data
         self.tools = _tools(merchants.ids)
+
+        if self.checkout_forms:
+            self.tools.append({
+                "name": "request_checkout_details",
+                "description": "მომხმარებელმა შეკვეთა მოისურვა: აჩვენე ერთი ფორმა არჩეული და get_product-ით შემოწმებული ნივთისთვის. მისამართი ან ტელეფონი ჩატში არ ჰკითხო. ჯერ არაფერი იყიდება.",
+                "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+                    "merchant_id": {"type": "string", "enum": self.merchants.ids},
+                    "sku": {"type": "string"},
+                    "quantity": {"type": "integer", "minimum": 1, "maximum": 99},
+                    "max_total_gel": {"type": "number", "description": "მხოლოდ მომხმარებლის უკვე ნათქვამი ბიუჯეტი, მიწოდებით"},
+                    "size": {"type": "string"},
+                    "color_preference_ka": {"type": "string"},
+                }, "required": ["merchant_id", "sku"]},
+            })
 
     # ---------- საჯარო API (UI) ----------
 
@@ -763,6 +784,98 @@ class ShoppingAgent:
         s.quick_offer_keys.clear()
         return {"status": "pending_user"}
 
+    def _checkout_details(self, s: Session, mid: str, sku: str, defaults: dict | None = None) -> dict:
+        if not self.checkout_forms or s.pending or s.intent_status in {"awaiting_funds", "active"}:
+            raise ToolError("შეკვეთის დეტალების ახალი ფორმა ახლა ვერ გაიხსნება.")
+        key = (mid, sku)
+        product = s.products.get(key)
+        if (mid != "store_main" or mid not in self.allowed(s) or not checkout_allowed(mid)
+                or not self._catalog_candidate(s, mid, product)
+                or s.inspected_details.get(key) != _detail_hash(product)):
+            raise ToolError("ფორმის გახსნამდე საჭიროა არჩეული ნივთის გადამოწმება და მაღაზიის ანგარიშის დაკავშირება.")
+        title = str(product.get("title_ka") or sku)
+        category = str(product.get("category") or "other")
+        requires_size = _requires_size(category, title)
+        defaults = defaults or {}
+        budget = defaults.get("max_total_gel")
+        if budget is None:
+            recent = [msg for msg in s.messages if msg.get("role") == "user"][-4:]
+            for msg in reversed(recent):
+                text = msg.get("content")
+                if msg.get("role") != "user" or not isinstance(text, str) or text.startswith("[UI]"):
+                    continue
+                if re.search(r"ბიუჯეტ|მდე|მაქსიმუმ|ლარს\s+არ", text, re.I) and (match := _BUDGET.search(text)):
+                    budget = float(match[1].replace(",", "."))
+                    break
+        budget = budget if type(budget) in (int, float) and math.isfinite(budget) and 0 < budget <= 1000000 else None
+        qty = defaults.get("quantity")
+        s.pending = {
+            "kind": "checkout_details", "form_id": uuid4().hex, "merchant_id": mid, "sku": sku,
+            "title": title, "category": category, "quantity": qty if type(qty) is int and 1 <= qty <= 99 else 1,
+            "max_total_gel": budget, "payment_methods": payment_methods(mid),
+            "requires_size": requires_size,
+            "requires_color": requires_size or category.casefold() in {"clothing", "apparel", "ტანსაცმელი"},
+            "size": str(defaults.get("size") or "")[:60],
+            "color_preference_ka": str(defaults.get("color_preference_ka") or "")[:80],
+        }
+        s.recommendations.clear()
+        s.quick_offer_keys.clear()
+        return {"status": "pending_user"}
+
+    async def submit_checkout_details(self, s: Session, details: dict) -> str:
+        """Only the UI can submit these fields. Create a draft, not an order or payment."""
+        pending = s.pending
+        if not pending or pending.get("kind") != "checkout_details" or details.get("form_id") != pending.get("form_id"):
+            raise ToolError("ეს ფორმა აღარ არის აქტიური.")
+        addr_id, new = details.get("address_id"), details.get("new_address")
+        if bool(addr_id) == bool(new):
+            raise ToolError("აირჩიეთ შენახული მისამართი ან შეავსეთ ახალი.")
+        addr = next((a for a in s.saved_addresses if a["address_id"] == addr_id), None) if addr_id else new
+        if not isinstance(addr, dict):
+            raise ToolError("არჩეული მისამართი აღარ არის ხელმისაწვდომი.")
+        address = {k: " ".join(str(addr.get(k) or "").split()) for k in (*ADDRESS_FIELDS, "note_ka")}
+        try:
+            ShipTo.model_validate(address)
+            if not 9 <= sum(c.isdigit() for c in address["phone"]) <= 15:
+                raise ValueError("invalid phone digits")
+        except (ValidationError, ValueError):
+            raise ToolError("შეამოწმეთ მიმღები, ტელეფონი, ქალაქი და მისამართი.") from None
+        qty, limit, method = details.get("quantity"), details.get("max_total_gel"), details.get("payment_method")
+        if type(qty) is not int or not 1 <= qty <= 99:
+            raise ToolError("მიუთითეთ რაოდენობა 1-დან 99-მდე.")
+        if type(limit) not in (int, float) or not math.isfinite(limit) or not 0 < limit <= 1000000:
+            raise ToolError("მიუთითეთ მაქსიმალური ჯამი მიწოდების ჩათვლით.")
+        if method not in payment_methods(pending["merchant_id"]) or method not in pending["payment_methods"]:
+            raise ToolError("აირჩიეთ მაღაზიის მიერ მხარდაჭერილი გადახდის გზა.")
+        size = str(details.get("size") or "").strip()[:60]
+        color = str(details.get("color_preference_ka") or "").strip()[:80]
+        if (pending["requires_size"] and not size) or (pending["requires_color"] and not color):
+            raise ToolError("მიუთითეთ ნივთის ზომა და ფერის არჩევანი.")
+        mid, sku = pending["merchant_id"], pending["sku"]
+        product = await self._get_product(s, mid, sku)
+        if not self._catalog_candidate(s, mid, product):
+            raise ToolError("არჩეული ნივთი აღარ არის ხელმისაწვდომი.")
+        previous_address = s.chosen_address
+        s.chosen_address = address
+        try:
+            self._propose_intent(s, {
+                "natural_language_ka": f"მონიშნული ნივთი: {pending['title']} · {qty} ცალი",
+                "category": str(product.get("category") or pending["category"]),
+                "query_ka": pending["title"], "product_sku": sku, "max_items": qty,
+                "max_total_gel": limit, "payment_method": method, "use_saved_address": True,
+                "size": size, "color_preference_ka": color,
+            }, confirmed_color=color or None, confirmed_quantity=qty)
+        except Exception:
+            s.chosen_address = previous_address
+            raise
+        s.remember_delivery = bool(details.get("remember", True))
+        return "შეკვეთის პირობები მოვამზადე. გადაამოწმეთ და დაადასტურეთ ქვემოთ; ჯერ არაფერი გადახდილა."
+
+    async def cancel_checkout_details(self, s: Session) -> str:
+        if s.pending and s.pending.get("kind") == "checkout_details":
+            s.pending = None
+        return "ფორმა დავხურე. შეკვეთა არ გაფორმებულა."
+
     async def finish_store_connection(self, s: Session, approved: bool) -> str:
         pending = s.pending
         if not pending or pending["kind"] != "store_connection":
@@ -776,6 +889,9 @@ class ShoppingAgent:
         product = await self._get_product(s, mid, sku)
         if not self._catalog_candidate(s, mid, product):
             return "ანგარიში დაკავშირებულია, მაგრამ შერჩეული ნივთი აღარ არის ხელმისაწვდომი."
+        if self.checkout_forms:
+            self._checkout_details(s, mid, sku)
+            return PENDING_TEXT["checkout_details"]
         s.ui_note = (f"[UI] მომხმარებელმა აირჩია ნივთი (merchant_id={mid}, sku={sku}) და მაღაზიის ანგარიში დააკავშირა. "
                      "ჯერ მხოლოდ საჭირო შეკვეთის დეტალები ჰკითხე; არაფერი შეუკვეთო დასტურამდე.")
         return await self.send(s, "გავაგრძელოთ ამ ნივთით.")
@@ -796,6 +912,14 @@ class ShoppingAgent:
         s.intent = self.guard.approve_intent(s.require_intent()["id"])
         s.log("intent_approved", intent_id=s.intent["id"])
         hint = " გააგრძელე ძებნა."
+        constraints = s.intent.get("constraints") or {}
+        selected = constraints.get("item_hints") or {}
+        if selected.get("requested_quantity") and selected.get("product_sku"):
+            hint = (f" ფორმით არჩევანი დადასტურდა: merchant_id=store_main, sku={selected['product_sku']}, "
+                    f"quantity={selected['requested_quantity']}, size={selected.get('size') or 'უცვლელი'}, "
+                    f"payment_method={constraints.get('payment_method')}. "
+                    "აღარ ჰკითხო მიწოდების მონაცემები; გამოიყენე create_quote ზუსტად ამ არჩევანით. "
+                    "გადახდისა და შეკვეთის არსებული დასტურები არ გამოტოვო.")
         if bundle:  # ახალი მიზანი დადასტურდა: ძველს ვაუქმებთ (hold თავისუფლდება)
             self.guard.revoke(bundle["previous_intent"])
             self.guard.release_hold(bundle["previous_intent"])  # ძველი მიზნის დაბლოკილი თანხა თავისუფლდება
@@ -1035,6 +1159,11 @@ class ShoppingAgent:
                              "კატალოგიდან ნაპოვნ შეთავაზებებს ჩატი ავტომატურად აჩვენებს ფოტოებით, ცალკე თხოვნის გარეშეც. "
                              "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
                              "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
+            if self.checkout_forms:
+                prompt += ("\nმომხმარებლის მიერ არჩეული და გადამოწმებული ნივთით შეკვეთის გაგრძელებისას "
+                           "request_checkout_details-ის ფორმა გახსენი. რაოდენობა, ბიუჯეტი, მისამართი, "
+                           "ტელეფონი და გადახდის გზა თავისუფალ ჩატში არ ჩამოათვლევინო. "
+                           "ფორმის გაგზავნა ჯერ მანდატის შექმნაა, არა გადახდა.")
             if self.merchants.ids == ["store_main"]:
                 prompt += ("\nამ აპში ამჟამად გამოსაძიებლად ხელმისაწვდომია ერთი კატალოგი. "
                            "მოძებნე მხოლოდ მასში; სხვა მაღაზიების შემოწმებას ნუ დაჰპირდები. "
@@ -1100,8 +1229,8 @@ class ShoppingAgent:
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
-                if s.pending["kind"] == "store_connection":
-                    return PENDING_TEXT["store_connection"]
+                if s.pending["kind"] in ("store_connection", "checkout_details"):
+                    return PENDING_TEXT[s.pending["kind"]]
                 public = _customer_reply(text) if jury_mode() else text.strip()
                 return public or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
         return await finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
@@ -1179,7 +1308,15 @@ class ShoppingAgent:
     # ---------- tool-ების შესრულება ----------
 
     async def _exec(self, s: Session, name: str, a: dict) -> Any:
+        if name == "request_checkout_details" and self.checkout_forms:
+            turns = sum(m.get("role") == "user" and isinstance(m.get("content"), str)
+                        and not m["content"].startswith("[UI]") for m in s.messages)
+            if turns < 2:
+                raise ToolError("ჯერ აჩვენე ნივთი და დაელოდე, როდის მოისურვებს მომხმარებელი შეკვეთის გაგრძელებას.")
+            return self._checkout_details(s, a["merchant_id"], a["sku"], a)
         if name == "propose_intent":
+            if self.checkout_forms and self.merchants.ids == ["store_main"]:
+                raise ToolError("მიზნის მოსამზადებლად გამოიყენე request_checkout_details; მისამართი ჩატში არ მოითხოვო.")
             return self._propose_intent(s, a)
         if name == "request_refund":  # მიზანი უკვე „consumed"-ია, ამიტომ active-ის შემოწმებამდე
             return self._request_refund(s, a)
@@ -1337,10 +1474,13 @@ class ShoppingAgent:
         s.log("order_cancellation", status=result["status"])
         return result["note_ka"]
 
-    def _propose_intent(self, s: Session, a: dict) -> dict:
+    def _propose_intent(self, s: Session, a: dict, *, confirmed_color: str | None = None,
+                        confirmed_quantity: int | None = None) -> dict:
         if s.intent_status in {"awaiting_funds", "active"}:
             raise ToolError("მიზანი უკვე დადასტურებულია.")
         hints = {"query_ka": a["query_ka"]}
+        if confirmed_quantity is not None:
+            hints["requested_quantity"] = str(confirmed_quantity)
         if _requires_size(a["category"], a["query_ka"]) and not str(a.get("size") or "").strip():
             raise ToolError("ამ ნივთის შესაძენად ჯერ მომხმარებელს ჰკითხე ზომა.")
         if jury_mode() and "store_main" in self.allowed(s):
@@ -1356,7 +1496,7 @@ class ShoppingAgent:
                 preference = str(a.get("color_preference_ka") or "").strip()
                 user_texts = [m["content"].casefold() for m in s.messages if m.get("role") == "user"
                               and isinstance(m.get("content"), str) and not m["content"].startswith("[UI]")]
-                if not (2 <= len(preference) <= 80 and any(preference.casefold() in text for text in user_texts)):
+                if not (2 <= len(preference) <= 80 and (preference == confirmed_color or any(preference.casefold() in text for text in user_texts))):
                     raise ToolError("ჯერ ჰკითხე მომხმარებელს, რომელი ფერი ურჩევნია ან ფერს მნიშვნელობა არ აქვს.")
                 any_color = any(word in preference.casefold() for word in (
                     "ნებისმიერ", "მნიშვნელობა არ", "არ აქვს მნიშვნელობა", "სულერთია", "სულ ერთია",
@@ -1514,6 +1654,8 @@ class ShoppingAgent:
             hints = s.require_intent()["constraints"].get("item_hints", {})
             if hints.get("product_sku") != a["sku"]:
                 raise ToolError("შეთავაზება დადასტურებულ ნივთს არ ემთხვევა. სხვა ნივთს ახალი დასტური სჭირდება.")
+            if hints.get("requested_quantity") and str(a.get("quantity")) != hints["requested_quantity"]:
+                raise ToolError("რაოდენობა ფორმით დადასტურებულ არჩევანს არ ემთხვევა.")
             key = (a["merchant_id"], a["sku"])
             if key in s.blocked:
                 raise ToolError("არჩეული ნივთი Firewall-მა დაბლოკა.")
