@@ -58,7 +58,7 @@ def solana_store_demo_enabled() -> bool:
     return (env("STORE_SOLANA_CHECKOUT", "0") == "1"
             and site_url("store_main") == "http://127.0.0.1:8000"
             and env("STORE_SOLANA_PRIMARY", "0") == "1"
-            and env("PAYMENT_MODE", "mock") == "mock"
+            and (env("PAYMENT_MODE", "").strip() or "mock") == "mock"  # .env.example: PAYMENT_MODE= (ცარიელი) = mock
             and env("TBC_MODE", "") == "mock"
             and bool(env("SOLANA_WALLET_STORE_MAIN", "").strip()))
 

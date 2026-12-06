@@ -23,6 +23,14 @@ def demo(monkeypatch):
     return order, wallet
 
 
+@pytest.mark.parametrize("value", ["", "mock"])
+def test_empty_payment_mode_counts_as_mock(demo, monkeypatch, value):
+    """.env.example ships PAYMENT_MODE= (empty); that must not switch the Devnet checkout off."""
+    monkeypatch.setenv("PAYMENT_MODE", value)
+    assert solana_store_demo_enabled()
+    assert "solana_devnet" in payment_methods("store_main")
+
+
 def test_demo_accepts_only_matching_terms(demo):
     order, wallet = demo
     assert checked_terms(order, 800) == (wallet, 800000, "yvelaferi:order:1003")
