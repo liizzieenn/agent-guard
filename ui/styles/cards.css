@@ -39,3 +39,24 @@
 /* შენახული მისამართი და მისამართის შეცვლა (components/address.py) */
 .ag-addr { line-height: 1.55; color: var(--ag-text); margin: .2rem 0 .3rem; }
 .ag-addr-now { color: var(--ag-muted); font-size: .88rem; margin-bottom: .4rem; }
+
+/* Contextual replies are suggestions, not part of the order confirmation controls. */
+.st-key-quick_replies { margin: .35rem 0 1rem; }
+.st-key-quick_replies [data-testid="stButton"] button {
+  min-height: 2.45rem; border-radius: 999px; cursor: pointer;
+}
+@media (max-width: 640px) {
+  .st-key-quick_replies [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  .st-key-quick_replies [data-testid="stColumn"] { min-width: min(100%, 10rem); flex: 1 1 10rem; }
+}
+
+.st-key-product_recommendations [data-testid="stImage"] img {
+  width: 100%; aspect-ratio: 4 / 3; object-fit: contain;
+  border-radius: .65rem; background: #f7f7f7;
+}
+.st-key-product_recommendations [data-testid="stVerticalBlockBorderWrapper"] { height: 100%; }
+.st-key-product_recommendations button { cursor: pointer; }
+@media (max-width: 640px) {
+  .st-key-product_recommendations [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  .st-key-product_recommendations [data-testid="stColumn"] { min-width: min(100%, 12rem); flex: 1 1 12rem; }
+}

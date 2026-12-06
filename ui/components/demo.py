@@ -12,6 +12,7 @@ from ui.markup import esc, md
 from ui.state import act, friendly
 
 EXAMPLE = "თერმოსის ყიდვა მინდა. მაჩვენე, რას იპოვი სანდო მაღაზიებში."
+GIFT_EXAMPLE = "საჩუქარს ვეძებ. მაჩვენე რამდენიმე ნივთი ფოტოებით."
 # (widget key, title, short description, prompt)
 SCENARIOS = (
     ("demo_shop", "შოპინგი", "შეადარე ბავშვის ზამთრის ქურთუკები 250 ₾-მდე.",
@@ -75,6 +76,8 @@ def welcome(agent) -> None:
     with mid:
         if st.button(EXAMPLE, key="example", width="stretch"):
             act(agent.quick_thermos_search, EXAMPLE, user_text=EXAMPLE)
+        if st.button("მაჩვენე საჩუქრის იდეები ფოტოებით", key="gift_example", width="stretch", icon=":material/photo_library:"):
+            act(agent.quick_gift_search, GIFT_EXAMPLE, user_text=GIFT_EXAMPLE)
 
 
 def demo_panel(agent) -> None:

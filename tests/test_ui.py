@@ -609,3 +609,20 @@ def test_daily_examples_open_normal_chat(key, prompt):
     at.button(key=key).click().run()
     assert not at.exception
     assert at.chat_message[0].markdown[0].value.find(prompt) >= 0
+
+
+def test_chat_quick_reply_sends_text_without_approval(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+    guard = Mock()
+    at.session_state["agent"] = ShoppingAgent(
+        guard, SimpleNamespace(ids=["store_main"]),
+        llm=FakeLLM(["ამ ბიუჯეტში შესაბამის თერმოსს ვეძებ."]),
+    )
+    at.chat_input[0].set_value("თერმოსის ყიდვა მინდა").run()
+    assert at.button(key="quick_reply_2_0").label == "0.5 ლ · 50 ₾-მდე"
+    at.button(key="quick_reply_2_0").click().run()
+    assert not at.exception
+    assert "0.5 ლიტრიანი მინდა, 50 ლარამდე." in page(at)
+    assert at.chat_input and not any(k.startswith("quick_reply_") for k in keys(at) if k)
+    guard.propose_intent.assert_not_called()

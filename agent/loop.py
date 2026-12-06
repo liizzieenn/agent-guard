@@ -264,6 +264,7 @@ class Session:
     removed_stores: set[str] = field(default_factory=set)
     bundle: dict | None = None       # ნაკრებზე თანხმობის შემდეგ: {quote_id, previous_intent} ახალი მიზნის დასტურამდე
     quick_offer_keys: list[tuple[str, str]] = field(default_factory=list)
+    recommendations: list[dict] = field(default_factory=list)  # ბოლო ძიების უსაფრთხო ბარათები
     saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
     chosen_address: dict | None = None  # მომხმარებელმა UI-ში აირჩია; propose_intent(use_saved_address) იყენებს
     ui_note: str | None = None          # UI-ში მომხდარი (მაგ. მისამართის შეცვლა): LLM შემდეგ შეტყობინებაში ნახავს
@@ -313,6 +314,7 @@ class ShoppingAgent:
     # ---------- საჯარო API (UI) ----------
 
     async def send(self, s: Session, text: str) -> str:
+        s.recommendations.clear()
         text, had_card = redact_cards(text)  # ბარათის ნომერი LLM-ს და ისტორიას არ უნდა მიაღწიოს
         if had_card:
             s.log("card_in_chat_redacted")
@@ -348,6 +350,8 @@ class ShoppingAgent:
             return re.sub(r"([\\`*_{}\[\]()<>!#|~])", r"\\\1", " ".join(value.split()))
 
         offers = []
+        card_keys = []
+        s.recommendations.clear()
         s.quick_offer_keys = []
         seen = set()
         for mid, rows in zip(mids, results):
@@ -377,6 +381,8 @@ class ShoppingAgent:
                     except ValueError:
                         pass
                 offers.append((amount is None, amount or 0, f"- **{title}** · {vendor} · {price_label}"))
+                card_keys.append((amount is None, amount or 0, mid, product["sku"]))
+        await self._set_recommendations(s, [(mid, sku) for _, _, mid, sku in sorted(card_keys)])
         if offers:
             lines = ["აი თერმოსები, რომლებიც ვიპოვე:", "", *(line for _, _, line in sorted(offers)),
                      "", "მიტანის ფასი ამ თანხაში არ შედის."]
@@ -393,6 +399,132 @@ class ShoppingAgent:
         s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
         return reply
 
+    async def quick_gift_search(self, s: Session, text: str) -> str:
+        """Read up to three distinct gift examples from the actual demo merchant."""
+        mid = "store_main"
+        s.recommendations.clear()
+        s.quick_offer_keys.clear()
+        if not self._trusted_recommendation_store(s, mid):
+            return "საძებნად ეს მაღაზია სანდოებში დამატებული არ არის."
+
+        async def find(query: str, wanted: str) -> tuple[str, str] | None:
+            try:
+                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query}), timeout=6)
+            except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
+                s.log("catalog_fallback_unavailable", merchant_id=mid)
+                return None
+            for row in rows:
+                if (self._catalog_candidate(s, mid, row)
+                        and wanted in str(row.get("title_ka") or "").casefold()):
+                    return mid, row["sku"]
+            return None
+
+        results = await asyncio.gather(find("თერმოსი ტერმოსი", "ერმოს"), find("ბლოკნოტი", "ბლოკნოტ"),
+                                       find("კალამი", "კალამ"))
+        await self._set_recommendations(s, [key for key in results if key is not None])
+        count = len(s.recommendations)
+        if count > 1:
+            reply = f"სანდო მაღაზიაში {count} ვარიანტი ვიპოვე. მონიშნეთ, რომლის განხილვაც გსურთ."
+        elif count == 1:
+            reply = "სანდო მაღაზიაში ერთი ვარიანტი ვიპოვე. მონიშნეთ, თუ მისი განხილვა გსურთ."
+        else:
+            reply = "ამ პროდუქტებიდან ხელმისაწვდომი ვარიანტი ვერ დავადასტურე."
+        s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+        return reply
+
+    def _trusted_recommendation_store(self, s: Session, mid: str) -> bool:
+        return mid in self.merchants.ids and mid not in s.removed_stores and (
+            mid in s.trusted if s.trusted is not None else bool(MERCHANTS.get(mid, {}).get("default_trusted")))
+
+    @staticmethod
+    def _catalog_photo(mid: str, images: Any) -> str | None:
+        """Allow only registered merchant media paths; never use a model-supplied URL."""
+        origin = site_url(mid)
+        if not origin or not isinstance(images, list):
+            return None
+        try:
+            target = urlsplit(origin)
+            if target.scheme not in {"http", "https"} or not target.hostname or not target.netloc:
+                return None
+            if target.username is not None or target.password is not None or target.query or target.fragment:
+                return None
+        except ValueError:
+            return None
+        for path in images:
+            if isinstance(path, str) and re.fullmatch(
+                    r"/?(?:images|uploads)/products/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,149}\.(?:jpe?g|png|webp|avif|gif)",
+                    path, re.IGNORECASE):
+                return f"{origin}/{path.lstrip('/')}"
+        return None
+
+    async def _fill_legacy_photos(self, s: Session, keys: list[tuple[str, str]]) -> None:
+        """Keep older local MCP connectors compatible without restarting their in-memory quotes."""
+        mid = "store_main"
+        if not self._trusted_recommendation_store(s, mid):
+            return
+        missing = {int(sku[3:]): p for merchant, sku in keys if merchant == mid and re.fullmatch(r"MS-[0-9]{1,10}", sku)
+                   and self._catalog_candidate(s, mid, p := s.products.get((mid, sku))) and "images" not in p}
+        if not missing:
+            return
+        base = site_url(mid)
+        try:
+            u = urlsplit(base)
+            if (u.scheme not in {"http", "https"} or u.hostname not in {"127.0.0.1", "localhost", "::1"}
+                    or u.username is not None or u.password is not None or u.path or u.query or u.fragment):
+                return
+            async with httpx.AsyncClient(timeout=1.5, follow_redirects=False, trust_env=False) as client:
+                response = await client.get(f"{base}/api/products")
+                response.raise_for_status()
+                data = response.json()
+            rows = data.get("products", []) if isinstance(data, dict) else []
+            for row in rows if isinstance(rows, list) else []:
+                if not isinstance(row, dict) or type(row.get("id")) is not int or row.get("is_active") is False:
+                    continue
+                current = missing.get(row["id"])
+                images = row.get("images")
+                if current is not None and self._catalog_photo(mid, images):
+                    current["images"] = [path for path in images[:8] if self._catalog_photo(mid, [path])]
+        except (httpx.HTTPError, ValueError):
+            pass  # no image is better than a guessed photo or an extra checkout-path failure
+
+    async def _set_recommendations(self, s: Session, keys: list[tuple[str, str]]) -> None:
+        await self._fill_legacy_photos(s, keys)
+        cards = []
+        for mid, sku in dict.fromkeys(keys):
+            product = s.products.get((mid, sku))
+            if not self._trusted_recommendation_store(s, mid) or not self._catalog_candidate(s, mid, product):
+                continue
+            title = product.get("title_ka")
+            if not isinstance(title, str) or not title.strip():
+                continue
+            price = product.get("price")
+            amount = price.get("amount_minor") if isinstance(price, dict) and price.get("currency") == "GEL" else None
+            cards.append({"merchant_id": mid, "sku": sku, "title_ka": " ".join(title.split())[:150],
+                          "amount_minor": amount if type(amount) is int and amount >= 0 else None,
+                          "photo": self._catalog_photo(mid, product.get("images"))})
+            if len(cards) >= 3:
+                break
+        s.recommendations = cards
+
+    async def select_recommendation(self, s: Session, mid: str, sku: str) -> str:
+        """Save a user's interest in a current offer, not approval to place an order."""
+        if (s.pending or not self._trusted_recommendation_store(s, mid)
+                or not any(card["merchant_id"] == mid and card["sku"] == sku for card in s.recommendations)):
+            raise ToolError("ეს ვარიანტი მიმდინარე შეთავაზებებში არ არის.")
+        product = await self._get_product(s, mid, sku)
+        if not self._catalog_candidate(s, mid, product):
+            s.recommendations = [card for card in s.recommendations
+                                 if (card["merchant_id"], card["sku"]) != (mid, sku)]
+            raise ToolError("ეს შეთავაზება აღარ არის ხელმისაწვდომი.")
+        s.recommendations.clear()
+        s.quick_offer_keys.clear()
+        s.ui_note = (f"[UI] მომხმარებელმა განსახილველად მონიშნა merchant_id={mid}, sku={sku}. "
+                     "ეს არც შეკვეთის, არც გადახდის თანხმობაა.")
+        reply = "ვარიანტი მონიშნულია. რისი დაზუსტება გსურთ ამ ნივთზე?"
+        s.messages.extend([{"role": "user", "content": "მინდა მონიშნული ვარიანტის განხილვა."},
+                           {"role": "assistant", "content": reply}])
+        return reply
+
     async def select_quick_offer(self, s: Session, mid: str, sku: str) -> str:
         if (mid, sku) not in s.quick_offer_keys:
             raise ToolError("ეს შეთავაზება მიმდინარე ძიებაში არ არის.")
@@ -400,6 +532,7 @@ class ShoppingAgent:
         if not self._catalog_candidate(s, mid, product):
             raise ToolError("ეს შეთავაზება აღარ არის ხელმისაწვდომი.")
         s.quick_offer_keys.clear()
+        s.recommendations.clear()
         if mid not in s.store_accounts:
             self._store_connection(s, mid, sku)
             return PENDING_TEXT["store_connection"]
@@ -633,13 +766,14 @@ class ShoppingAgent:
     # ---------- ციკლი ----------
 
     async def _run(self, s: Session) -> str:
+        s.recommendations.clear()
         text = ""
         searches: dict[tuple[str, str, str], set[str]] = {}
         last_search: dict[str, dict] = {}
         search_outcomes: dict[tuple[str, str, str], dict[str, tuple[str, ...] | None]] = {}
         last_key: tuple[str, str, str] | None = None
 
-        def finish(reply: str) -> str:
+        async def finish(reply: str) -> str:
             original_reply = reply
             reply = _customer_reply(reply) if jury_mode() else reply
             outcomes = search_outcomes.get(last_key, {}) if last_key is not None else {}
@@ -655,6 +789,15 @@ class ShoppingAgent:
                     if checked and (None in outcomes.values() or not complete):
                         result += " ძიება სრულად ვერ დავასრულე."
                     return result
+            if reply.strip() and outcomes:
+                pairs = [(mid, sku) for mid, skus in outcomes.items() for sku in skus or ()]
+                # Favor offers explicitly mentioned by the answer, then the catalog search order.
+                def mentioned(key: tuple[str, str]) -> bool:
+                    product = s.products.get(key) or {}
+                    title = str(product.get("title_ka") or "").casefold()
+                    return bool(title and title in reply.casefold())
+                pairs.sort(key=lambda key: not mentioned(key))
+                await self._set_recommendations(s, pairs)
             if original_reply.strip() and not reply.strip():
                 return "თუ გსურთ, სხვა შესაფერის ვარიანტს მოვძებნი."
             if outcomes and not reply.strip():
@@ -686,7 +829,7 @@ class ShoppingAgent:
                 continue
             calls = [b for b in resp.content if b.type == "tool_use"]
             if resp.stop_reason != "tool_use" or not calls:
-                return finish(text)
+                return await finish(text)
             results = []
             for b in calls:
                 args = dict(b.input)
@@ -727,7 +870,7 @@ class ShoppingAgent:
                     return PENDING_TEXT["store_connection"]
                 public = _customer_reply(text) if jury_mode() else text.strip()
                 return public or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
-        return finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
+        return await finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
 
     @staticmethod
     def _search_key(args: dict) -> tuple[str, str, str]:

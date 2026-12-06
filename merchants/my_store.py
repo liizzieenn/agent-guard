@@ -87,6 +87,9 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
                "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
                "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
                "url": f"{site_url(STORE)}/#product-{p['id']}"}
+        images = p.get("images")
+        if isinstance(images, list):
+            out["images"] = [path for path in images[:8] if isinstance(path, str) and len(path) <= 200]
         if isinstance(p.get("return_policy_ka"), str) and p["return_policy_ka"].strip():
             out["return_policy_ka"] = p["return_policy_ka"]
         return out

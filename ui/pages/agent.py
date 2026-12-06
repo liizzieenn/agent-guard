@@ -17,6 +17,8 @@ from ui.components.frame import frame
 from ui.components.header import hero, steps_bar
 from ui.components.icons import icon
 from ui.components.mandate import voucher
+from ui.components.product_recommendations import product_recommendations
+from ui.components.quick_replies import quick_replies
 from ui.format import tbilisi_time
 from ui.state import act, continue_chat, require_user
 
@@ -43,6 +45,8 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent):
         for role, text in messages:
             with st.chat_message(role, avatar=AVATARS.get(role)):
                 st.markdown(text)
+        product_recommendations(agent, s)
+        quick_replies(agent, messages, bool(s.pending))
         action_cards(agent, s)
     return body
 

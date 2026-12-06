@@ -279,7 +279,7 @@ def action_cards(agent, s: Session) -> None:
     if paid(s):
         done_card(agent, s)
     p = s.pending
-    if agent is not None and not p:
+    if agent is not None and not p and not s.recommendations:
         for mid, sku in s.quick_offer_keys:
             product = s.products.get((mid, sku), {})
             if st.button(f"არჩევა: {product.get('title_ka', sku)}", key=f"choose_offer_{mid}_{sku}",
