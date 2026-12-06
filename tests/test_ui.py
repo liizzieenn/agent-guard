@@ -165,6 +165,63 @@ def test_quick_offer_opens_store_login_only_after_selection(monkeypatch):
     guard.pay.assert_not_called()
 
 
+def test_thermos_discussion_does_not_repeat_selection_or_question(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    row = {"sku": "MS-3", "title_ka": "თერმოსი", "images": [],
+           "price": {"currency": "GEL", "amount_minor": 3500}}
+    calls = []
+
+    async def catalog(mid, tool, args):
+        assert mid == "store_main"
+        calls.append(tool)
+        return row if tool == "get_product" else [row]
+
+    model = Mock(wraps=FakeLLM([
+        [("get_product", {"merchant_id": "store_main", "sku": "MS-3"})],
+        "თერმოსი 35 ₾ ღირს.",
+    ]))
+    at.session_state["agent"] = ShoppingAgent(
+        guard, SimpleNamespace(ids=["store_main"], call=catalog), llm=model, checkout_forms=True)
+    offer = "choose_offer_store_main_MS-3"
+    at.chat_input[0].set_value("თერმოსის ყიდვა მინდა").run()
+    at.chat_input[0].set_value("მოცულობას მნიშვნელობა არ აქვს. ბიუჯეტი ჯერ არ დამიდგენია.").run()
+    at.button(key=offer).click().run()
+    assert not at.exception and not at.error
+    assert "ნივთი მონიშნულია" in at.chat_message[-1].markdown[0].value
+    assert "რისი დაზუსტება" not in page(at)
+    assert offer not in keys(at)
+    assert at.session_state["session"].pending is None
+    at.chat_input[0].set_value("არაფერი").run()
+    assert at.chat_message[-1].markdown[0].value == "გასაგებია, ამ ნივთზე აღარ გავაგრძელებ."
+    assert offer not in keys(at)
+    assert calls == ["search_products", "get_product"]
+    model.assert_not_called()
+
+    saved = history.get_chat(uid(at), at.session_state["chat_id"]).session
+    assert saved.selected_offer == ("store_main", "MS-3")
+    at.chat_input[0].set_value("რა ღირს ეს თერმოსი?").run()
+    assert not at.exception and not at.error
+    assert "35 ₾" in at.chat_message[-1].markdown[0].value
+    assert offer not in keys(at)
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+
+
+def test_legacy_offer_question_accepts_nothing_without_model_call():
+    import asyncio
+
+    model = Mock(side_effect=AssertionError("No follow-up question to answer"))
+    agent = ShoppingAgent(Mock(), SimpleNamespace(ids=["store_main"]), llm=model)
+    s = Session(messages=[{"role": "assistant", "content":
+                            "ვარიანტი მონიშნულია. რისი დაზუსტება გსურთ ამ ნივთზე?"}])
+    assert asyncio.run(agent.send(s, "არაფერი.")) == "გასაგებია, ამ ნივთზე აღარ გავაგრძელებ."
+    assert s.pending is None and not s.recommendations
+    model.assert_not_called()
+
+
 def test_full_flow_with_ask_human():
     at = app_with("გადახდა დასრულდა, ქურთუკი 9 დეკემბერს მოვა.", INTENT_TIGHT)
     at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()

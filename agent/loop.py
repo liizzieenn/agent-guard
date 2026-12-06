@@ -395,6 +395,15 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
     ]
 
 
+OFFER_SELECTED = "ნივთი მონიშნულია. თუ შეკვეთა გსურთ, დაწერეთ „მინდა შეკვეთა“."
+_COMPARE_OFFER_SELECTED = "ნივთი მონიშნულია. შეგიძლიათ მის შესახებ მკითხოთ."
+_OFFER_DISCUSSION_CLOSED = "გასაგებია, ამ ნივთზე აღარ გავაგრძელებ."
+_LEGACY_OFFER_QUESTION = "ვარიანტი მონიშნულია. რისი დაზუსტება გსურთ ამ ნივთზე?"
+_NO_FOLLOWUP = {"არაფერი", "არა", "არაფერია", "არა მადლობა", "არაფერი მადლობა",
+                "არაფრის დაზუსტება არ მინდა", "არაფერი მაინტერესებს", "კითხვა არ მაქვს",
+                "არაფერი არ მინდა", "არაფრის დაზუსტება არ მჭირდება", "შეკვეთა არ მინდა"}
+
+
 @dataclass
 class Session:
     messages: list = field(default_factory=list)
@@ -413,6 +422,7 @@ class Session:
     trusted: list[str] | None = None  # მომხმარებლის სანდო მაღაზიები (UI ბაზიდან); None: ყველა, რაც აგენტს აქვს
     removed_stores: set[str] = field(default_factory=set)
     bundle: dict | None = None       # ნაკრებზე თანხმობის შემდეგ: {quote_id, previous_intent} ახალი მიზნის დასტურამდე
+    selected_offer: tuple[str, str] | None = None  # discussion only; never checkout approval
     quick_offer_keys: list[tuple[str, str]] = field(default_factory=list)
     recommendations: list[dict] = field(default_factory=list)  # ბოლო ძიების უსაფრთხო ბარათები
     saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
@@ -498,6 +508,16 @@ class ShoppingAgent:
     async def send(self, s: Session, text: str) -> str:
         s.recommendations.clear()
         text, had_card = redact_cards(text)  # ბარათის ნომერი LLM-ს და ისტორიას არ უნდა მიაღწიოს
+        last = s.messages[-1] if s.messages else {}
+        normalized = " ".join(re.sub(r"[,.!?…]+", " ", text.casefold()).split())
+        if (not s.pending and normalized in _NO_FOLLOWUP and last.get("role") == "assistant"
+                and last.get("content") in (OFFER_SELECTED, _COMPARE_OFFER_SELECTED,
+                                            _LEGACY_OFFER_QUESTION, _OFFER_DISCUSSION_CLOSED)):
+            reply = _OFFER_DISCUSSION_CLOSED
+            s.quick_offer_keys.clear()
+            s.messages.extend([{"role": "user", "content": text},
+                               {"role": "assistant", "content": reply}])
+            return reply
         if had_card:
             s.log("card_in_chat_redacted")
             text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
@@ -737,6 +757,8 @@ class ShoppingAgent:
         await self._fill_legacy_photos(s, keys)
         cards = []
         for mid, sku in dict.fromkeys(keys):
+            if (mid, sku) == s.selected_offer:
+                continue
             product = s.products.get((mid, sku))
             if not self._trusted_recommendation_store(s, mid) or not self._catalog_candidate(s, mid, product):
                 continue
@@ -754,7 +776,7 @@ class ShoppingAgent:
 
     async def select_recommendation(self, s: Session, mid: str, sku: str) -> str:
         """Save a user's interest in a current offer, not approval to place an order."""
-        if (s.pending or not self._trusted_recommendation_store(s, mid)
+        if (s.pending or (mid, sku) == s.selected_offer or not self._trusted_recommendation_store(s, mid)
                 or not any(card["merchant_id"] == mid and card["sku"] == sku for card in s.recommendations)):
             raise ToolError("ეს ვარიანტი მიმდინარე შეთავაზებებში არ არის.")
         product = await self._get_product(s, mid, sku)
@@ -764,14 +786,18 @@ class ShoppingAgent:
             raise ToolError("ეს შეთავაზება აღარ არის ხელმისაწვდომი.")
         s.recommendations.clear()
         s.quick_offer_keys.clear()
+        s.selected_offer = (mid, sku)
         s.ui_note = (f"[UI] მომხმარებელმა განსახილველად მონიშნა merchant_id={mid}, sku={sku}. "
                      "ეს არც შეკვეთის, არც გადახდის თანხმობაა.")
-        reply = "ვარიანტი მონიშნულია. რისი დაზუსტება გსურთ ამ ნივთზე?"
+        reply = OFFER_SELECTED if checkout_allowed(mid) else _COMPARE_OFFER_SELECTED
         s.messages.extend([{"role": "user", "content": "მინდა მონიშნული ვარიანტის განხილვა."},
                            {"role": "assistant", "content": reply}])
         return reply
 
     async def select_quick_offer(self, s: Session, mid: str, sku: str) -> str:
+        if self.checkout_forms and any(card["merchant_id"] == mid and card["sku"] == sku
+                                       for card in s.recommendations):
+            return await self.select_recommendation(s, mid, sku)
         if (mid, sku) not in s.quick_offer_keys:
             raise ToolError("ეს შეთავაზება მიმდინარე ძიებაში არ არის.")
         product = await self._get_product(s, mid, sku)
@@ -1193,6 +1219,10 @@ class ShoppingAgent:
             prompt += ("\nახლა თერმოსის მოცულობისა და ბიუჯეტის დაზუსტებას უპასუხეს. სანამ მისამართს, ანგარიშს ან "
                        "გადახდას ახსენებ, სანდო კატალოგებში წაიკითხე შეთავაზებები, აჩვენე შესაბამისი "
                        "ნივთები და დაელოდე არჩევანს. უცნობი მოცულობა ან თბოიზოლაციის დრო არ გამოიგონო.")
+        if s.selected_offer:
+            prompt += ("\nმონიშნული ნივთი განსახილველადაა, არა საყიდლად. შეკვეთა მხოლოდ მკაფიო თხოვნით მოამზადე. "
+                       "უპასუხე მხოლოდ მიმდინარე შეკითხვას. უკვე ნაჩვენებ ნივთს ხელახლა ნუ შესთავაზებ "
+                       "და უკვე გაცემულ პასუხს ან დაზუსტების კითხვას ნუ გაიმეორებ.")
         for _ in range(MAX_STEPS):
             resp = self.llm(prompt, s.messages, self.tools)
             if resp.stop_reason == "refusal":

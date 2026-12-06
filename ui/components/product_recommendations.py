@@ -14,7 +14,8 @@ def _markdown_literal(value: str) -> str:
 
 def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
     cards = [card for card in s.recommendations
-             if agent is None or card["merchant_id"] in agent.merchants.ids][:3]
+             if (card["merchant_id"], card["sku"]) != s.selected_offer
+             and (agent is None or card["merchant_id"] in agent.merchants.ids)][:3]
     if not cards or s.pending:
         return
     with st.container(key="product_recommendations"):
