@@ -153,11 +153,7 @@ def _hero() -> None:
        '<div class="ag-lp-hands"><img src="/app/static/img/hero-hands.png" alt="რობოტის და ადამიანის ხელები">'
        '<span class="ag-hand ag-hand--robot" aria-hidden="true"></span>'
        '<span class="ag-hand ag-hand--human" aria-hidden="true"></span>'
-       '<div class="ag-touch" aria-hidden="true">'
-       '<svg class="ag-touch-cup" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-       'stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'
-       '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zm12 1h2a2.5 2.5 0 0 1 0 5h-2M3 21h16"/>'
-       '<path d="M8 6V3m4 3V3"/></svg></div></div></section>')
+       '</div></section>')
     st.html("""<script>
 (() => {
   if (CSS.supports('animation-timeline: scroll(nearest block)') && CSS.supports('animation-range: 18px 165px')) return;
