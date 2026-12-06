@@ -8,13 +8,13 @@
 """
 import streamlit as st
 
-from common import config
 from ui import theme
 from ui.components.sidebar import sidebar
 from ui.markup import esc, md
 from ui.state import current_user, health
 
 LOGIN_PAGE = "pages/login.py"
+LANDING_PAGE = "pages/landing.py"
 
 
 def _cookie() -> None:
@@ -27,7 +27,6 @@ def _cookie() -> None:
 
 def _workspace_bar() -> None:
     """მთავარ გვერდზე დაბრუნება და სერვისების სტატუსი გვერდის ზედა ნაწილში."""
-    landing = config.env("LANDING_URL", "http://127.0.0.1:8080")
     down = [name for name, ok in health().items() if not ok]
     if down:
         status = (f'<details class="ag-workspace-status down"><summary>'
@@ -36,15 +35,18 @@ def _workspace_bar() -> None:
     else:
         status = '<span class="ag-workspace-status"><span class="ag-dot ok"></span>სერვისები ხელმისაწვდომია</span>'
     with st.container(key="workspace_bar"):
-        md(f'<div class="ag-workspace-bar"><a class="ag-landing" href="{esc(landing)}" target="_self">'
-           f'<span aria-hidden="true">←</span> მთავარ გვერდზე</a>{status}</div>')
+        home, services = st.columns([1, 1], vertical_alignment="center")
+        with home:
+            st.page_link(LANDING_PAGE, label="მთავარ გვერდზე", icon=":material/arrow_back:")
+        with services:
+            md(status)
 
 
-def frame(public: bool = False) -> None:
+def frame(public: bool = False, *, workspace: bool = True) -> None:
     if not public and current_user() is None:
         st.switch_page(LOGIN_PAGE)
     theme.inject()
     _cookie()
-    if current_user() is not None:
+    if workspace and current_user() is not None:
         sidebar()
         _workspace_bar()

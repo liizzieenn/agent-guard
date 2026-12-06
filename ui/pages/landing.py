@@ -131,17 +131,22 @@ def _header() -> None:
         with try_col:
             md('<a class="ag-landing-try" href="#try-demo" target="_self">სცადე დემო</a>')
         with login_col:
-            st.page_link(LOGIN_PAGE, label="შესვლა")
+            if current_user() is None:
+                st.page_link(LOGIN_PAGE, label="შესვლა")
+            else:
+                st.page_link(AGENT_PAGE, label="აგენტზე გადასვლა")
 
 
 def _hero() -> None:
     """Axonix-ის hero: ტალღების ფონი, ტეგი, დიდი სათაური, ორი ღილაკი და ხელების ფოტო ქვემოთ."""
+    account_action = (_btn("აგენტზე გადასვლა", "./", outline=True) if current_user() is not None
+                      else _btn("შესვლა", "login", outline=True))
     md('<section class="ag-lp-hero"><div class="ag-lp-hero-inner">'
        + _tag("Agent Guard · უსაფრთხო შოპინგი")
        + '<h1>შენ ადგენ წესებს. აგენტი ყიდულობს.</h1>'
        '<p>მიუთითე, რას ეძებ, რა ბიუჯეტი გაქვს და სად გინდა მიტანა. '
        'აგენტი ძებნას მხოლოდ შენი დასტურის შემდეგ იწყებს.</p>'
-       '<div class="ag-lp-actions">' + _btn("სცადე დემო", "#try-demo") + _btn("შესვლა", "/login", outline=True)
+       '<div class="ag-lp-actions">' + _btn("სცადე დემო", "#try-demo") + account_action
        + '</div></div>'
        '<div class="ag-lp-hands"><img src="/app/static/img/hero-hands.png" alt="რობოტის და ადამიანის ხელები">'
        '<span class="ag-hand ag-hand--robot" aria-hidden="true"></span>'
@@ -222,24 +227,27 @@ def _faq() -> None:
 
 
 def _cta_and_footer() -> None:
+    signed_in = current_user() is not None
+    account_link = "აგენტზე გადასვლა" if signed_in else "შესვლა"
+    account_path = "./" if signed_in else "login"
+    account_intro = ("გადადით აგენტზე და განსაზღვრეთ, რისი ყიდვა შეუძლია მას." if signed_in
+                     else "შექმენი ანგარიში და განსაზღვრე, რისი ყიდვა შეუძლია აგენტს.")
     md('<section class="ag-lp-cta"><div>' + _tag("დაიწყე ახლა", "user-check")
        + '<h2>შენი პირველი მანდატი</h2>'
-       '<p class="ag-lp-sub">შექმენი ანგარიში და განსაზღვრე, რისი ყიდვა შეუძლია აგენტს.</p></div>'
-       + _btn("შესვლა ან რეგისტრაცია", "/login") + '</section>'
+       f'<p class="ag-lp-sub">{account_intro}</p></div>'
+       + _btn(account_link if signed_in else "შესვლა ან რეგისტრაცია", account_path) + '</section>'
        '<footer class="ag-lp-footer"><div class="ag-lp-footer-bg"><img class="cube" src="/app/static/img/cube.png" alt=""></div>'
        '<div class="ag-lp-footer-top"><div><a class="ag-lp-brand" href="#" target="_self">Agent Guard</a>'
        '<p>სავაჭრო აგენტი, რომელიც შენს მიერ დადასტურებულ წესებს მიჰყვება.</p></div>'
-       '<div class="ag-lp-cols"><div><b>ბმულები</b><a href="/security" target="_self">უსაფრთხოება</a>'
-       '<a href="/about" target="_self">ჩვენ შესახებ</a><a href="/login" target="_self">შესვლა</a></div>'
+       '<div class="ag-lp-cols"><div><b>ბმულები</b><a href="security" target="_self">უსაფრთხოება</a>'
+       '<a href="about" target="_self">ჩვენ შესახებ</a></div>'
        '<div><b>პროდუქტი</b><a href="#try-demo" target="_self">დემო</a>'
-       '<a href="/security" target="_self">Firewall</a><a href="/login" target="_self">რეგისტრაცია</a></div></div></div>'
+       f'<a href="security" target="_self">Firewall</a><a href="{account_path}" target="_self">{account_link}</a></div></div></div>'
        '<div class="ag-lp-footer-bottom"><span>© 2026 Agent Guard</span><span>სადემონსტრაციო ვერსია</span></div>'
        '</footer>')
 
 
-frame(public=True)
-if current_user() is not None:
-    st.switch_page(AGENT_PAGE)
+frame(public=True, workspace=False)
 
 _header()
 _hero()
