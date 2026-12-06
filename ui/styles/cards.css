@@ -9,14 +9,16 @@
 /* გადახდის დასტური: ეკრანის მთავარი მოქმედება — მკვეთრი ჩარჩო და ფონის ზოლი */
 .st-key-card_payment { box-shadow: 0 0 0 1.5px var(--ag-primary), 0 10px 30px rgba(10, 10, 10, .08) !important; }
 .st-key-card_done { background: linear-gradient(180deg, var(--ag-emerald-soft), var(--ag-card) 55%) !important; }
-[class*="st-key-card_block"] { box-shadow: 0 0 0 1px rgba(220, 38, 38, .35) !important;
-                               background: linear-gradient(180deg, var(--ag-red-soft), var(--ag-card) 60%) !important; }
+/* ბლოკის დეტალები ერთი დაკეცილი ჯგუფია და არა თითო წითელი ბარათი. */
+.st-key-firewall_summary [data-testid="stExpander"] details {
+  border-color: #FECACA; border-radius: var(--ag-radius-sm); background: var(--ag-card);
+}
+.st-key-firewall_summary [data-testid="stExpander"] summary { color: #991B1B; cursor: pointer; }
 
 .ag-title { display: flex; align-items: center; gap: .6rem; font-size: 1.05rem; font-weight: 600; letter-spacing: -.02em; color: var(--ag-ink); }
 .ag-title .ag-ico { width: 1.15rem; height: 1.15rem; padding: .4rem; box-sizing: content-box; border-radius: 8px;
                     background: var(--ag-primary); color: var(--ag-primary-fg); }
 .st-key-card_done .ag-title .ag-ico { background: var(--ag-emerald); }
-[class*="st-key-card_block"] .ag-title .ag-ico { background: var(--ag-red); }
 .ag-amount { font: 600 2rem/1.15 var(--ag-mono); letter-spacing: -.04em; color: var(--ag-ink); margin: .2rem 0 .2rem; }
 .ag-quote { border-left: 2px solid var(--ag-border); padding: .1rem .8rem; color: var(--ag-muted); font-style: italic; }
 

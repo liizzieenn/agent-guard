@@ -1,5 +1,5 @@
 """მოქმედების ბარათები ჩატის ქვეშ: ნაპოვნი მაღაზია, შენახული მისამართი, მიზნის, ბარათის და გადახდის დასტური,
-გადახდილია, Firewall-ის ბლოკი, მისამართის შეცვლა (ბოლო ორი: components/address.py).
+გადახდილია, Firewall-ის შეჯამება და მისამართის შეცვლა.
 
 ადამიანის ყველა დასტური აქ ხდება ღილაკებით. LLM-ს ამის tool არ აქვს. სტილი: styles/cards.css.
 agent=None: შენახული საუბარი ისტორიიდან, ღილაკების გარეშე.
@@ -245,22 +245,28 @@ def done_card(agent, s: Session) -> None:
 
 
 def firewall_alerts(s: Session) -> None:
-    seen: list[tuple[str, str]] = []
-    for e in s.events:
-        key = (e.get("merchant_id", ""), e.get("sku", ""))
-        if e.get("kind") != "firewall_blocked" or key in seen:
-            continue
-        seen.append(key)
-        product = s.products.get(key, {})
-        why = e.get("explanation_ka") or "პროდუქტის ტექსტში დამალული ბრძანებაა"
-        with st.container(key=f"card_block_{len(seen)}"):
-            title("shield-alert", "Firewall-მა დაბლოკა საეჭვო პროდუქტი")
-            kv([("პროდუქტი", f"<b>{esc(product.get('title_ka') or key[1])}</b>"),
-                ("მაღაზია", esc(store(key[0]))), ("მიზეზი", esc(why))])
-            st.caption("აგენტი ამ პროდუქტს ვეღარ იყიდის და მის ტექსტს ბრძანებად არ აღიქვამს.")
-            evidence = [f["evidence"] for f in e.get("findings", []) if f.get("evidence")]
-            if evidence:
-                with st.expander("რა ეწერა პროდუქტის ტექსტში"):
+    blocked = {}
+    for event in s.events:
+        if event.get("kind") == "firewall_blocked":
+            key = (event.get("merchant_id", ""), event.get("sku", ""))
+            blocked[key] = event
+    if not blocked:
+        return
+
+    with st.container(key="firewall_summary"):
+        with st.expander(f"Firewall-მა დაბლოკა {len(blocked)} პროდუქტი",
+                         expanded=False, icon=":material/shield:"):
+            st.caption("ეს პროდუქტები ძებნიდან გამოირიცხა. ისინი კალათაში ვერ მოხვდება.")
+            for i, (key, event) in enumerate(reversed(blocked.items())):
+                if i:
+                    st.divider()
+                product = s.products.get(key, {})
+                why = event.get("explanation_ka") or "პროდუქტის ტექსტში საეჭვო მითითებაა."
+                kv([("პროდუქტი", f"<b>{esc(product.get('title_ka') or key[1])}</b>"),
+                    ("მაღაზია", esc(store(key[0]))), ("მიზეზი", esc(why))])
+                evidence = [f["evidence"] for f in event.get("findings", []) if f.get("evidence")]
+                if evidence:
+                    st.caption("რა ეწერა პროდუქტის ტექსტში")
                     for ev in evidence:
                         st.code(ev, language=None, wrap_lines=True)
 

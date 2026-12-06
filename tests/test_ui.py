@@ -103,8 +103,8 @@ def test_full_flow_with_ask_human():
     assert "დაადასტურეთ 239₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
     assert "+9₾ (4%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
     assert "ბარათზე დაიბლოკა" in text and "276₾" in text
-    assert "Firewall-მა დაბლოკა" in text  # store_a-ს injection, ნამდვილი დეტექტორით
-    assert any(e.label == "რა ეწერა პროდუქტის ტექსტში" for e in at.expander)
+    assert [e.label for e in at.expander if e.label.startswith("Firewall-მა დაბლოკა")]  # ნამდვილი დეტექტორი
+    assert "რა ეწერა პროდუქტის ტექსტში" in text
 
     at.button(key="pay_yes").click().run()
     assert not at.exception and not at.error
@@ -137,6 +137,19 @@ def test_intent_rejected_keeps_chat_open():
     at.button(key="intent_no").click().run()
     assert not at.chat_input[0].disabled
     assert "თქვენ მიზანი არ დაადასტურეთ" in page(at)
+
+
+def test_firewall_blocks_grouped_once_without_disabling_chat():
+    at = app_with("unused")
+    at.button(key="example").click().run()
+    session = at.session_state["session"]
+    for sku in ("QA1", "QA2", "QA1"):
+        session.log("firewall_blocked", merchant_id="store_a", sku=sku, explanation_ka="სატესტო გამაფრთხილებელი ტექსტი")
+    at.run()
+    group = [e for e in at.expander if e.label.startswith("Firewall-მა დაბლოკა")]
+    assert [e.label for e in group] == ["Firewall-მა დაბლოკა 2 პროდუქტი"]
+    assert not at.exception and not at.chat_input[0].disabled
+    assert at.chat_message[-1].markdown[0].value == ASK_ADDRESS
 
 
 def test_new_conversation_resets():
