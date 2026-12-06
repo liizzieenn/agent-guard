@@ -38,13 +38,45 @@ export function route(url, headers = {}) {
   let refApp = null;
   try {
     const ref = headers.referer ? new URL(headers.referer) : null;
-    if (ref && ref.host === u.host) refApp = appOfPath(ref.pathname);
+    if (ref && ref.origin === u.origin) refApp = appOfPath(ref.pathname);
   } catch { /* არასწორი Referer */ }
   if (refApp) return { port: APPS[refApp], path: u.pathname + u.search, app: refApp };
   // Referer არ არის (fetch-ი no-referrer-ით, გადამისამართება): ბოლოს გახსნილი საიტი, თუ ეს მისი ტიპიური ბილიკია
   const last = cookieApp(headers.cookie);
-  if (last && u.pathname !== "/" && /^\/(api|css|js|images|uploads|static|admin|account|payment-result|yvelaferi)/.test(u.pathname)) {
+  if ((headers.method === "GET" || headers.method === "HEAD" || !headers.method) && last && u.pathname !== "/" && /^\/(?:css\/|js\/|images\/|uploads\/|static\/|payment-result\.html$)/.test(u.pathname)) {
     return { port: APPS[last], path: u.pathname + u.search, app: last };
   }
   return { port: AGENT_PORT, path: u.pathname + u.search, app: null };
+}
+
+
+// A store can return root-relative links. Route compatibility requests by
+// their path/query, never by accepting an alternative upstream URL.
+export function containerUrl(path) {
+  const target = new URL("http://container");
+  const question = path.indexOf("?");
+  target.pathname = question < 0 ? path : path.slice(0, question);
+  if (question >= 0) target.search = path.slice(question);
+  return target;
+}
+
+export async function fetchWithStartupRetry(tcp, request, { timeoutMs, delay, now = Date.now }) {
+  const deadline = now() + timeoutMs;
+  // A mutation can have succeeded before the connection failed. Never replay it.
+  const retryable = request.method === "GET" && !request.headers.has("upgrade") || request.method === "HEAD";
+  for (;;) {
+    try {
+      return await tcp.fetch(request.url, request);
+    } catch {
+      if (!retryable || now() >= deadline) {
+        return new Response(
+          retryable
+            ? "სერვისი ჯერ ირთვება, სცადეთ ცოტა ხანში."
+            : "მოთხოვნის შედეგი ვერ დადასტურდა. გადაამოწმეთ სტატუსი, სანამ თავიდან გაგზავნით.",
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      await delay();
+    }
+  }
 }

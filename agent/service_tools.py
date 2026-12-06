@@ -19,7 +19,9 @@ TOOLS = [
      "description": "„ჩქარა“: საჭმლისა და ყავის ძებნა ღია რესტორნებში, კაფეებსა და საცხობებში (მიტანით). "
                     "აბრუნებს venue_id, item_id, სახელს და ფასს. ტაქსი აქედან არ იძახება.",
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {
-         "query_ka": {"type": "string", "description": "რას ეძებს, მაგ. „კაპუჩინო კრუასანი“ ან „პიცა“"}},
+         "query_ka": {"type": "string", "description": "რას ეძებს, მაგ. „კაპუჩინო კრუასანი“ ან „პიცა“"},
+         "district_ka": {"type": "string", "maxLength": 50,
+                         "description": "მხოლოდ თუ მომხმარებელმა დაასახელა თბილისის უბანი; არ გადასცე მისამართი."}},
          "required": ["query_ka"]}},
     {"name": "crypto_prices",
      "description": "Crypto Shop: მონეტების ფასები ლარში, საკომისიო და ყიდვის ლიმიტები.",
@@ -38,12 +40,17 @@ TOOLS = [
 ]
 NAMES = {tool["name"] for tool in TOOLS}
 
-PROMPT_KA = """„ჩქარა“ და Crypto Shop: საჭმელსა და ყავაზე (მიტანით) გამოიყენე chqara_menu, კრიპტოზე crypto_prices.
-მოძებნილი ვარიანტები აჩვენე ფასით; „ჩქარაში“ მიტანა ღირებულების 15%-ია, Crypto Shop-ს თავისი საკომისიო აქვს.
-გადახდა: „ჩქარა“ ნაღდით კურიერთან ან ბარათით წინასწარ, Crypto Shop მხოლოდ ბარათით (ბარათი ფორმაში შეიყვანება, არა ჩატში).
-ჯერ აჩვენე ვარიანტები და გადახდის გზები და ჰკითხე, რომელს შეუკვეთავს; request_service_order გამოიძახე მხოლოდ
-მას შემდეგ, რაც მომხმარებელი მომდევნო შეტყობინებაში აირჩევს ან დაადასტურებს; ერთი შეკვეთის ბარათი ერთ პროდუქტზე. თუ ორი სხვადასხვა
-პროდუქტი უნდა, ჯერ პირველი გააფორმე და შემდეგ შესთავაზე მეორე. შეკვეთა მხოლოდ ბარათის დასტურით იქმნება."""
+PROMPT_KA = """მაღაზიის არჩევა: „ყველაფერი“ არის ნივთებისთვის; „ჩქარა“ საჭმლის, ყავისა და მიტანისთვის;
+Crypto Shop მონეტის ფასისთვის. თუ „სოლანა“ ნიშნავს თერმოსის გადახდის მეთოდს, არ გადაიყვანო Crypto Shop-ში;
+თუ გაურკვეველია მონეტის ფასს გულისხმობს თუ ნივთის გადახდას, ერთი მოკლე კითხვა დასვი. არ გაიმეორო უკვე მიღებული პასუხები.
+„ჩქარასთვის“ გამოიყენე chqara_menu. მენიუ ფასით აჩვენე უბნის გარეშეც. თუ მომხმარებელს მიტანის დრო აინტერესებს
+და უბანი არ უთქვამს, ჰკითხე მხოლოდ თბილისის უბანი. გამოიყენე დაბრუნებული ETA მხოლოდ შეფასებად; არ გამოიგონო დრო.
+Crypto Shop-ში გამოიყენე crypto_prices. უცნობ აქტივზე ჰკითხე მონეტის სახელი ან სიმბოლო და სხვა მონეტებით ნუ ჩაანაცვლებ.
+თუ live=false, ფასი საცდელია. კატალოგის ფასი არ არის გადახდის შეთავაზება.
+ჩქარა: ნაღდი კურიერთან ან სატესტო ბარათი ფორმაში; Solana არ არის. Crypto Shop: ჩატის ბარათში სატესტო ბარათი;
+Devnet-ით გადახდა ცალკე Crypto Shop-ის საიტზეა, არა ჩატში. არასდროს სთხოვო ჩატში ბარათის მონაცემი, ტელეფონი ან მისამართი.
+ჯერ აჩვენე ვარიანტები და გადახდის გზები. request_service_order გამოიძახე მხოლოდ შემდეგ შეტყობინებაში ნათელი არჩევანის
+ან დასტურის შემდეგ; ერთ ბარათზე ერთი ნივთი ან მონეტაა. შეკვეთა მხოლოდ მომხმარებლის მიერ ბარათის დადასტურებისას იქმნება."""
 
 
 def _gel(minor: int) -> float:
@@ -53,15 +60,26 @@ def _gel(minor: int) -> float:
 async def run(s, name: str, a: dict) -> dict:
     try:
         if name == "chqara_menu":
-            offers = await asyncio.to_thread(service_shops.chqara_offers, str(a.get("query_ka") or ""), 8)
+            query = str(a.get("query_ka") or "")[:160]
+            district = str(a.get("district_ka") or "").strip()[:50] or None
+            args = {"district": district} if district else {}
+            offers = await asyncio.to_thread(service_shops.chqara_offers, query, 8, **args)
             return {"offers": [{"venue_id": o["venue_id"], "item_id": o["item_id"], "name": o["name"],
                                 "venue": o["venue"], "price_gel": _gel(o["price_minor"]),
-                                "min_order_gel": _gel(o["min_order_minor"])} for o in offers],
-                    "delivery_percent": 15, "payment_methods": ["ნაღდით კურიერთან", "ბარათით წინასწარ (ფორმაში)"]}
+                                "min_order_gel": _gel(o["min_order_minor"]),
+                                "delivery_percent": o.get("delivery_percent"),
+                                "estimated_minutes": o.get("eta_minutes")} for o in offers],
+                    "district": district,
+                    "delivery_percent": next((o["delivery_percent"] for o in offers
+                                              if type(o.get("delivery_percent")) is int), None),
+                    "payment_methods": ["ნაღდით კურიერთან", "სატესტო ბარათით წინასწარ (ფორმაში)"],
+                    "no_match": not offers}
         if name == "crypto_prices":
-            coins, limits = await asyncio.to_thread(service_shops.crypto_offers, str(a.get("query_ka") or ""))
+            coins, limits = await asyncio.to_thread(service_shops.crypto_offers, str(a.get("query_ka") or "")[:100])
             return {"coins": [{"symbol": c["symbol"], "name": c["name"], "price_gel": c["gel"]} for c in coins],
-                    **limits, "payment_methods": ["ბარათით (ფორმაში)"]}
+                    **limits, "payment_methods": ["სატესტო ბარათით (ფორმაში)"],
+                    "price_is_quote": False, "devnet_checkout": "მხოლოდ Crypto Shop-ის ცალკე საიტზე",
+                    "no_match": not coins}
         if name == "request_service_order":
             return await _request(s, a)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):

@@ -12,7 +12,8 @@ from common.merchants import site_url, solana_store_demo_enabled
 from ui.markup import esc, md
 from ui.state import act, friendly, queue_chat_action
 
-EXAMPLE = "თერმოსის ყიდვა მინდა. მაჩვენე, რას იპოვი სანდო მაღაზიებში."
+EXAMPLE = "მაჩვენე თერმოსები მაღაზია „ყველაფერში“."
+CRYPTO_EXAMPLE = "მაჩვენე SOL-ის ფასი Crypto Shop-ში."
 GIFT_EXAMPLE = "საჩუქარს ვეძებ. მაჩვენე რამდენიმე ნივთი ფოტოებით."
 # (widget key, title, short description, prompt)
 SCENARIOS = (
@@ -70,7 +71,11 @@ def _enqueue_welcome_action(method: str, text: str, chat_id: str) -> None:
 
 def welcome() -> None:
     """ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი."""
-    md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2></div>')
+    md('<div class="ag-hello">'
+       '<span class="ag-hello-kicker">Agent Guard</span>'
+       '<h2>რა გინდათ იყიდოთ?</h2>'
+       '<p>დაწერეთ, რას ეძებთ, ან დაიწყეთ ერთ-ერთი მაღაზიიდან.</p>'
+       '</div>')
     chat_id = st.session_state.chat_id
     if solana_store_demo_enabled() and site_url("store_main") == "http://localhost:8800":
         with st.container(border=True):
@@ -79,21 +84,39 @@ def welcome() -> None:
             st.caption("შეკვეთის ჯამს მიტანიანად გაჩვენებთ. გადარიცხვა მხოლოდ სატესტო ქსელზეა.")
             st.button("მაჩვენე კალამი", key="solana_pen_demo", type="primary",
                       on_click=_enqueue_welcome_action, args=("send", "მაჩვენე კალამი", chat_id))
-        return
-    cols = st.columns(len(SCENARIOS), gap="medium")
-    for col, (key, label, note, text) in zip(cols, SCENARIOS):
-        with col, st.container(key=f"sc_{key}"):
-            md(f'<div class="ag-sc-t">{esc(label)}</div>'
-               f'<div class="ag-sc-d">{esc(note)}</div>')
-            st.button("დაწყება →", key=key, width="stretch", type="primary",
-                      on_click=_enqueue_welcome_action, args=("send", text, chat_id))
-    md('<div class="ag-or">ან სცადეთ სწრაფი მაგალითი</div>')
-    _, mid, _ = st.columns([1, 3, 1])
-    with mid:
-        st.button(EXAMPLE, key="example", width="stretch",
-                  on_click=_enqueue_welcome_action, args=("quick_thermos_search", EXAMPLE, chat_id))
-        st.button("მაჩვენე საჩუქრის იდეები ფოტოებით", key="gift_example", width="stretch", icon=":material/photo_library:",
-                  on_click=_enqueue_welcome_action, args=("quick_gift_search", GIFT_EXAMPLE, chat_id))
+
+    stores = (
+        ("retail", "01 · ნივთები", "ყველაფერი", "ნივთების ფოტოები, ფასები და ხელმისაწვდომი ვარიანტები.",
+         "მაჩვენე თერმოსები", "example", "quick_thermos_search", EXAMPLE),
+        ("food", "02 · საკვები და ყავა", "ჩქარა", "ადგილობრივი მენიუები და ფასები. მიტანა ცალკე ითვლება.",
+         "მაჩვენე ყავა და კრუასანი", "demo_food", "send", SCENARIOS[1][3]),
+        ("crypto", "03 · კრიპტო", "Crypto Shop", "ფასები ლარში და საცდელი ყიდვა. რეალური აქტივი არ იყიდება.",
+         "მაჩვენე SOL-ის ფასი", "demo_crypto", "send", CRYPTO_EXAMPLE),
+    )
+    with st.container(key="shop_discovery"):
+        for col, (slug, category, label, note, action, key, method, prompt) in zip(
+            st.columns(len(stores), gap="small"), stores
+        ):
+            with col, st.container(key=f"sc_{slug}"):
+                md(f'<div><span class="ag-sc-category">{esc(category)}</span>'
+                   f'<div class="ag-sc-t">{esc(label)}</div>'
+                   f'<div class="ag-sc-d">{esc(note)}</div></div>')
+                st.button(action, key=key, width="stretch", type="primary",
+                          on_click=_enqueue_welcome_action, args=(method, prompt, chat_id))
+        md('<p class="ag-discover-note">ეს ღილაკები მხოლოდ ძებნას იწყებს. '
+           'სატესტო შეკვეთისთვის პირობებს და გადახდის არჩევანს ცალკე ნახავთ.</p>')
+
+    with st.expander("სხვა მაგალითები"):
+        with st.container(key="extra_examples"):
+            for col, scenario in zip(st.columns(3, gap="small"), (SCENARIOS[0], SCENARIOS[2], None)):
+                with col:
+                    if scenario is None:
+                        st.button("საჩუქრის იდეები ფოტოებით", key="gift_example", width="stretch",
+                                  on_click=_enqueue_welcome_action, args=("quick_gift_search", GIFT_EXAMPLE, chat_id))
+                    else:
+                        key, label, _, prompt = scenario
+                        st.button(label, key=key, width="stretch", type="primary",
+                                  on_click=_enqueue_welcome_action, args=("send", prompt, chat_id))
 
 
 def demo_panel(agent) -> None:

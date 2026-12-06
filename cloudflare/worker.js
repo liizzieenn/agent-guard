@@ -4,7 +4,7 @@
 //   ANTHROPIC_API_KEY (სავალდებულო); MANDATE_HMAC_KEY, FIREWALL_HMAC_KEY, ADAPTER_HMAC_KEY, SERVICE_TOKEN,
 //   UI_TOKEN (არასავალდებულო, ≥32 სიმბოლო; თუ არ არის, კონტეინერი შემთხვევითს ქმნის).
 import { DurableObject } from "cloudflare:workers";
-import { APP_COOKIE, route } from "./routing.js";
+import { APP_COOKIE, containerUrl, fetchWithStartupRetry, route } from "./routing.js";
 
 const PASS_ENV = ["ANTHROPIC_API_KEY", "MANDATE_HMAC_KEY", "FIREWALL_HMAC_KEY", "ADAPTER_HMAC_KEY",
   "SERVICE_TOKEN", "UI_TOKEN", "STORE_ADMIN_EMAIL", "STORE_ADMIN_PASSWORD", "CHQARA_ADMIN", "AGENT_MODEL", "STORE_SOLANA_KEY"];
@@ -27,17 +27,10 @@ export class AgentGuardContainer extends DurableObject {
     const host = request.headers.get("x-ag-host");
     await this.ensureStarted(host);
     const tcp = this.ctx.container.getTcpPort(port);
-    const deadline = Date.now() + BOOT_TIMEOUT_MS;
-    for (;;) {
-      try {
-        return await tcp.fetch(request.url, request);
-      } catch (err) {
-        if (Date.now() > deadline) {
-          return new Response("სერვისი ჯერ ირთვება, სცადეთ ცოტა ხანში.", { status: 503 });
-        }
-        await new Promise((r) => setTimeout(r, 1000)); // პირველი ჩართვისას სერვისებს რამდენიმე წამი სჭირდება
-      }
-    }
+    return fetchWithStartupRetry(tcp, request, {
+      timeoutMs: BOOT_TIMEOUT_MS,
+      delay: () => new Promise((resolve) => setTimeout(resolve, 1000)),
+    });
   }
 }
 
@@ -45,10 +38,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const r = route(request.url, { referer: request.headers.get("referer") ?? undefined,
-      cookie: request.headers.get("cookie") ?? "" });
+      cookie: request.headers.get("cookie") ?? "", method: request.method });
     if (r.redirect) return Response.redirect(new URL(r.redirect, url).toString(), 302);
 
-    const target = new URL(r.path, "http://container");
+    const target = containerUrl(r.path);
     const headers = new Headers(request.headers);
     headers.set("x-ag-port", String(r.port));
     headers.set("x-ag-host", url.host);
