@@ -1,19 +1,15 @@
-"""გვერდი „შესვლა": შესვლა და რეგისტრაცია (ui/auth.py). შესულს ეს გვერდი აგენტთან გადაჰყავს.
+"""ცალკე გვერდი შესვლისა და რეგისტრაციისთვის (ui/auth.py)."""
 
-წარმატებისას sign_in() ბაზაში სესიას ქმნის, token-ს კი ბრაუზერის cookie-ში წერს (frame() → st.html),
-ამიტომ გადატვირთვის შემდეგაც შესული რჩება. სტილი: styles/auth.css.
-"""
 import streamlit as st
 
 from ui import auth
 from ui.components.frame import frame
+from ui.components.header import home_link
 from ui.components.icons import icon
 from ui.markup import md
 from ui.state import current_user, sign_in
 
 AGENT_PAGE = "pages/agent.py"
-PROMISES = [("lock", "ბიუჯეტს ვერ გადააჭარბებს"), ("shield-check", "გადახდამდე Firewall ამოწმებს"),
-            ("badge-check", "ყოველი ყიდვა ხელმოწერილი მანდატით")]
 
 
 def _enter(user: auth.User) -> None:
@@ -52,13 +48,12 @@ frame(public=True)
 if current_user() is not None:
     st.switch_page(AGENT_PAGE)
 
-intro, box = st.columns([1.1, 1], gap="large")
-with intro:
-    md('<div class="ag-login-intro"><div class="ag-login-brand">' + icon("shield") + '<span>Agent Guard</span></div>'
-       '<h1>უსაფრთხო ყიდვა AI აგენტით</h1>'
-       '<p>აგენტი თქვენ მაგივრად პოულობს და ყიდულობს, მაგრამ მხოლოდ იმ ფარგლებში, რასაც თქვენ დაადასტურებთ.</p>'
-       '<ul>' + "".join(f"<li>{icon(name)}<span>{text}</span></li>" for name, text in PROMISES) + "</ul></div>")
-with box, st.container(key="auth_card"):
+with st.container(key="auth_page"):
+    home_link()
+    md(f'<div class="ag-auth-head"><span class="ag-tag"><span class="chip">{icon("shield-check")}</span>'
+       'Agent Guard ანგარიში</span><h1>შესვლა ან რეგისტრაცია</h1>'
+       '<p>გააგრძელე უსაფრთხო ყიდვა შენი წესებით.</p></div>')
+with st.container(key="auth_card"):
     login_tab, register_tab = st.tabs(["შესვლა", "რეგისტრაცია"])
     with login_tab:
         _login_form()

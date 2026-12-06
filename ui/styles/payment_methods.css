@@ -1,0 +1,30 @@
+/* „გადახდის მეთოდები": მხოლოდ Agent Guard-ის სატესტო ბარათების გვერდი. */
+
+.ag-payment-demo-note {
+  display: flex; flex-direction: column; gap: .2rem; padding: .8rem 1rem; margin-bottom: 1rem;
+  background: var(--ag-amber-soft); border: 1px solid #FDE68A;
+  border-radius: var(--ag-radius-sm); color: #92400E; font-size: .9rem;
+}
+.ag-payment-demo-note b { color: #78350F; }
+
+[class*="st-key-pm_linked_"], [class*="st-key-pm_available_"] {
+  display: flex; align-items: center; gap: .75rem; padding: .7rem .9rem; margin-bottom: .6rem;
+  background: var(--ag-card); border-radius: var(--ag-radius); box-shadow: var(--ag-line);
+}
+[class*="st-key-pm_linked_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-pm_available_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.ag-payment-card { display: grid; grid-template-columns: 1fr auto; gap: .15rem .8rem; align-items: center; }
+.ag-payment-brand { color: var(--ag-ink); font-weight: 600; }
+.ag-payment-number { color: var(--ag-ink); font: 600 .95rem/1.3 var(--ag-mono); }
+.ag-payment-meta { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .45rem;
+                   color: var(--ag-muted); font-size: .8rem; }
+.ag-payment-choice { display: flex; flex-direction: column; gap: .12rem; }
+.ag-payment-choice b { color: var(--ag-ink); font-family: var(--ag-mono); }
+.ag-payment-choice span { color: var(--ag-muted); font-size: .8rem; }
+[class*="st-key-pm_linked_"] .stButton button,
+[class*="st-key-pm_available_"] .stButton button { min-height: 2.4rem; }
+
+@media (max-width: 640px) {
+  [class*="st-key-pm_linked_"], [class*="st-key-pm_available_"] { padding: .65rem; }
+  .ag-payment-card { grid-template-columns: 1fr; }
+}

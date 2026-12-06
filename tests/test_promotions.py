@@ -153,7 +153,7 @@ def test_bundle_offer_only_before_cart():
     script = offer_script(ids)[:4] + [
         lambda r: (ids.update(single=r[0]["quote_id"]) or [("request_cart_mandate", {"quote_id": r[0]["quote_id"]})]),
         lambda r: [("create_quote", {"merchant_id": "store_b", "sku": JKT, "size": "128", "quantity": 1,
-                                     "bundle_with": [{"sku": HAT, "quantity": 1}]})],
+                                     "bundle_with": [{"sku": HAT, "size": "52", "quantity": 1}]})],
         lambda r: [("offer_bundle", {"quote_id": r[0]["quote_id"], "single_quote_id": ids["single"]})],
         "კალათა უკვე მზადაა.",
     ]
@@ -253,7 +253,8 @@ def test_ui_bundle_card_then_new_intent_and_paid(db):
         [ASK_ADDRESS] + offer_script(ids) + pay_script("bundle", ids, "ნაკრები ნაყიდია.")))
     at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
     at.run()
-    at.button(key="example").click().run()
+    at.switch_page("pages/agent.py").run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     at.chat_input[0].set_value(ADDRESS).run()
     at.button(key="intent_yes").click().run()
     assert not at.exception and "bundle_yes" in keys(at)

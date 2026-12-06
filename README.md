@@ -251,3 +251,43 @@ httpx, SQLite, Streamlit. აგენტის ფრეიმვორკე�
 ## გუნდი
 
 ლიზი (გუნდის ლიდერი: აგენტი, მანდატები, UI, დემო), წევრი 2 (Firewall, red-team), წევრი 3 (მაღაზიები, გადახდა).
+
+
+### ჰაკათონის ჟიურის რეჟიმი
+
+სერვისების გაშვებამდე დააყენეთ `AGENT_GUARD_JURY_MODE=1` და `MY_STORE_URL=http://127.0.0.1:8000`.
+ეს პარამეტრები ერთნაირი უნდა იყოს UI-ის, მანდატების სერვისის, Firewall-ისა და გადახდის სერვისისთვის.
+სხვა ინტეგრირებული კატალოგები შედარებისთვის რჩება; ძებნის შედეგები ისევ Firewall-ის შემოწმებას გადის.
+შეკვეთა ფორმდება მხოლოდ „ყველაფერში“, მასში დაკავშირებული ანგარიშით და იგივე მომხმარებლის დასტურის წესებით.
+ჟიურის გასაშვებად გამოიყენეთ სატესტო გადახდის გარემო და არა რეალური ბანკის გასაღებები. გაშვებული
+სერვისების გადატვირთვა მეხსიერებაში შენახულ მანდატებსა და დაუმთავრებელ გადახდებზე მოქმედებს.
+
+### Verified merchant checkout demo (isolated)
+
+The existing mock-card application is unchanged on port 8501. On macOS/Linux,
+run `bash scripts/run_solana_store_demo.sh "$(mktemp -d)" /path/to/venv/bin/python`
+from a checkout with the `origin/magazia` reference available. Open
+`http://localhost:8851/`; the isolated Yvelaferi mock storefront runs on
+`http://localhost:8800/`. The launcher creates separate databases and a separate
+merchant wallet; it expects the demo payer in the gitignored Solana keys directory
+(`SOLANA_KEYS_DIR`, if overridden) with faucet-funded Devnet SOL.
+No actual currency, card credentials, or production keys are required.
+
+1. Sign in or register in the isolated demo, link an account at the isolated
+   storefront, then open **Agent → Solana Devnet · pen demo**.
+2. The pen costs GEL 3, delivery GEL 5. Approve a GEL 3 ceiling first to show the
+   Firewall block without a chain transfer. Start a new chat and approve GEL 8
+   with **Solana Devnet** to show payment. The demo rate maps GEL 8 to 800,000
+   lamports (0.0008 Devnet SOL). It is not a market exchange rate.
+3. The adapter checks the signed amount and registered merchant wallet. It signs
+   only after the Firewall allow, and includes the storefront order memo. The
+   storefront independently verifies recipient, amount, memo and signature
+   uniqueness against Devnet. The receipt links to the confirmed transaction.
+   If the RPC response is uncertain, recheck the same signature; do not send a
+   second transaction.
+4. `python -m scripts.solana_store_example RUN_DIR` checks only the blocked path.
+   Add `--execute-test` to intentionally execute one test transfer. This smoke
+   test uses a scripted planner with the actual agent and services; the browser
+   app uses its normal LLM planner when credentials are configured, otherwise
+   it explicitly shows a preselected pen rehearsal. Do not present that fallback
+   as a live AI-agent demo for the Solana Track.

@@ -18,7 +18,7 @@ from common.config import PreauthMode
 from common.crypto import hmac_sign, hmac_verify, sha256_hash, signed_part
 from common.errors import ServiceError
 from common.ids import new_id
-from common.merchants import MERCHANTS, merchant_checkout, merchant_name
+from common.merchants import JURY_CHECKOUT_MESSAGE, MERCHANTS, checkout_allowed, merchant_checkout, merchant_name
 from common.models import Money
 
 from .models import (
@@ -108,6 +108,9 @@ class MandateService:
         if unknown:  # მომხმარებლის დამატებული, ჯერ ინტეგრაციის გარეშე მაღაზია მანდატში ვერ მოხვდება
             raise _err("MERCHANT_UNKNOWN", f"მაღაზიასთან ინტეგრაცია არ გვაქვს: {', '.join(unknown)}",
                        f"Unknown merchant(s): {', '.join(unknown)}", status=422, trace_id=req.trace_id)
+        if any(not checkout_allowed(m) for m in c.allowed_merchants):
+            raise _err("COMPARISON_ONLY", JURY_CHECKOUT_MESSAGE, "Merchant is comparison-only", 403,
+                       trace_id=req.trace_id)
         if c.payment_method in ON_DELIVERY:  # კურიერთან: ბარათზე არაფერი იბლოკება
             funding = Funding(mode="on_delivery")
         elif all(merchant_checkout(m) == "merchant" for m in c.allowed_merchants):
@@ -224,6 +227,9 @@ class MandateService:
         with self.store.lock:
             intent = self._doc(req.intent_id, "intent_mandate")
             tid = intent["trace_id"]
+            if not checkout_allowed(req.merchant_id):
+                return CartResult(status="rejected", reasons=[Reason(
+                    code="COMPARISON_ONLY", detail_ka=JURY_CHECKOUT_MESSAGE)])
             st = self.status(req.intent_id)
             if st != "active":
                 return CartResult(status="rejected", reasons=[Reason(
@@ -268,6 +274,9 @@ class MandateService:
         with self.store.lock:
             cart = self._doc(req.cart_id, "cart_mandate")
             tid = cart["trace_id"]
+            if not checkout_allowed(cart["merchant"]["id"]):
+                raise _err("COMPARISON_ONLY", JURY_CHECKOUT_MESSAGE, "Merchant is comparison-only", 403,
+                           trace_id=tid)
             existing = self.store.payment_by_cart.get(req.cart_id)
             if existing:
                 if self.store.docs[existing]["firewall_decision_id"] == req.decision_id:  # idempotent გამეორება

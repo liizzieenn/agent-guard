@@ -7,53 +7,117 @@
 """
 import streamlit as st
 
-from agent.loop import Session
-from common.redact import redact_cards
+from agent.loop import Session, reply_reports_no_matches
 from ui import history
-from ui.components.cards import action_cards
+from ui.components.cards import action_cards, done_card, firewall_alerts
 from ui.components.demo import welcome
 from ui.components.feed import firewall_feed
 from ui.components.frame import frame
 from ui.components.header import hero, steps_bar
 from ui.components.icons import icon
 from ui.components.mandate import voucher
+from ui.components.product_recommendations import product_recommendations
+from ui.components.quick_replies import display_reply, quick_replies
 from ui.format import tbilisi_time
-from ui.state import act, continue_chat, require_user
+from ui.receipts import receipt_key, receipt_rows
+from ui.state import act, continue_chat, queue_chat_action, queued_chat_action, require_user
 
 AVATARS = {"user": ":material/person:", "assistant": ":material/shield:"}
 
 
-def conversation(messages: list[tuple[str, str]], s: Session, agent):
-    """ნაბიჯები, ჩატი და ბარათები მარცხნივ, მანდატი და ფიდი მარჯვნივ. აბრუნებს მარცხენა სვეტს."""
-    steps_bar(s)
-    left, right = st.columns([3, 2], gap="large")
-    with left:
-        for role, text in messages:
-            with st.chat_message(role, avatar=AVATARS.get(role)):
-                st.markdown(text)
-        action_cards(agent, s)
-    with right:
+@st.dialog("რა ხდება შიგნით", width="small")
+def audit_dialog(s: Session) -> None:
+    with st.container(height=430, border=False):
         voucher(s)
+        firewall_alerts(s)
         firewall_feed(s)
-    return left
+
+
+def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: str | None = None):
+    """ჩატს მთავარი სივრცე ეკუთვნის; ტექნიკური ჟურნალი მხოლოდ ღილაკიდან იხსნება."""
+    body = st.container(key="agent_chat_body")
+    with body:
+        with st.container(key="agent_audit_button"):
+            if st.button("რა ხდება შიგნით", key="open_agent_audit", type="tertiary",
+                         icon=":material/receipt_long:"):
+                audit_dialog(s)
+        steps_bar(s)
+        anchored = {}
+        for position, receipt in enumerate(receipt_rows(s, messages)):
+            anchored.setdefault(receipt["after"], []).append((position, receipt))
+
+        def render_receipts(after: int) -> None:
+            for position, receipt in anchored.get(after, []):
+                can_interact = not outgoing and not s.pending
+                can_act = can_interact and receipt_key(s.payment) == receipt["key"]
+                done_card(agent if can_act else None, s, receipt, key=f"card_done_{position}",
+                          repeat_agent=agent if can_interact else None)
+
+        render_receipts(0)
+        for index, (role, text) in enumerate(messages):
+            with st.chat_message(role, avatar=AVATARS.get(role)):
+                st.markdown(display_reply(text) if role == "assistant" else text)
+                if index == len(messages) - 1:
+                    replies_slot = st.empty()
+                    if not outgoing:
+                        with replies_slot.container():
+                            quick_replies(agent, messages, bool(s.pending))
+            render_receipts(index + 1)
+        # Overwrite the old action subtree at its exact path before starting a slow reply.
+        action_slot = st.empty()
+        if outgoing:
+            with st.chat_message("user", avatar=AVATARS["user"]):
+                st.markdown(outgoing)
+        else:
+            with action_slot.container():
+                # Older saved conversations may already contain candidates from a fuzzy search.
+                latest = next((text for role, text in reversed(messages) if role == "assistant"), "")
+                matches = not reply_reports_no_matches(latest)
+                if matches:
+                    product_recommendations(agent, s)
+                action_cards(agent, s, show_catalog=matches)
+    return body
+
+
+
+def _submit_chat() -> None:
+    ss = st.session_state
+    text = ss.get("agent_message_input")
+    if text and ss.get("agent"):
+        queue_chat_action(ss.agent.send, (text,), text, ss.chat_id)
 
 
 def live() -> None:
     ss = st.session_state
+    queued = queued_chat_action()
+    outgoing = queued[2] if queued else None
     agent = ss.agent
-    if not ss.chat and agent is not None and not ss.session.pending:
-        welcome(agent)  # ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი
-        if ss.error:
-            st.error(ss.error)
-    else:
-        left = conversation(ss.chat, ss.session, agent)
-        with left:
+    dismiss_repeat = getattr(agent, "dismiss_redundant_repeat_form", None)
+    if callable(dismiss_repeat):
+        dismiss_repeat(ss.session, ss.chat)
+    # Keep this placeholder at a stable position. A leaf delta immediately replaces
+    # the previous welcome block and all its children while the websocket stays busy.
+    welcome_slot = st.empty()
+    if not ss.chat and agent is not None and not ss.session.pending and not queued:
+        with welcome_slot.container():
+            welcome()
             if ss.error:
                 st.error(ss.error)
-    text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(ss.session.pending))
-    if text and agent is not None:
-        shown, _ = redact_cards(text)  # ბარათის ნომერი არც ჩატის ისტორიაში ინახება
-        act(agent.send, text, user_text=shown)
+    else:
+        body = conversation(ss.chat, ss.session, agent, outgoing)
+        with body:
+            if ss.error and not queued:
+                st.error(ss.error)
+    confirmation_prompt = {
+        "budget_confirm": "მაწყობს / არ მაწყობს",
+        "repeat_confirm": "კი, ვიყიდო / არა",
+    }.get((ss.session.pending or {}).get("kind"))
+    st.chat_input(confirmation_prompt or "რა გინდათ იყიდოთ?", key="agent_message_input", on_submit=_submit_chat,
+                  disabled=agent is None or (bool(ss.session.pending) and not confirmation_prompt) or bool(queued))
+    if queued:
+        fn, args, visible = queued
+        with body:
+            act(fn, *args, user_text=visible)
 
 
 def archived(chat_id: str) -> None:

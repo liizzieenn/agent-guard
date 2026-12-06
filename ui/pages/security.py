@@ -2,8 +2,10 @@
 
 ყოველი პუნქტი კოდში არსებულ მექანიზმს აღწერს (ფრჩხილებში: სად არის). ახალი დაცვა → ახალი ხაზი FEATURES-ში.
 """
+import streamlit as st
+
 from ui.components.frame import frame
-from ui.components.header import page_header
+from ui.components.header import home_link, page_header
 from ui.components.icons import icon
 from ui.markup import esc, md
 
@@ -35,17 +37,19 @@ FEATURES = [
 FLOW = [("თქვენ", "ადასტურებთ მიზანს"), ("მანდატი", "ხელმოწერილი ფარგლები"), ("აგენტი", "ეძებს და ირჩევს"),
         ("Firewall", "ამოწმებს ყოველ ნაბიჯს"), ("TBC", "იხდის ზუსტ ფასს")]
 
-frame(public=True)
-page_header("shield", "უსაფრთხოება",
-            "აგენტი თქვენი სახელით იხდის, ამიტომ ყოველი ნაბიჯი შეზღუდული და შემოწმებულია.")
+frame(public=True, workspace=False)
+with st.container(key="public_security"):
+    home_link()
+    page_header("shield", "უსაფრთხოება",
+                "აგენტი თქვენი სახელით იხდის, ამიტომ ყოველი ნაბიჯი შეზღუდული და შემოწმებულია.")
 
-md('<div class="ag-section">როგორ მუშაობს</div><div class="ag-flow">'
-   + '<div class="ag-flow-arrow">→</div>'.join(
-       f'<div class="ag-flow-step"><div class="n ag-num">{i + 1:02d}</div><b>{esc(name)}</b><span>{esc(note)}</span></div>'
-       for i, (name, note) in enumerate(FLOW))
-   + "</div>")
+    md('<div class="ag-section">როგორ მუშაობს</div><div class="ag-flow">'
+       + '<div class="ag-flow-arrow">→</div>'.join(
+           f'<div class="ag-flow-step"><div class="n ag-num">{i + 1:02d}</div><b>{esc(name)}</b><span>{esc(note)}</span></div>'
+           for i, (name, note) in enumerate(FLOW))
+       + "</div>")
 
-md('<div class="ag-section">რით გიცავთ</div><div class="ag-grid">'
-   + "".join(f'<div class="ag-feature"><div class="ag-feature-ico">{icon(ico)}</div>'
-             f'<div class="t">{esc(t)}</div><div class="d">{esc(d)}</div></div>' for ico, t, d in FEATURES)
-   + "</div>")
+    md('<div class="ag-section">რით გიცავთ</div><div class="ag-grid">'
+       + "".join(f'<div class="ag-feature"><div class="ag-feature-ico">{icon(ico)}</div>'
+                 f'<div class="t">{esc(t)}</div><div class="d">{esc(d)}</div></div>' for ico, t, d in FEATURES)
+       + "</div>")

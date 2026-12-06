@@ -5,6 +5,7 @@
     {"code": "MANDATE_EXPIRED", "result": "block"},
     {"code": "CHAIN_MISMATCH", "result": "block"},
     {"code": "MERCHANT_NOT_ALLOWED", "result": "block"},
+    {"code": "COMPARISON_ONLY", "result": "block"},
     {"code": "CATEGORY_NOT_ALLOWED", "result": "block"},
     {"code": "QUANTITY_EXCEEDED", "result": "block"},
     {"code": "OVER_BUDGET", "result": "ask_human_if_within_pct_else_block"},

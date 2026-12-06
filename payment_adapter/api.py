@@ -33,25 +33,26 @@ import threading
 from typing import Callable
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict
 
 from common import config
-from common.auth import bearer
+from common.auth import bearer, require_token
 from common.clock import Clock, iso, utcnow
 from common.crypto import hmac_sign
 from common.errors import ServiceError, install_error_handler
 from common.http import HttpClient
 from common.ids import new_id
-from common.merchants import MERCHANTS, merchant_checkout, site_url
+from common.merchants import JURY_CHECKOUT_MESSAGE, MERCHANTS, checkout_allowed, jury_mode, merchant_checkout, site_url
 
 from .providers import (STATUS_MAP, FlittSandboxProvider, MockProvider, Provider, ProviderError, SolanaDevnetProvider,
                         TbcSandboxProvider)
 from .store_checkout import CheckoutError, StoreCheckout, last4
+from .store_checkout import refund as store_refund
 
 AuditSink = Callable[[dict], None]
-FINAL = {"blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
+FINAL = {"cancelled", "blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
          "partially_refunded"}
 DECLINES_KA = {
     "decline_not_sufficient_funds": ("ბარათზე საკმარისი თანხა არ არის.",
@@ -121,6 +122,12 @@ class RefundRequest(BaseModel):
     order_id: str | None = None
     reason_code: str | None = None
     refund_request_id: str | None = None
+    checkout: dict | None = None  # ნამდვილი მაღაზია: {"account"}; Firewall-ს და ლოგს არ გადაეცემა
+
+
+class CancelOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account: str
 
 
 class CallbackBody(BaseModel):
@@ -131,10 +138,12 @@ class CallbackBody(BaseModel):
 def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = None, *,
                service_token: str | None = None, provider: Provider | None = None, audit: AuditSink | None = None,
                clock: Clock = utcnow, keys: tuple[str, bytes] | None = None,
-               public_url: str | None = None, stores: dict[str, HttpClient] | None = None) -> FastAPI:
+               public_url: str | None = None, stores: dict[str, HttpClient] | None = None,
+               ui_token: str | None = None) -> FastAPI:
     mandate = mandate or httpx.Client(base_url=config.env("MANDATE_URL", "http://127.0.0.1:8001"), timeout=5.0)
     firewall = firewall or httpx.Client(base_url=config.env("FIREWALL_URL", "http://127.0.0.1:8002"), timeout=5.0)
     svc_headers = bearer(service_token or config.service_token())
+    human_token = ui_token or config.ui_token()
     prov = provider or default_provider()
     emit = audit or http_audit(config.env("AUDIT_URL", "http://127.0.0.1:8004"))
     kid, key = keys or config.adapter_keys()
@@ -267,6 +276,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         if not v["valid"] or v["status"] != "awaiting_funds":
             raise ServiceError("INTENT_NOT_FUNDABLE", "ეს მიზანი დაფინანსებისთვის მზად არ არის",
                                f"intent valid={v['valid']} status={v['status']}", status=409)
+        if jury_mode():
+            raise ServiceError("JURY_NO_PREAUTH", "ჟიურის რეჟიმში თანხის წინასწარი დაბლოკვა გამორთულია.",
+                               "Jury mode does not support a platform hold", status=403)
         amount = intent["funding"]["hold_amount"]
         hold_id = new_id("hd")
         try:
@@ -336,6 +348,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             p["status"] = "capturing"
 
     def refresh_payment(p: dict, bg: BackgroundTasks | None) -> None:
+        if p.get("status") == "pending_devnet_verification" and bg is not None:
+            verify_store_devnet(p, bg)
+            return
         if p.get("_outcome_pending"):
             outcome(p, p.pop("_outcome_pending"))
         if p["status"] in FINAL or not p["provider"].get("pay_id"):
@@ -346,6 +361,67 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             return
         with lock:
             apply_payment(p, s["status"], s.get("result_code"), bg)
+
+    def verify_store_devnet(p: dict, bg: BackgroundTasks) -> None:
+        """Reconcile only the already-signed transfer; never send a second transaction."""
+        with lock:
+            if p.get("status") != "pending_devnet_verification":
+                return
+            proof = p["provider"]["chain"]
+            mid = p["provider"]["merchant_id"]
+            checkout = StoreCheckout(stores[mid])
+            try:
+                order = checkout.verify_solana(p["_devnet_account"], p["provider"]["store_order_id"],
+                                              proof["signature"])
+                confirmed = order.solana or {}
+                if (order.payment_status != "paid" or confirmed.get("signature") != proof["signature"]
+                        or order.order_id != p["provider"]["store_order_id"]
+                        or order.total_minor != p["amount"]["amount_minor"]):
+                    return
+            except (CheckoutError, KeyError, TypeError, ValueError):
+                return
+            p.pop("_devnet_account", None)
+            proof["status"] = "verified_by_store"
+            p.update(status="captured", order_id=f"№{order.number}")
+            outcome(p, "captured")
+            audit_event(bg, "payment.captured", p, "Devnet: მაღაზიამ გადარიცხვა დაადასტურა.")
+
+    def store_devnet_capture(p: dict, pm: dict, bg: BackgroundTasks, checkout: StoreCheckout,
+                             intent: dict, account: str) -> dict:
+        from common.solana import SolanaError, explorer_tx
+        from .store_devnet import broadcast_devnet, checked_terms, sign_devnet
+
+        order = None
+        try:
+            order = checkout.place_order(account, p["_cart"], intent["ship_to"], "solana")
+            wallet, lamports, memo = checked_terms(order, pm["amount"]["amount_minor"])
+            rpc, signature, raw = sign_devnet(wallet, lamports, memo)
+        except (CheckoutError, SolanaError, KeyError, TypeError, ValueError, OSError) as exc:
+            if order is not None:
+                checkout.cancel(account, order)  # no broadcast has happened
+            code, message = (exc.code, exc.message_ka) if isinstance(exc, CheckoutError) else (
+                "DEVNET_PRECHECK", "Devnet-ის გადახდის პირობები ვერ დადასტურდა.")
+            p.update(status="declined", decline={"code": code, "message_ka": message})
+            outcome(p, "failed")
+            audit_event(bg, "payment.declined", p, "Devnet: ტრანზაქცია არ გამოგზავნილა.")
+            return public(p)
+        p["provider"].update(store_order_id=order.order_id, chain={
+            "network": "devnet", "signature": signature, "explorer_url": explorer_tx(signature),
+            "lamports": lamports, "wallet": wallet, "memo": memo, "status": "awaiting_store_verification"})
+        p["_devnet_account"] = account
+        p["status"] = "pending_devnet_verification"
+        try:
+            broadcast_devnet(rpc, signature, raw)
+            if rpc.wait(signature, timeout=8.0) == "failed":
+                checkout.cancel(account, order)
+                p.pop("_devnet_account", None)
+                p.update(status="declined", decline=_decline("decline_chain_error"))
+                outcome(p, "failed")
+                return public(p)
+        except (CheckoutError, SolanaError, KeyError, TypeError, ValueError):
+            pass  # broadcast outcome can be unknown: use the same signature to reconcile
+        verify_store_devnet(p, bg)
+        return public(p)
 
     def store_capture(p: dict, pm: dict, bg: BackgroundTasks) -> dict:
         """ნამდვილი მაღაზია: შეკვეთა მომხმარებლის ანგარიშით, ბარათით (მაღაზიის ბანკი) ან კურიერთან."""
@@ -359,6 +435,11 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             if not secret.get("account"):
                 raise CheckoutError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.")
             intent = call(mandate, "GET", f"/mandates/{pm['intent_id']}", "MANDATE")
+            if intent["constraints"].get("payment_method") == "solana_devnet":
+                from common.merchants import solana_store_demo_enabled
+                if mid != "store_main" or not solana_store_demo_enabled():
+                    raise CheckoutError("DEVNET_DISABLED", "Devnet მხოლოდ ცალკე საცდელ მაღაზიაშია დაშვებული.")
+                return store_devnet_capture(p, pm, bg, checkout, intent, secret["account"])
             order = checkout.place_order(secret["account"], p["_cart"], intent["ship_to"], "cash" if cash else "card")
             p["provider"]["store_order_id"] = order.order_id
             if order.total_minor > pm["amount"]["amount_minor"]:  # მაღაზია მეტს ითხოვს, ვიდრე ხელმოწერილია
@@ -405,12 +486,22 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         return public(p)
 
     def capture(p: dict, decision: dict, bg: BackgroundTasks) -> dict:
+        if not checkout_allowed(p["_cart"]["merchant"]["id"]):
+            p.pop("_checkout", None)
+            p.update(status="blocked", decision={"decision_id": None, "verdict": "block",
+                     "reason_codes": ["COMPARISON_ONLY"], "explanation_ka": JURY_CHECKOUT_MESSAGE})
+            return public(p)
         try:  # Mandate service ამოწმებს Firewall-ის ხელმოწერილ, ერთჯერად allow-ს და subject-ს
             pm = call(mandate, "POST", "/mandates/payments", "MANDATE", headers=svc_headers,
                       json={"cart_id": p["cart_id"], "decision_id": decision["decision_id"]})
         except ServiceError as exc:  # უარი → არ ვიხდით
             p.update(status="blocked", decision={"decision_id": decision["decision_id"], "verdict": "block",
                                                  "explanation_ka": exc.message_ka, "code": exc.code})
+            return public(p)
+        if not checkout_allowed(pm["payee"]["merchant_id"]):
+            p.pop("_checkout", None)
+            p.update(status="blocked", decision={"decision_id": None, "verdict": "block",
+                     "reason_codes": ["COMPARISON_ONLY"], "explanation_ka": JURY_CHECKOUT_MESSAGE})
             return public(p)
         p.update(payment_mandate_id=pm["id"], amount=pm["amount"],
                  decision={"decision_id": decision["decision_id"], "verdict": "allow",
@@ -563,6 +654,10 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
 
     @app.post("/refunds")
     def refund(req: RefundRequest, bg: BackgroundTasks) -> dict:
+        with lock:
+            return refund_payment(req, bg)
+
+    def refund_payment(req: RefundRequest, bg: BackgroundTasks, *, cancel_only: bool = False) -> dict:
         p = payments.get(req.payment_id)
         if p is None:
             raise ServiceError("NOT_FOUND", "გადახდა ვერ მოიძებნა", f"{req.payment_id} not found", status=404)
@@ -572,7 +667,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                                f"Payment status is {p['status']}", status=409)
         if req.amount.get("currency") != p["amount"]["currency"]:
             raise ServiceError("CURRENCY_MISMATCH", "ვალუტა არ ემთხვევა", "Currency mismatch", status=409)
-        refund_request = req.model_dump(mode="json", exclude_none=True)
+        refund_request = req.model_dump(mode="json", exclude_none=True, exclude={"checkout"})
         d = call(firewall, "POST", "/firewall/decide", "FIREWALL",
                  json={"trace_id": p["_trace_id"], "action": "refund", "refund_request": refund_request})
         v = call(firewall, "POST", "/firewall/verify", "FIREWALL", json={"decision": d})
@@ -583,6 +678,29 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             raise ServiceError("REFUND_NOT_ALLOWED", d.get("explanation_ka") or "Firewall-მა დაბრუნება არ დაუშვა",
                                "Firewall blocked refund", status=403, details={"reasons": d.get("reasons")})
         amount_minor = int(req.amount["amount_minor"])
+        if p["provider"].get("mode") == "merchant":  # ფული მაღაზიის ბანკმა ჩამოჭრა: დაბრუნებაც მაღაზიის წესით
+            account = (req.checkout or {}).get("account")
+            if not account:
+                raise ServiceError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის",
+                                   "store session missing", status=409)
+            mid = p["provider"]["merchant_id"]
+            try:
+                r = store_refund(StoreCheckout(stores[mid]), account, p["provider"]["store_order_id"], amount_minor,
+                                 req.reason_code or "", cancel_only=cancel_only)
+            except CheckoutError as exc:
+                raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
+            with lock:
+                p["refunded"] += r.refunded_minor
+                if r.status == "refunded":
+                    p["status"] = "refunded" if p["refunded"] >= p["amount"]["amount_minor"] else "partially_refunded"
+                    later(bg, notify_firewall, "payment.refunded", p,
+                          {"amount_minor": r.refunded_minor, "currency": p["amount"]["currency"]})
+                else:
+                    p["status"] = "refund_requested"
+                audit_event(bg, f"payment.{r.status}", p, f"მაღაზია: {r.note_ka}")
+            return {"refund_id": new_id("rf"), "payment_id": p["payment_id"], "status": p["status"],
+                    "amount": req.amount, "decision_id": d["decision_id"], "note_ka": r.note_ka,
+                    "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]}}
         try:
             s = prov.cancel(p["provider"]["pay_id"], amount_minor)
         except ProviderError as exc:
@@ -598,6 +716,40 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                 "amount": req.amount, "decision_id": d["decision_id"],
                 "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]},
                 **({"chain": prov.chain_info(p["provider"]["pay_id"])} if hasattr(prov, "chain_info") else {})}
+
+    @app.post("/payments/{payment_id}/cancel-order")
+    def cancel_order(payment_id: str, req: CancelOrderRequest, request: Request, bg: BackgroundTasks) -> dict:
+        require_token(request, human_token, "ui")
+        if request.headers.get("X-Actor") != "human":
+            raise ServiceError("HUMAN_CONFIRMATION_REQUIRED", "გაუქმებას მომხმარებლის დასტური სჭირდება.",
+                               "Missing human actor header", status=403)
+        with lock:
+            p = payments.get(payment_id)
+            if not p:
+                raise ServiceError("NOT_FOUND", "შეკვეთა ვერ მოიძებნა.", "Payment not found", status=404)
+            provider = p.get("provider") or {}
+            mid, oid = provider.get("merchant_id"), provider.get("store_order_id")
+            if provider.get("mode") != "merchant" or mid not in stores or type(oid) is not int or oid < 1:
+                raise ServiceError("CANCEL_NOT_SUPPORTED", "ამ მაღაზიის გაუქმების ინტეგრაცია არ გვაქვს.",
+                                   "Store cancellation unsupported", status=409)
+            if p["status"] not in {"captured", "partially_refunded", "pay_on_delivery"}:
+                raise ServiceError("CANCEL_NOT_ALLOWED", "შეკვეთა ამ ეტაპზე ვეღარ გაუქმდება.",
+                                   "Order is not cancellable", status=409)
+            if p["status"] != "pay_on_delivery":
+                remaining = p["amount"]["amount_minor"] - p["refunded"]
+                return refund_payment(RefundRequest(payment_id=payment_id,
+                    amount={"amount_minor": remaining, "currency": p["amount"]["currency"]},
+                    reason_code="changed_mind", checkout={"account": req.account}), bg, cancel_only=True)
+            try:
+                checkout = StoreCheckout(stores[mid])
+                result = checkout._call("POST", f"/api/orders/{oid}/cancel", req.account).json()["order"]
+                if result.get("id") != oid or result.get("status") != "cancelled":
+                    raise CheckoutError("CANCEL_UNVERIFIED", "მაღაზიამ გაუქმება არ დაადასტურა.")
+            except CheckoutError as exc:
+                raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
+            p["status"] = "cancelled"
+            audit_event(bg, "payment.order_cancelled", p, "კურიერთან გადასახდელი შეკვეთა გაუქმდა")
+            return {"status": "cancelled", "note_ka": "შეკვეთა გაუქმდა. თანხა არ ჩამოჭრილა."}
 
     return app
 

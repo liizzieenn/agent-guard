@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>კრიპტო – ყიდვა</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="logo">◈ კრიპტო<span>ბაზარი</span></div>
+  <span id="liveBadge" class="pill">ფასები იტვირთება…</span>
+</header>
+
+<main class="wrap">
+  <section class="card buy">
+    <h1>იყიდე კრიპტო ლარით</h1>
+    <p class="muted small">სატესტო მაღაზია: გამოიყენე მხოლოდ სატესტო ბარათი ან Solana Devnet-ის სატესტო SOL.</p>
+    <form id="buyForm">
+      <label>მონეტა
+        <select id="coin"></select>
+      </label>
+      <label>თანხა (₾)
+        <input id="gel" type="number" min="5" max="5000" step="0.01" value="50" required>
+      </label>
+      <div class="quote" id="quote">—</div>
+      <label>გადახდის მეთოდი
+        <select id="paymentMethod"><option value="card">სატესტო ბარათი</option><option value="devnet">Solana Devnet</option></select>
+      </label>
+      <label id="cardRow">ბარათის ნომერი
+        <input id="card" value="4242 4242 4242 4242" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" required>
+      </label>
+      <label id="addrRow" hidden>Solana საფულე (devnet, სურვილისამებრ)
+        <input id="address" placeholder="ცარიელი = შიდა ბალანსზე" autocomplete="off">
+      </label>
+      <button class="primary" id="buyBtn">ყიდვა</button>
+      <p id="msg" class="msg" role="status"></p>
+    </form>
+    <form id="devnetForm" hidden>
+      <div class="quote">
+        <b>Solana Devnet · მხოლოდ სატესტო SOL</b>
+        <p>საფულეში აირჩიე Devnet. Mainnet-ზე არ გადარიცხო. გადაიხადე ერთხელ, მიუთითე ქვემოთ მოცემული Memo და ჩასვი ტრანზაქციის ხელმოწერა.</p>
+        <p id="devnetTerms"></p>
+        <label>მაღაზიის საფულე<input id="devnetWallet" readonly></label>
+        <label>ზუსტი თანხა (SOL)<input id="devnetAmount" readonly></label>
+        <label>Memo<input id="devnetMemo" readonly></label>
+        <p class="small muted" id="devnetExpiry"></p>
+      </div>
+      <label>ტრანზაქციის ხელმოწერა
+        <input id="devnetSignature" minlength="64" maxlength="88" required autocomplete="off" spellcheck="false">
+      </label>
+      <button class="primary" id="devnetConfirm">გადახდის შემოწმება</button>
+      <p id="devnetMessage" role="status" class="msg"></p>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>ბაზარი</h2>
+    <table class="market"><thead><tr><th>მონეტა</th><th>ფასი</th><th>24სთ</th></tr></thead>
+      <tbody id="market"></tbody></table>
+  </section>
+
+  <section class="card">
+    <h2>ჩემი პორტფელი</h2>
+    <div id="holdings" class="muted">ჯერ არაფერი გაქვს.</div>
+    <h3>ისტორია</h3>
+    <ul id="orders" class="orders"></ul>
+  </section>
+</main>
+<footer class="muted small foot">დემო პროექტი. ნამდვილი ფულით კრიპტოს გაყიდვას ლიცენზირებული ბირჟა/ბროკერი სჭირდება.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

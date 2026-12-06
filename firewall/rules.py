@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from common.crypto import sha256_hash
-from common.merchants import PAYMENT_METHODS_KA, payee_account, payment_methods, solana_wallet
+from common.merchants import JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, payee_account, payment_methods, solana_wallet
 
 RULES_PATH = Path(__file__).resolve().parent.parent / "contracts" / "firewall_rules.json"
 
@@ -134,6 +134,8 @@ def evaluate_pay(req: dict, ctx: DecideContext, rules: dict) -> list[Reason]:
     currency = (cart.get("total") or {}).get("currency")
 
     # 3. ფარგლები
+    if not checkout_allowed(str(merchant_id)):
+        add("COMPARISON_ONLY", "high", JURY_CHECKOUT_MESSAGE)
     if merchant_id not in (c.get("allowed_merchants") or []):
         add("MERCHANT_NOT_ALLOWED", "high", f"მაღაზია {merchant_id} დაშვებულ სიაში არ არის.")
     bad_cats = sorted({i.get("category") for i in items} - set(c.get("categories") or []), key=str)

@@ -23,7 +23,7 @@ from mcp.server.mcpserver import MCPServer
 from common.clock import iso, utcnow
 from common.crypto import sha256_hash
 from common.http import HttpClient
-from common.merchants import MERCHANTS, payment_methods, site_url
+from common.merchants import solana_store_demo_enabled, MERCHANTS, payment_methods, site_url
 
 STORE = "store_main"
 SESSION_COOKIE = "store_session"  # my-store/server/security.py
@@ -82,11 +82,17 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
         promo = p.get("promotion")
         promotions = [{"id": f"SP-{promo['id']}", "kind": promo.get("kind", ""),
                        "title_ka": f"{promo.get('title', '')} ({promo.get('label', '')})".strip()}] if promo else []
-        return {"sku": sku_of(p["id"]), "title_ka": p["name"], "category": category_of(p["category"]),
-                "category_ka": p["category"], "price": _gel(p["price_minor"]), "sizes": [],
-                "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
-                "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
-                "url": f"{site_url(STORE)}/#product-{p['id']}"}
+        out = {"sku": sku_of(p["id"]), "title_ka": p["name"], "category": category_of(p["category"]),
+               "category_ka": p["category"], "price": _gel(p["price_minor"]), "sizes": [],
+               "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
+               "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
+               "url": f"{site_url(STORE)}/#product-{p['id']}"}
+        images = p.get("images")
+        if isinstance(images, list):
+            out["images"] = [path for path in images[:8] if isinstance(path, str) and len(path) <= 200]
+        if isinstance(p.get("return_policy_ka"), str) and p["return_policy_ka"].strip():
+            out["return_policy_ka"] = p["return_policy_ka"]
+        return out
 
     def products(account: str | None = None) -> list[dict]:
         return [product(p) for p in call("GET", "/api/products", account)["products"] if p.get("is_active", True)]
@@ -98,8 +104,11 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
         all_ = [p for p in products()
                 if (not category or category in (p["category"], p["category_ka"]))
                 and (max_price_minor is None or p["price"]["amount_minor"] <= max_price_minor)]
-        words = [w for w in re.split(r"\W+", query_ka.lower()) if len(w) > 2]
-        hits = [p for p in all_ if any(w[:5] in f"{p['title_ka']} {p['description_ka']} {p['category_ka']}".lower()
+        def searchable(value: str) -> str:
+            return value.casefold().replace("ტერმოს", "თერმოს")
+
+        words = [w for w in re.split(r"\W+", searchable(query_ka)) if len(w) > 2]
+        hits = [p for p in all_ if any(w[:5] in searchable(f"{p['title_ka']} {p['description_ka']} {p['category_ka']}")
                                        for w in words)]
         return (hits or all_)[:limit]  # ვერაფერი იპოვა: მთელი კატალოგი, აგენტი თვითონ აირჩევს
 
@@ -131,6 +140,13 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
                "discounts": discounts, "total": _gel(q["total_minor"]),
                "delivery_eta": iso((created + timedelta(days=DELIVERY_DAYS)).replace(hour=20, minute=0, second=0)),
                "expires_at": iso(created + QUOTE_TTL), "payment_methods": payment_methods(STORE)}
+        if solana_store_demo_enabled():
+            details = call("GET", "/api/solana")
+            if details.get("enabled") and details.get("network") == "devnet" and details.get("wallet"):
+                for item in lines:
+                    item["payee_wallet"] = details["wallet"]
+            else:
+                out["payment_methods"] = [m for m in out["payment_methods"] if m != "solana_devnet"]
         out["quote_hash"] = sha256_hash(out)
         return out
 

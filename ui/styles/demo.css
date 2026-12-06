@@ -1,21 +1,16 @@
 /* დემოს სცენარები (components/demo.py): მისალმება ცარიელ საუბარში და „დემოს მართვა" ზოლში. */
 
 .ag-hello { text-align: center; padding: 1.2rem 0 1rem; }
-.ag-hello h2 { font-size: 1.9rem; font-weight: 800; margin: 0; padding: 0; color: var(--ag-ink); }
-.ag-hello p { color: var(--ag-muted); margin: .5rem auto 0; max-width: 34rem; }
+.ag-hello h2 { font-size: 2.5rem; font-weight: 600; letter-spacing: -.05em; line-height: 1.15; margin: 0; padding: 0; color: var(--ag-ink); }
 
 [class*="st-key-sc_"] {
-  border: 1px solid var(--ag-border); border-radius: var(--ag-radius); padding: 1.05rem 1.1rem .9rem;
-  background: var(--ag-card); box-shadow: var(--ag-shadow); transition: box-shadow .2s, transform .2s; height: 100%;
+  box-shadow: var(--ag-line); border-radius: var(--ag-radius); padding: 1.05rem 1.1rem .9rem;
+  background: var(--ag-card); transition: box-shadow .2s, transform .2s; height: 100%;
 }
-[class*="st-key-sc_"]:hover { box-shadow: var(--ag-shadow-hover); transform: translateY(-2px); }
-.ag-sc-n {
-  display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%;
-  background: var(--ag-bg); color: var(--ag-blue); font-weight: 700; font-size: .85rem; margin-bottom: .55rem;
-}
-.ag-sc-t { font-weight: 700; font-size: 1.02rem; color: var(--ag-ink); }
+[class*="st-key-sc_"]:hover { box-shadow: var(--ag-shadow-hover); }
+.ag-sc-t { font-weight: 600; font-size: 1.05rem; letter-spacing: -.02em; color: var(--ag-ink); }
 .ag-sc-d { color: var(--ag-muted); font-size: .88rem; line-height: 1.45; min-height: 2.6rem; margin-top: .15rem; }
 .ag-or { text-align: center; margin: 1.3rem 0 .4rem; color: var(--ag-muted); font-size: .9rem; }
 
-.ag-landing { display: block; font-size: .85rem; color: var(--ag-muted); text-decoration: none; margin: .4rem 0 .2rem; }
-.ag-landing:hover { color: var(--ag-blue); }
+.ag-landing, .ag-landing:visited { display: block; font-size: .85rem; color: var(--ag-muted) !important; text-decoration: none !important; margin: .4rem 0 .2rem; }
+.ag-landing:hover { color: var(--ag-ink); }

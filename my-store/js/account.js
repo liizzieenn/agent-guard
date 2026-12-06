@@ -86,6 +86,7 @@ function orderHtml(order) {
       ${order.refund_deadline && order.can_request_refund ? `<p class="muted small">დაბრუნების მოთხოვნა შესაძლებელია ${formatDate(order.refund_deadline)}-მდე.</p>` : ""}
       ${refunds}
       <p class="form-error" data-role="error"></p>
+      ${solanaPayHtml(order)}
       <div class="order-actions">${actions}</div>
       <form class="refund-form" data-role="refund-form" hidden></form>
     </article>`;
@@ -163,6 +164,7 @@ async function submitRefund(form) {
   }
 }
 
+bindSolanaPay($("myOrders"), () => loadMyOrders());
 $("myOrders").addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
   if (button) runOrderAction(button.closest(".order-card"), button.dataset.action);

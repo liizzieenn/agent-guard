@@ -19,7 +19,8 @@ def _state(db: sqlite3.Connection, user) -> dict:
     return {
         "subscription": serialize_subscription(db, subscription, store),
         "delivery": {"fee_minor": store["delivery_fee_minor"],
-                     "free_from_minor": store["free_delivery_from_minor"]},
+                     "free_from_minor": store["free_delivery_from_minor"],
+                     "days": store["delivery_days"]},
     }
 
 
