@@ -218,6 +218,35 @@ def test_history_saves_and_reopens_chat():
     assert "example" in keys(at) and "შენახული საუბარი" not in page(at)
 
 
+def test_sidebar_deletes_only_selected_chat_after_confirmation():
+    at = app_with("unused")
+    at.button(key="example").click().run()
+    active = at.session_state["chat_id"]
+    old = history.new_id()
+    history.save(uid(at), old, [("user", "სხვა საუბარი")], Session(user_id=uid(at)))
+    at.run()
+
+    at.button(key=f"chat_trash_{old}").click().run()
+    assert history.get_chat(uid(at), old) is not None
+    at.button(key=f"chat_keep_{old}").click().run()
+    assert f"chat_confirm_delete_{old}" not in keys(at)
+    assert history.get_chat(uid(at), old) is not None
+
+    at.button(key=f"chat_{old}").click().run()
+    at.button(key=f"chat_trash_{old}").click().run()
+    at.button(key=f"chat_confirm_delete_{old}").click().run()
+    assert not at.exception
+    assert at.session_state["view"] is None
+    assert [row.id for row in history.list_chats(uid(at))] == [active]
+
+    at.button(key=f"chat_trash_{active}").click().run()
+    at.button(key=f"chat_confirm_delete_{active}").click().run()
+    assert not at.exception
+    assert history.list_chats(uid(at)) == []
+    assert history.active_chat_id(uid(at)) == at.session_state["chat_id"] != active
+    assert not at.chat_message and "example" in keys(at)
+
+
 def test_mandates_page_lists_confirmed_and_verifies():
     at = paid_chat()
     at.switch_page("pages/mandates.py").run()

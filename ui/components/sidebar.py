@@ -26,7 +26,8 @@ def _user() -> None:
 def _history() -> None:
     ss = st.session_state
     md('<div class="ag-h">ისტორია</div>')
-    chats = history.list_chats(require_user().id)
+    user = require_user()
+    chats = history.list_chats(user.id)
     if not chats:
         md('<div class="ag-hist-empty">აქ გამოჩნდება თქვენი საუბრები.</div>')
         return
@@ -34,11 +35,31 @@ def _history() -> None:
     for chat in chats:
         state = "on" if chat.id == selected else "off"  # CSS: .st-key-hist_on_… = გახსნილი საუბარი
         with st.container(key=f"hist_{state}_{chat.id}"):
-            if st.button(chat.title, key=f"chat_{chat.id}", width="stretch"):
-                open_chat(chat.id)
-                st.switch_page(AGENT_PAGE)
-            label, tone = STATUS.get(chat.status, STATUS["open"])
-            md(f'<div class="ag-hist-meta">{pill(label, tone)}<span>{esc(tbilisi_time(chat.updated_at))}</span></div>')
+            title, actions = st.columns([5, 1], gap=None, vertical_alignment="center")
+            with title:
+                if st.button(chat.title, key=f"chat_{chat.id}", width="stretch"):
+                    open_chat(chat.id)
+                    st.switch_page(AGENT_PAGE)
+                label, tone = STATUS.get(chat.status, STATUS["open"])
+                md(f'<div class="ag-hist-meta">{pill(label, tone)}<span>{esc(tbilisi_time(chat.updated_at))}</span></div>')
+            with actions:
+                if st.button("წაშლა", key=f"chat_trash_{chat.id}", icon=":material/delete_outline:",
+                             help="ამ საუბრის წაშლა", width="stretch"):
+                    ss.chat_to_delete = chat.id
+            if ss.get("chat_to_delete") == chat.id:
+                st.caption("წავშალოთ ეს საუბარი და მასთან შენახული მანდატების ასლები?")
+                cancel, confirm = st.columns(2, gap="small")
+                if cancel.button("გაუქმება", key=f"chat_keep_{chat.id}", width="stretch"):
+                    ss.chat_to_delete = None
+                    st.rerun()
+                if confirm.button("წაშლა", key=f"chat_confirm_delete_{chat.id}", width="stretch"):
+                    ss.chat_to_delete = None
+                    history.delete_chat(user.id, chat.id)
+                    if chat.id == ss.chat_id:
+                        reset(select=True)
+                    elif chat.id == ss.view:
+                        ss.view = None
+                    st.rerun()
 
 
 def sidebar() -> None:
