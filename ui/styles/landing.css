@@ -306,7 +306,10 @@
 }
 .ag-lp-brand { display: inline-flex; align-items: center; gap: .6rem; font-size: 1.35rem; }
 .ag-lp-hero-inner { max-width: 64rem; }
-.ag-lp-hero h1 { max-width: 52rem; letter-spacing: 0; }
+.ag-lp-hero h1 { max-width: 49rem; letter-spacing: 0; font-weight: 600; }
+@media (min-width: 810px) {
+  .ag-lp-hero h1 { font-size: clamp(2.65rem, 3.6vw, 3.55rem); text-wrap: balance; }
+}
 .ag-landing-how h2, .ag-lp-features h2, .ag-lp-faq h2, .ag-lp-cta h2 {
   font-size: clamp(1.85rem, 3vw, 2.85rem);
   line-height: 1.23;
@@ -391,9 +394,10 @@
   position: relative;
   inset: auto;
   align-self: center;
-  width: min(100vw, 105rem);
+  width: min(100vw, 96rem);
   margin: 0;
   transform: none;
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
 }
 .ag-lp-hands img { display: block; object-fit: contain; }
 .ag-lp-hero .ag-tag .chip {
