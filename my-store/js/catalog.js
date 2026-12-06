@@ -7,10 +7,11 @@ let searchTerm = "";
 
 async function loadCatalog() {
   try {
-    const [{ products, member }, { promotions }, { subscription }] = await Promise.all([
+    const [{ products, member, payment_methods: methods = [] }, { promotions }, { subscription }] = await Promise.all([
       api("/api/products"), api("/api/promotions"), api("/api/subscription").catch(() => ({ subscription: {} })),
     ]);
     PRODUCTS = products;
+    $("solanaChoice").hidden = !methods.includes("solana");
     const memberLink = $("memberLink");
     memberLink.hidden = !(member || subscription.enabled);
     memberLink.textContent = member ? "⭐ გამომწერი" : "⭐ გამოწერა";

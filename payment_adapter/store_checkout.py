@@ -35,6 +35,7 @@ class StoreOrder:
     total_minor: int
     payment_status: str   # pending | paid | failed | not_required …
     payment_url: str | None
+    solana: dict | None = None  # payment_method=solana: {wallet, lamports, memo, network}
 
 
 def product_id(sku: str) -> int:
@@ -79,10 +80,10 @@ class StoreCheckout:
     def _order(body: dict, payment_url: str | None = None) -> StoreOrder:
         o = body["order"]
         return StoreOrder(order_id=o["id"], number=str(o["number"]), total_minor=o["total_minor"],
-                          payment_status=o["payment_status"], payment_url=payment_url)
+                          payment_status=o["payment_status"], payment_url=payment_url, solana=o.get("solana"))
 
     def place_order(self, account: str, cart: dict, ship_to: dict, method: str) -> StoreOrder:
-        """method: card | cash."""
+        """method: card | cash | solana."""
         street, house = split_street(ship_to.get("address_ka") or "")
         body = {"items": [{"product_id": product_id(i["sku"]), "quantity": i["quantity"]} for i in cart["items"]],
                 "contact": {"name": ship_to.get("recipient_ka") or "", "phone": ship_to.get("phone") or ""},
@@ -117,3 +118,45 @@ class StoreCheckout:
         if r.status_code >= 400 and r.status_code not in (303,):
             raise CheckoutError("STORE_PAYMENT_UNAVAILABLE", f"ბანკის გვერდმა უარი თქვა ({r.status_code})")
         return self._order(self._call("GET", f"/api/orders/{order.order_id}", account).json())
+
+    def confirm_solana(self, account: str, order: StoreOrder, signature: str, tries: int = 5,
+                       pause: float = 1.0) -> StoreOrder:
+        """devnet ტრანზაქცია გაგზავნილია: მაღაზია მას თავისი RPC-ით ამოწმებს. RPC-ს შეიძლება ცოტა დაგვიანდეს."""
+        import time
+        for attempt in range(tries):
+            try:
+                body = self._call("POST", f"/api/orders/{order.order_id}/solana", account,
+                                  json={"signature": signature}).json()
+                return self._order(body)
+            except CheckoutError as exc:
+                if "ჯერ არ ჩანს" not in exc.message_ka or attempt == tries - 1:
+                    raise
+                time.sleep(pause)
+        raise CheckoutError("STORE_REJECTED", "მაღაზიამ ტრანზაქცია ვერ დაადასტურა")
+
+    # ---------- შეკვეთის შემდეგ: სტატუსი და თანხის დაბრუნება ----------
+
+    def get_order(self, account: str, order_id: int) -> dict:
+        return self._call("GET", f"/api/orders/{order_id}", account).json()["order"]
+
+    def refund(self, account: str, order_id: int, reason_ka: str) -> tuple[str, dict]:
+        """მაღაზიის წესით, როგორც მყიდველი საიტზე:
+        მიტანამდე → შეკვეთის გაუქმება (ბარათით გადახდილს მაღაზია მაშინვე აბრუნებს);
+        მიტანის შემდეგ → თანხის დაბრუნების მოთხოვნა ყველა დარჩენილ ნივთზე (მაღაზია განიხილავს).
+        აბრუნებს ("cancelled" | "requested", შეკვეთა)."""
+        order = self.get_order(account, order_id)
+        if order.get("can_cancel"):
+            body = self._call("POST", f"/api/orders/{order_id}/cancel", account).json()
+            return "cancelled", body["order"]
+        if order.get("can_request_refund"):
+            items = [{"item_id": i["id"], "quantity": i["quantity"] - i.get("refunded_quantity", 0)}
+                     for i in order["items"] if i["quantity"] > i.get("refunded_quantity", 0)]
+            body = self._call("POST", f"/api/orders/{order_id}/refund-requests", account,
+                              json={"reason": reason_ka, "items": items}).json()
+            return "requested", body["order"]
+        if any(r["status"] in ("requested", "processing") for r in order.get("refund_requests") or []):
+            raise CheckoutError("REFUND_PENDING", "თანხის დაბრუნების მოთხოვნა უკვე გაგზავნილია, მაღაზია განიხილავს.")
+        if order.get("status") == "delivering":
+            raise CheckoutError("REFUND_NOT_YET", "შეკვეთა უკვე გზაშია: გაუქმება აღარ შეიძლება, თანხის დაბრუნებას "
+                                                  "მიღების შემდეგ მოითხოვ.")
+        raise CheckoutError("REFUND_NOT_ALLOWED", "ამ შეკვეთაზე თანხის დაბრუნება მაღაზიის წესით აღარ შეიძლება.")

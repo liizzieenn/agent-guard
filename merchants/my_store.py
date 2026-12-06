@@ -21,13 +21,14 @@ import httpx
 from mcp.server.mcpserver import MCPServer
 
 from common.clock import iso, utcnow
+from common.config import env
 from common.crypto import sha256_hash
 from common.http import HttpClient
 from common.merchants import MERCHANTS, payment_methods, site_url
 
 STORE = "store_main"
 SESSION_COOKIE = "store_session"  # my-store/server/security.py
-DELIVERY_DAYS = 2  # მაღაზია მიწოდების ვადას არ აბრუნებს
+DELIVERY_DAYS = 2  # თუ მაღაზიამ ვადა არ დააბრუნა (ძველი ვერსია); ჩვეულებრივ delivery_days მაღაზიის ადმინიდან მოდის
 QUOTE_TTL = timedelta(minutes=15)
 # მაღაზიის კატეგორიები → მანდატის კატეგორია (Firewall მას მიზნის კატეგორიას ადარებს)
 CATEGORIES = {"ტექნიკა": "electronics", "ტანსაცმელი": "clothing", "აქსესუარები": "accessories",
@@ -78,18 +79,20 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
             raise StoreError(f"მაღაზიამ უარი თქვა ({r.status_code}): {detail}")
         return r.json()
 
-    def product(p: dict) -> dict:
+    def product(p: dict, days: int = DELIVERY_DAYS) -> dict:
         promo = p.get("promotion")
         promotions = [{"id": f"SP-{promo['id']}", "kind": promo.get("kind", ""),
                        "title_ka": f"{promo.get('title', '')} ({promo.get('label', '')})".strip()}] if promo else []
         return {"sku": sku_of(p["id"]), "title_ka": p["name"], "category": category_of(p["category"]),
                 "category_ka": p["category"], "price": _gel(p["price_minor"]), "sizes": [],
-                "delivery_days": DELIVERY_DAYS, "description_ka": p.get("description") or "",
+                "delivery_days": days, "description_ka": p.get("description") or "",
                 "merchant_id": STORE, "payment_methods": payment_methods(STORE), "promotions": promotions,
                 "url": f"{site_url(STORE)}/#product-{p['id']}"}
 
     def products(account: str | None = None) -> list[dict]:
-        return [product(p) for p in call("GET", "/api/products", account)["products"] if p.get("is_active", True)]
+        data = call("GET", "/api/products", account)
+        days = data.get("delivery_days", DELIVERY_DAYS)
+        return [product(p, days) for p in data["products"] if p.get("is_active", True)]
 
     @mcp.tool()
     def search_products(query_ka: str, category: str | None = None, size: str | None = None,
@@ -126,10 +129,16 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
                 discounts.append({"promo_id": f"SP-{line['product_id']}",
                                   "title_ka": line.get("promotion_title") or "აქცია",
                                   "amount": _gel(line["discount_minor"])})
+        if env("PAYMENT_MODE", "").strip() == "solana":  # devnet მიმღები quote-ში: Firewall მას რეესტრს ადარებს
+            sol = call("GET", "/api/solana")
+            if sol.get("enabled"):
+                for line in lines:
+                    line["payee_wallet"] = sol["wallet"]
         out = {"quote_id": qid, "merchant_id": STORE, "items": lines,
                "shipping": {"amount": _gel(q["delivery_fee_minor"]), "city": city},
                "discounts": discounts, "total": _gel(q["total_minor"]),
-               "delivery_eta": iso((created + timedelta(days=DELIVERY_DAYS)).replace(hour=20, minute=0, second=0)),
+               "delivery_eta": iso((created + timedelta(days=q.get("delivery_days", DELIVERY_DAYS)))
+                                   .replace(hour=20, minute=0, second=0)),
                "expires_at": iso(created + QUOTE_TTL), "payment_methods": payment_methods(STORE)}
         out["quote_hash"] = sha256_hash(out)
         return out
@@ -142,6 +151,23 @@ def build_my_store(site: HttpClient | None = None) -> MCPServer:
         q = build_quote(qid, items, city, account, now)
         quotes[qid] = {"quote": q, "items": items, "account": account, "created": now}
         return q
+
+    @mcp.tool()
+    def membership_info(account: str | None = None, items: list[dict] | None = None) -> dict:
+        """⭐ გამოწერის პირობები და მომხმარებლის სტატუსი; items-ზე: რამდენს დაზოგავდა გამოწერით.
+        Membership plan, the user's status and savings on the given items."""
+        sub = call("GET", "/api/subscription", account)
+        plan, delivery = sub["subscription"], sub["delivery"]
+        out = {"enabled": plan["enabled"], "price": _gel(plan["price_minor"]), "period": "month",
+               "benefits_ka": ["უფასო მიტანა ყველა შეკვეთაზე", "⭐ ფასდაკლებები მხოლოდ გამომწერებისთვის"],
+               "is_member": plan["is_member"], "status": plan["status"], "auto_renew": plan.get("auto_renew"),
+               "member_until": plan.get("current_period_end"), "saved_so_far": _gel(plan.get("saved_minor") or 0),
+               "delivery_fee": _gel(delivery["fee_minor"]), "subscribe_url": f"{site_url(STORE)}/account.html#subscription"}
+        if items:
+            body = {"items": [{"product_id": product_id_of(i["sku"]), "quantity": int(i.get("quantity", 1))}
+                              for i in items]}
+            out["savings_on_items"] = _gel(call("POST", "/api/cart/quote", account, json=body)["member_savings_minor"])
+        return out
 
     @mcp.tool()
     def get_quote(quote_id: str) -> dict:

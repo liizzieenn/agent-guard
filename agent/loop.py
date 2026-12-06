@@ -136,6 +136,16 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
         {"name": "request_payment", "description": "გადახდა ხელმოწერილ კალათაზე. Firewall ამოწმებს.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "cart_id": {"type": "string"}}, "required": ["cart_id"]}},
+        {"name": "store_membership_info",
+         "description": "⭐ მაღაზიის გამოწერის (თვიური) პირობები, მომხმარებლის სტატუსი და რამდენს დაზოგავდა ამ "
+                        "შეთავაზებაზე (quote_id). მხოლოდ ინფორმაციაა: გამოწერას შენ ვერ გააფორმებ, ეს ყოველთვიური "
+                        "გადახდაა და მომხმარებელი თვითონ იწყებს „ანგარიშის“ გვერდზე ღილაკით.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "merchant_id": mid, "quote_id": {"type": "string"}}, "required": ["merchant_id"]}},
+        {"name": "check_order_status",
+         "description": "ამ საუბარში გაფორმებული შეკვეთის სტატუსი (გზაშია? მიტანილია? დაბრუნების მოთხოვნაზე რა "
+                        "უპასუხა მაღაზიამ?). გამოიძახე, როცა მომხმარებელი შეკვეთის ბედს კითხულობს.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
         {"name": "request_refund",
          "description": "ამ საუბარში გადახდილი შეკვეთის თანხის დაბრუნება, როცა მომხმარებელი ითხოვს. "
                         "თანხა ნაგულისხმევად სრულია; Firewall ამოწმებს, რომ გადახდილს არ აჭარბებს.",
@@ -438,6 +448,10 @@ class ShoppingAgent:
             return self._propose_intent(s, a)
         if name == "request_refund":  # მიზანი უკვე „consumed"-ია, ამიტომ active-ის შემოწმებამდე
             return self._request_refund(s, a)
+        if name == "check_order_status":
+            return self._check_order_status(s)
+        if name == "store_membership_info":
+            return await self._membership_info(s, a)
         if name == "discover_stores":
             return self._discover(s)
         if name == "offer_saved_address":
@@ -656,7 +670,8 @@ class ShoppingAgent:
         if merchant_checkout(mid) == "merchant":  # ნამდვილი მაღაზია: მისი ანგარიშით და ბანკით
             if mid not in s.store_accounts:
                 raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")
-            card_needed = s.require_intent()["constraints"].get("payment_method", "card_prepaid") == "card_prepaid"
+            card_needed = (s.require_intent()["constraints"].get("payment_method", "card_prepaid") == "card_prepaid"
+                           and self.guard.rail() != "solana")  # Solana: adapter იხდის devnet-ზე, ბარათი არ სჭირდება
             if card_needed and s.card is None:
                 s.pending = {"kind": "card", "cart_id": cart_id, "merchant_id": mid,
                              "amount": s.carts[cart_id]["total"]}
@@ -686,6 +701,8 @@ class ShoppingAgent:
 
     def _request_refund(self, s: Session, a: dict) -> dict:
         p = s.payment
+        if p and merchant_checkout(p.get("merchant_id") or (p.get("provider") or {}).get("merchant_id") or "") == "merchant":
+            return self._store_refund(s, p, a)
         if not p or p.get("status") not in REFUNDABLE:
             raise ToolError("ამ საუბარში დასაბრუნებელი გადახდა არ არის.")
         captured = p["amount"]["amount_minor"]
@@ -702,6 +719,67 @@ class ShoppingAgent:
                 else "თანხა ბარათზე ბრუნდება ბანკის წესით (ჩვეულებრივ 1-3 სამუშაო დღე).")
         return {"status": res["status"], "refunded": res["amount"], "refunded_total": res["refunded_total"],
                 "note": note}
+
+    async def _membership_info(self, s: Session, a: dict) -> dict:
+        mid = a["merchant_id"]
+        if mid != "store_main":  # გამოწერა მხოლოდ ნამდვილ მაღაზიას აქვს
+            raise ToolError("ამ მაღაზიას გამოწერა არ აქვს.")
+        args: dict = {"account": s.store_accounts.get(mid)}  # სესიას აგენტის კოდი ამატებს, LLM ვერ ხედავს
+        q = s.quotes.get(a.get("quote_id") or "")
+        if q:
+            args["items"] = [{"sku": i["sku"], "quantity": i["quantity"]} for i in q["items"]]
+        info = await self.merchants.call(mid, "membership_info", args)
+        s.log("membership_info", merchant_id=mid, is_member=info.get("is_member"))
+        info["note"] = ("გამოწერა ყოველთვიური გადახდაა, ამიტომ აგენტი მას ვერ აფორმებს. თუ მომხმარებელს უნდა, "
+                        "„ანგარიშის“ გვერდზე, დაკავშირებულ მაღაზიასთან დააჭიროს „⭐ გამოწერა“-ს.")
+        info.pop("subscribe_url", None)
+        return info
+
+    def _check_order_status(self, s: Session) -> dict:
+        p = s.payment
+        if not p:
+            raise ToolError("ამ საუბარში გაფორმებული შეკვეთა არ არის.")
+        mid = (p.get("provider") or {}).get("merchant_id")
+        if merchant_checkout(mid or "") != "merchant":  # mock მაღაზიები: მიტანის სტატუსს არ აწვდიან
+            fresh = self.guard.payment_status(p["payment_id"])
+            p["status"] = fresh["status"]
+            return {"payment_status": fresh["status"], "order_id": fresh.get("order_id"),
+                    "note": "ეს სადემო მაღაზია მიტანის სტატუსს არ აწვდის; ჩანს მხოლოდ გადახდის სტატუსი."}
+        if mid not in s.store_accounts:
+            raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")
+        fresh = self.guard.store_order(p["payment_id"], s.store_accounts[mid])
+        p["status"], p["store_order"] = fresh["status"], fresh["store_order"]
+        p["refunded_total"] = {"amount_minor": fresh.get("refunded", 0), "currency": p["amount"]["currency"]}
+        s.log("order_status", status=fresh["store_order"]["status"])
+        return {"payment_status": fresh["status"], "store_order": fresh["store_order"]}
+
+    def _store_refund(self, s: Session, p: dict, a: dict) -> dict:
+        """ნამდვილი მაღაზია: მიტანამდე შეკვეთა უქმდება (ფული მაშინვე ბრუნდება), მერე მაღაზიას მოთხოვნა ეგზავნება."""
+        mid = (p.get("provider") or {}).get("merchant_id")
+        if p.get("status") not in REFUNDABLE | {"pay_on_delivery"}:
+            raise ToolError("ამ საუბარში დასაბრუნებელი შეკვეთა არ არის.")
+        if mid not in s.store_accounts:
+            raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")
+        left = p["amount"]["amount_minor"] - (p.get("refunded_total") or {}).get("amount_minor", 0)
+        if a.get("amount_gel") is not None and round(a["amount_gel"] * 100) != left:
+            raise ToolError(f"ამ მაღაზიაში თანხა მთლიან შეკვეთაზე ბრუნდება ({left / 100:g}₾). ნაწილობრივ დაბრუნებას "
+                            "მომხმარებელი მაღაზიის საიტზე, „ჩემს ანგარიშში“ ნივთების არჩევით მოითხოვს.")
+        res = self.guard.refund(p["payment_id"], {"amount_minor": left, "currency": p["amount"]["currency"]},
+                                a["reason_code"], {"account": s.store_accounts[mid]})
+        p["status"], p["refunded_total"] = res["payment_status"], res["refunded_total"]
+        p["store_order"] = res.get("store_order")
+        s.log("refund", amount_minor=left, status=res["status"], reason_code=a["reason_code"])
+        return {"status": res["status"], "refunded_total": res["refunded_total"],
+                "store_order": res.get("store_order"), "note": _store_refund_note(res["status"], res.get("store_order") or {})}
+
+
+def _store_refund_note(status: str, order: dict) -> str:
+    if status == "refunded":
+        return "შეკვეთა მაღაზიაში გაუქმდა და თანხა ბარათზე ბრუნდება (ჩვეულებრივ 1-3 სამუშაო დღე)."
+    if status == "cancelled":
+        return "შეკვეთა მაღაზიაში გაუქმდა. გადახდა კურიერთან იყო, ამიტომ დასაბრუნებელი თანხა არ არის."
+    return ("შეკვეთა უკვე მიტანილია, ამიტომ მაღაზიას თანხის დაბრუნების მოთხოვნა გაეგზავნა. მაღაზია განიხილავს; "
+            "სტატუსს check_order_status აჩვენებს.")
 
 
 def _address_line(a: dict) -> str:

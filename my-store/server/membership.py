@@ -25,6 +25,9 @@ RENEWAL_GRACE_DAYS = 3         # რამდენ დღეს ვცდით
 SETTING_TYPES = {
     "delivery_fee_minor": int,
     "free_delivery_from_minor": int,
+    "delivery_days": int,
+    "solana_enabled": lambda v: v in ("1", "true", "True"),
+    "solana_lamports_per_gel": int,
     "subscription_enabled": lambda v: v in ("1", "true", "True"),
     "subscription_price_minor": int,
 }

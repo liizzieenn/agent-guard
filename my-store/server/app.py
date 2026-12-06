@@ -22,6 +22,7 @@ from .config import STORE_DIR, Settings, load_settings
 from .db import connect, init_db, now_iso
 from .membership import run_renewals
 from .payments import build_provider
+from .solana_pay import StoreSolana
 from .security import LoginThrottle, hash_password, verify_password
 
 PAGES = ("index.html", "account.html", "admin.html", "payment-result.html")
@@ -76,7 +77,7 @@ def ensure_admin(settings: Settings) -> None:
         conn.close()
 
 
-def create_app(settings: Optional[Settings] = None, payment_provider=None) -> FastAPI:
+def create_app(settings: Optional[Settings] = None, payment_provider=None, solana=None) -> FastAPI:
     settings = settings or load_settings()
     init_db(settings.database_path)
     ensure_admin(settings)
@@ -87,6 +88,8 @@ def create_app(settings: Optional[Settings] = None, payment_provider=None) -> Fa
     app.state.settings = settings
     app.state.payment_provider = payment_provider or build_provider(settings)
     app.state.login_throttle = LoginThrottle()
+    # Solana devnet: მაღაზიის საფულე data/solana/-ში (გასაღები იქმნება პირველ გამოყენებაზე)
+    app.state.solana = solana or StoreSolana(settings.database_path.parent)
 
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):

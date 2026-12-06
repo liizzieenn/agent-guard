@@ -15,6 +15,7 @@ from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
 from ui.state import act, last_cart, paid, require_user
 
+ORDER_STATUS_TEXT = "რა სტატუსშია ჩემი შეკვეთა?"
 REFUND_TEXT = "ქურთუკი ზომაში არ მოერგო, თანხა დამიბრუნეთ"
 
 
@@ -171,9 +172,17 @@ def done_card(agent, s: Session) -> None:
         for r in chain.get("refunds") or []:
             rows.append(("დაბრუნება (devnet)", f'<a href="{esc(r["explorer_url"])}" target="_blank">'
                                                f'tx {esc(r["signature"][:10])}…</a>'))
+    so = p.get("store_order")  # ნამდვილი მაღაზია: სტატუსი მაღაზიიდან (check_order_status)
+    if so:
+        rows.append(("მაღაზიაში", f"<b>{esc(so.get('status_ka'))}</b>"))
+        rr = so.get("refund_request")
+        if rr:
+            note = f" · {esc(rr['store_note'])}" if rr.get("store_note") else ""
+            rows.append(("დაბრუნების მოთხოვნა", f"{esc(rr.get('status_ka'))} ({gel({'amount_minor': rr['amount_minor'], 'currency': 'GEL'})}){note}"))
     status = p.get("status")
     with st.container(key="card_done"):
-        heading = ("შეკვეთილია, გადახდა კურიერთან" if on_delivery
+        heading = ("შეკვეთა გაუქმდა" if status == "cancelled"
+                   else "შეკვეთილია, გადახდა კურიერთან" if on_delivery
                    else "თანხა დაბრუნდა" if status == "refunded" else "გადახდილია")
         title("check", heading)
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
@@ -186,9 +195,14 @@ def done_card(agent, s: Session) -> None:
                        "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
             if agent is not None and st.button("ზომა არ მოერგო? თანხის დაბრუნება", key="refund_ask"):
                 act(agent.send, REFUND_TEXT, user_text=REFUND_TEXT)
+        elif status == "cancelled":
+            st.caption("შეკვეთა მაღაზიაში გაუქმდა. ბარათიდან არაფერი ჩამოჭრილა.")
         else:
             st.caption("Firewall-მა შეამოწმა, რომ დასაბრუნებელი თანხა გადახდილს არ აჭარბებს. "
                        "ბარათზე ბანკის წესით ბრუნდება.")
+        if agent is not None and (p.get("provider") or {}).get("mode") == "merchant" \
+                and st.button("📦 შეკვეთის სტატუსი", key="order_status"):
+            act(agent.send, ORDER_STATUS_TEXT, user_text=ORDER_STATUS_TEXT)
 
 
 def firewall_alerts(s: Session) -> None:

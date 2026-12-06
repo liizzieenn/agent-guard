@@ -114,6 +114,15 @@ class Guard:
         r = self.payment.post(f"/holds/{intent_id}/release")
         return None if r.status_code == 404 else _json(r)
 
+    def rail(self) -> str:
+        """adapter-ის გადახდის რეჟიმი (mock | sandbox | solana). Solana-ზე ნამდვილ მაღაზიაშიც ბარათი არ სჭირდება."""
+        if getattr(self, "_rail", None) is None:
+            try:
+                self._rail = _json(self.payment.get("/health")).get("tbc_mode") or "mock"
+            except Exception:  # noqa: BLE001 — adapter მიუწვდომელია: ძველებურად ბარათს ვთხოვთ
+                return "mock"
+        return self._rail
+
     def pay(self, cart_id: str, checkout: dict | None = None) -> dict:
         """checkout (ნამდვილი მაღაზია): {"account": მაღაზიის სესია, "card": ბარათი}. LLM-ს არასოდეს ეჩვენება."""
         body: dict = {"cart_id": cart_id}
@@ -127,7 +136,14 @@ class Guard:
     def payment_status(self, payment_id: str) -> dict:
         return _json(self.payment.get(f"/payments/{payment_id}"))
 
-    def refund(self, payment_id: str, amount: dict, reason_code: str) -> dict:
-        """თანხის დაბრუნება: adapter ჯერ Firewall-ს ეკითხება (REFUND_OVER_CAPTURED), მერე ბანკს."""
-        return _json(self.payment.post("/refunds", json={"payment_id": payment_id, "amount": amount,
-                                                         "reason_code": reason_code}))
+    def store_order(self, payment_id: str, account: str) -> dict:
+        """ნამდვილი მაღაზიის შეკვეთის სტატუსი (adapter მაღაზიას მომხმარებლის სესიით ეკითხება)."""
+        return _json(self.payment.post(f"/payments/{payment_id}/store-order", json={"checkout": {"account": account}}))
+
+    def refund(self, payment_id: str, amount: dict, reason_code: str, checkout: dict | None = None) -> dict:
+        """თანხის დაბრუნება: adapter ჯერ Firewall-ს ეკითხება (REFUND_OVER_CAPTURED), მერე ბანკს.
+        checkout (ნამდვილი მაღაზია): {"account": მაღაზიის სესია}; დაბრუნებას მაღაზია ასრულებს."""
+        body: dict = {"payment_id": payment_id, "amount": amount, "reason_code": reason_code}
+        if checkout:
+            body["checkout"] = checkout
+        return _json(self.payment.post("/refunds", json=body))

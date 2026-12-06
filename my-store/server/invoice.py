@@ -7,7 +7,8 @@ from typing import Optional
 
 TBILISI = timezone(timedelta(hours=4))
 
-PAYMENT_METHODS = {"cash": "ნაღდი ფული კურიერთან", "card": "ბარათით ონლაინ (TBC)"}
+PAYMENT_METHODS = {"cash": "ნაღდი ფული კურიერთან", "card": "ბარათით ონლაინ (TBC)",
+                   "solana": "Solana devnet (სატესტო ქსელი)"}
 PAYMENT_STATUSES = {
     "unpaid": "გადასახდელია მიტანისას",
     "pending": "გადახდა მიმდინარეობს",

@@ -74,12 +74,18 @@
           <h2>პარამეტრები</h2>
           <div class="field-row">
             <div class="field grow"><label for="stDeliveryFee">მიტანის ფასი (₾)</label><input id="stDeliveryFee" inputmode="decimal" placeholder="5"></div>
+            <div class="field"><label for="stDeliveryDays">მიტანა (დღეში)</label><input id="stDeliveryDays" inputmode="numeric" placeholder="2" style="max-width:6em"></div>
             <div class="field grow"><label for="stFreeFrom">უფასო მიტანა ყველასთვის, თანხიდან (₾) <span class="optional">(0 = გამორთული)</span></label><input id="stFreeFrom" inputmode="decimal" placeholder="0"></div>
           </div>
           <div class="field-row">
             <div class="field grow"><label for="stSubPrice">გამოწერის ფასი (₾ / თვე)</label><input id="stSubPrice" inputmode="decimal" placeholder="9.99"></div>
             <label class="checkbox grow"><input type="checkbox" id="stSubEnabled"> გამოწერა ჩართულია</label>
           </div>
+          <div class="field-row">
+            <label class="checkbox grow"><input type="checkbox" id="stSolEnabled"> ◎ Solana (devnet) გადახდა</label>
+            <div class="field grow"><label for="stSolRate">lamports 1 ლარზე <span class="optional">(დემოს კურსი)</span></label><input id="stSolRate" inputmode="numeric" placeholder="100000"></div>
+          </div>
+          <p class="muted small" id="solanaWallet"></p>
           <p class="muted small">გამომწერებს მიტანა უფასოა. ⭐ ფასდაკლება შექმენი „აქციებში“, მონიშნე „მხოლოდ გამომწერებისთვის“.
             ფასის შეცვლა ეხება ახალ გამოწერებს; არსებულები იმავე ფასით გრძელდება.</p>
           <p class="form-error" id="settingsError" role="alert"></p>

@@ -23,7 +23,7 @@ const PAYMENT_STATUS_LABELS = {
   refunded: "თანხა დაბრუნდა",
 };
 
-const PAYMENT_METHOD_LABELS = { cash: "💵 კურიერთან", card: "💳 ბარათით ონლაინ" };
+const PAYMENT_METHOD_LABELS = { cash: "💵 კურიერთან", card: "💳 ბარათით ონლაინ", solana: "◎ Solana (devnet)" };
 
 const SUBSCRIPTION_STATUS_LABELS = {
   pending: "გადახდის მოლოდინში",

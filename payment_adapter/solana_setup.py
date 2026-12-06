@@ -13,7 +13,7 @@ import argparse
 import sys
 
 from common import solana as sol
-from common.merchants import MERCHANTS
+from common.merchants import MERCHANTS, solana_wallet
 
 WALLETS = ["payer", "operator"] + [m for m, v in MERCHANTS.items() if v.get("checkout") != "merchant"]
 ROLES = {"payer": "customer / agent wallet (pays)", "operator": "Agent Guard operator (audit anchors)"}
@@ -69,6 +69,20 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  top-up {name}: {rpc.wait(sig, 40.0)}  {sol.explorer_tx(sig)}")
             except sol.SolanaError as exc:
                 print(f"  top-up {name} failed ({exc})")
+
+        # ნამდვილი მაღაზია („ყველაფერი"): გასაღები მაღაზიასთანაა, რეესტრში მხოლოდ მისამართი (.env)
+        main_wallet = solana_wallet("store_main")
+        if main_wallet:
+            try:
+                if rpc.balance(main_wallet) < 2_500_000:
+                    sig = rpc.send(payer, to=main_wallet, lamports=5_000_000, memo="agentguard:v1:fee-topup:store_main")
+                    print(f"  top-up store_main: {rpc.wait(sig, 40.0)}  {sol.explorer_tx(sig)}")
+                else:
+                    print(f"  store_main {main_wallet}  {rpc.balance(main_wallet) / sol.LAMPORTS_PER_SOL:.4f} SOL")
+            except sol.SolanaError as exc:
+                print(f"  top-up store_main failed ({exc})")
+        else:
+            print("  store_main: SOLANA_WALLET_STORE_MAIN არ არის .env-ში (მისამართი მაღაზიის ადმინში ჩანს)")
 
     if args.ping and rpc is not None:
         op = sol.load_keypair("operator")

@@ -43,13 +43,13 @@ from common.crypto import hmac_sign
 from common.errors import ServiceError, install_error_handler
 from common.http import HttpClient
 from common.ids import new_id
-from common.merchants import MERCHANTS, merchant_checkout, site_url
+from common.merchants import MERCHANTS, merchant_checkout, site_url, solana_wallet
 
 from .providers import STATUS_MAP, MockProvider, Provider, ProviderError, SolanaDevnetProvider, TbcSandboxProvider
 from .store_checkout import CheckoutError, StoreCheckout, last4
 
 AuditSink = Callable[[dict], None]
-FINAL = {"blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
+FINAL = {"blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded", "cancelled",
          "partially_refunded"}
 DECLINES_KA = {
     "decline_not_sufficient_funds": ("ბარათზე საკმარისი თანხა არ არის.",
@@ -62,6 +62,27 @@ DECLINES_KA = {
 def _decline(code: str | None) -> dict:
     msg, hint = DECLINES_KA.get(code or "", ("ბანკმა გადახდა უარყო.", "სცადეთ სხვა ბარათი."))
     return {"code": code or "decline_generic", "message_ka": msg, "retry_allowed": False, "suggestion_ka": hint}
+
+
+STORE_ORDER_STATUS_KA = {
+    "awaiting_payment": "გადახდის მოლოდინში", "new": "მიღებულია, მუშავდება", "confirmed": "დადასტურებულია",
+    "delivering": "გზაშია", "delivered": "მიტანილია", "cancelled": "გაუქმებულია",
+}
+STORE_REFUND_STATUS_KA = {"requested": "განხილვაშია", "processing": "მუშავდება", "refunded": "დაბრუნებულია",
+                          "rejected": "უარყოფილია"}
+
+
+def store_order_view(o: dict) -> dict:
+    """მაღაზიის შეკვეთა აგენტისთვის და UI-სთვის: მხოლოდ სტატუსი, თანხები და დაბრუნების მოთხოვნები."""
+    refunds = o.get("refund_requests") or []
+    return {"number": str(o["number"]), "status": o["status"],
+            "status_ka": STORE_ORDER_STATUS_KA.get(o["status"], o["status"]),
+            "payment_status": o["payment_status"], "total_minor": o["total_minor"],
+            "refunded_minor": o.get("refunded_minor", 0), "delivered_at": o.get("delivered_at"),
+            "refund_request": ({"status": refunds[0]["status"],
+                                "status_ka": STORE_REFUND_STATUS_KA.get(refunds[0]["status"], refunds[0]["status"]),
+                                "amount_minor": refunds[0]["amount_minor"], "store_note": refunds[0].get("admin_note")}
+                               if refunds else None)}
 
 
 def default_provider() -> Provider:
@@ -105,6 +126,10 @@ class PayRequest(BaseModel):
     checkout: dict | None = None  # ნამდვილი მაღაზიისთვის: {"account": სესია, "card": {...}}; მხოლოდ მეხსიერებაში
 
 
+class StoreOrderRequest(BaseModel):
+    checkout: dict  # {"account": მაღაზიის სესია}; მხოლოდ მეხსიერებაში
+
+
 class ResumeRequest(BaseModel):
     decision_id: str
 
@@ -116,6 +141,13 @@ class RefundRequest(BaseModel):
     order_id: str | None = None
     reason_code: str | None = None
     refund_request_id: str | None = None
+    checkout: dict | None = None  # ნამდვილი მაღაზია: {"account": სესია}; მხოლოდ მეხსიერებაში, Firewall-ს არ ეგზავნება
+
+
+REFUND_REASONS_KA = {
+    "size_mismatch": "ზომა არ მოერგო", "late_delivery": "მიტანა დაგვიანდა", "damaged": "ნივთი დაზიანებულია",
+    "not_as_described": "ნივთი აღწერას არ შეესაბამება", "changed_mind": "გადავიფიქრე",
+}
 
 
 class CallbackBody(BaseModel):
@@ -342,6 +374,44 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         with lock:
             apply_payment(p, s["status"], s.get("result_code"), bg)
 
+    def store_pay_solana(p: dict, pm: dict, checkout: StoreCheckout, account: str, order) -> object:
+        """ნამდვილი მაღაზია Solana devnet-ით: მიმღები მხოლოდ რეესტრის საფულე, თანხა ჩვენი კურსით, memo აკავშირებს
+        tx-ს მაღაზიის შეკვეთასთან და Payment მანდატთან. მაღაზია tx-ს ქსელში თვითონ ამოწმებს."""
+        sol = order.solana or {}
+        registry = solana_wallet(pm["payee"]["merchant_id"])
+
+        def fail(code: str, message_ka: str):
+            checkout.cancel(account, order)
+            raise CheckoutError(code, message_ka)
+
+        if not sol:
+            fail("STORE_SOLANA_UNAVAILABLE", "მაღაზიაში Solana-თი გადახდა ჩართული არ არის.")
+        if not registry:
+            fail("PAYEE_UNREGISTERED", "მაღაზიის Solana საფულე რეესტრში არ არის (.env: SOLANA_WALLET_STORE_MAIN). "
+                                       "ფულს უცნობ მისამართზე არ ვგზავნით.")
+        if sol.get("wallet") != registry:
+            fail("PAYEE_MISMATCH", f"მაღაზიამ სხვა საფულე მოითხოვა ({str(sol.get('wallet'))[:8]}…), რეესტრში "
+                                   f"{registry[:8]}… წერია. ფულს არ ვგზავნით.")
+        lamports = prov.sol.minor_to_lamports(order.total_minor)
+        if sol.get("lamports") != lamports:
+            fail("STORE_TOTAL_MISMATCH", f"მაღაზიამ {sol.get('lamports')} lamports მოითხოვა, ჩვენი კურსით "
+                                         f"{lamports} გამოდის. ფულს არ ვგზავნით.")
+        memo = f"{sol['memo']} agentguard:v1:pay:{pm['id']}"
+        try:
+            sig = prov.rpc.send(prov.payer, to=registry, lamports=lamports, memo=memo)
+            status = prov.rpc.wait(sig, prov.confirm_timeout)
+        except (prov.sol.SolanaError, ValueError) as exc:
+            fail("CHAIN_ERROR", f"Solana devnet: {exc}")
+        if status == "failed":
+            fail("CHAIN_ERROR", "Solana devnet-მა ტრანზაქცია უარყო (payer-ის ბალანსი ხომ არ აკლია?).")
+        p["provider"]["chain"] = {"network": "solana-devnet", "payer": str(prov.payer.pubkey()), "payee": registry,
+                                  "lamports": lamports, "signature": sig, "memo": memo,
+                                  "explorer_url": prov.sol.explorer_tx(sig), "refunds": []}
+        if status != "confirmed":  # ჯერ არ დადასტურდა: შეკვეთას არ ვაუქმებთ, ფული შეიძლება ჯერ მივიდეს
+            raise CheckoutError("CHAIN_PENDING", "ტრანზაქცია ჯერ არ დადასტურდა. შეკვეთა მაღაზიაში გადახდის "
+                                                 "მოლოდინშია; tx ბმული ქვითარშია.")
+        return checkout.confirm_solana(account, order, sig)
+
     def store_capture(p: dict, pm: dict, bg: BackgroundTasks) -> dict:
         """ნამდვილი მაღაზია: შეკვეთა მომხმარებლის ანგარიშით, ბარათით (მაღაზიის ბანკი) ან კურიერთან."""
         secret = p.pop("_checkout", None) or {}  # ერთჯერადი: მეორე ცდაზე მომხმარებელი ბარათს თავიდან შეიყვანს
@@ -354,13 +424,17 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             if not secret.get("account"):
                 raise CheckoutError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.")
             intent = call(mandate, "GET", f"/mandates/{pm['intent_id']}", "MANDATE")
-            order = checkout.place_order(secret["account"], p["_cart"], intent["ship_to"], "cash" if cash else "card")
+            rail_solana = prov.mode == "solana"  # PAYMENT_MODE=solana: მაღაზიაშიც devnet-ით ვიხდით, ბარათი არ სჭირდება
+            method = "cash" if cash else ("solana" if rail_solana else "card")
+            order = checkout.place_order(secret["account"], p["_cart"], intent["ship_to"], method)
             p["provider"]["store_order_id"] = order.order_id
             if order.total_minor > pm["amount"]["amount_minor"]:  # მაღაზია მეტს ითხოვს, ვიდრე ხელმოწერილია
                 checkout.cancel(secret["account"], order)
                 raise CheckoutError("STORE_TOTAL_MISMATCH", f"მაღაზიამ {order.total_minor / 100:g}₾ მოითხოვა, "
                                     f"დადასტურებულია {pm['amount']['amount_minor'] / 100:g}₾. შეკვეთა გაუქმდა.")
-            if not cash:
+            if method == "solana":
+                order = store_pay_solana(p, pm, checkout, secret["account"], order)
+            elif not cash:
                 if not secret.get("card"):
                     checkout.cancel(secret["account"], order)
                     raise CheckoutError("CARD_MISSING", "ბარათის მონაცემები არ მოგვცეს.")
@@ -396,7 +470,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             except ProviderError:
                 pass
         later(bg, notify_firewall, "payment.captured", p, p["amount"])
-        audit_event(bg, "payment.captured", p, f"მაღაზიაში გადახდილია: {order.total_minor / 100:g}₾")
+        sig = ((p["provider"].get("chain") or {}).get("signature"))
+        audit_event(bg, "payment.captured", p, f"მაღაზიაში გადახდილია: {order.total_minor / 100:g}₾"
+                                               + (f" · devnet tx {sig}" if sig else ""))
         return public(p)
 
     def capture(p: dict, decision: dict, bg: BackgroundTasks) -> dict:
@@ -522,6 +598,36 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         refresh_payment(p, bg)
         return public(p)
 
+    @app.post("/payments/{payment_id}/store-order")
+    def store_order(payment_id: str, req: StoreOrderRequest, bg: BackgroundTasks) -> dict:
+        """ნამდვილი მაღაზია: შეკვეთის სტატუსი მაღაზიიდან (მიტანა, დაბრუნების მოთხოვნის პასუხი).
+        თუ მაღაზიამ თანხა დააბრუნა (ადმინმა მოთხოვნა დაადასტურა ან შეკვეთა გააუქმა), ჩანაწერიც ახლდება."""
+        p = payments.get(payment_id)
+        if p is None or (p.get("provider") or {}).get("mode") != "merchant" or not p["provider"].get("store_order_id"):
+            raise ServiceError("NOT_FOUND", "მაღაზიის შეკვეთა ვერ მოიძებნა", "store order not found", status=404)
+        account = req.checkout.get("account")
+        if not account:
+            raise ServiceError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.",
+                               "Store session missing", status=409)
+        try:
+            order = StoreCheckout(stores[p["provider"]["merchant_id"]]).get_order(account, p["provider"]["store_order_id"])
+        except CheckoutError as exc:
+            raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
+        with lock:
+            store_refunded = order.get("refunded_minor", 0)
+            if store_refunded > p["refunded"] and p["status"] in ("captured", "partially_refunded"):
+                delta = store_refunded - p["refunded"]
+                p["refunded"] = store_refunded
+                p["status"] = "refunded" if store_refunded >= p["amount"]["amount_minor"] else "partially_refunded"
+                later(bg, notify_firewall, "payment.refunded", p, {**p["amount"], "amount_minor": delta})
+                audit_event(bg, "payment.refunded", p, f"მაღაზიამ დააბრუნა {delta / 100:g}₾")
+            elif order["status"] == "cancelled" and p["status"] == "pay_on_delivery":
+                p["status"] = "cancelled"
+                audit_event(bg, "payment.cancelled", p, "მაღაზიამ შეკვეთა გააუქმა")
+            view = store_order_view(order)
+            p["store_order"] = view
+        return {**public(p), "store_order": view}
+
     # ---------------- callback / return ----------------
 
     @app.post("/tbc/callback")
@@ -551,18 +657,9 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
 
     # ---------------- refund ----------------
 
-    @app.post("/refunds")
-    def refund(req: RefundRequest, bg: BackgroundTasks) -> dict:
-        p = payments.get(req.payment_id)
-        if p is None:
-            raise ServiceError("NOT_FOUND", "გადახდა ვერ მოიძებნა", f"{req.payment_id} not found", status=404)
-        refresh_payment(p, bg)
-        if p["status"] not in ("captured", "partially_refunded"):
-            raise ServiceError("REFUND_NOT_ALLOWED", "ამ გადახდის დაბრუნება ახლა შეუძლებელია",
-                               f"Payment status is {p['status']}", status=409)
-        if req.amount.get("currency") != p["amount"]["currency"]:
-            raise ServiceError("CURRENCY_MISMATCH", "ვალუტა არ ემთხვევა", "Currency mismatch", status=409)
-        refund_request = req.model_dump(mode="json", exclude_none=True)
+    def firewall_refund(p: dict, req: RefundRequest) -> dict:
+        """Firewall decide(action=refund) + /verify. checkout (მაღაზიის სესია) Firewall-ს არ ეგზავნება."""
+        refund_request = req.model_dump(mode="json", exclude_none=True, exclude={"checkout"})
         d = call(firewall, "POST", "/firewall/decide", "FIREWALL",
                  json={"trace_id": p["_trace_id"], "action": "refund", "refund_request": refund_request})
         v = call(firewall, "POST", "/firewall/verify", "FIREWALL", json={"decision": d})
@@ -572,6 +669,65 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
         if v["verdict"] != "allow":
             raise ServiceError("REFUND_NOT_ALLOWED", d.get("explanation_ka") or "Firewall-მა დაბრუნება არ დაუშვა",
                                "Firewall blocked refund", status=403, details={"reasons": d.get("reasons")})
+        return d
+
+    def store_refund(p: dict, req: RefundRequest, bg: BackgroundTasks) -> dict:
+        """ნამდვილი მაღაზია: დაბრუნებას მაღაზია ასრულებს თავისი წესით (მიტანამდე გაუქმება, მერე მოთხოვნა)."""
+        account = (req.checkout or {}).get("account")
+        if not account:
+            raise ServiceError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.",
+                               "Store session missing", status=409)
+        if p["status"] not in ("captured", "partially_refunded", "pay_on_delivery"):
+            raise ServiceError("REFUND_NOT_ALLOWED", "ამ გადახდის დაბრუნება ახლა შეუძლებელია",
+                               f"Payment status is {p['status']}", status=409)
+        paid = p["status"] != "pay_on_delivery"  # კურიერთან: ჩვენით ფული არ გასულა, Firewall-ის ჩანაწერიც არ არის
+        remaining = p["amount"]["amount_minor"] - p["refunded"]
+        if paid and int(req.amount.get("amount_minor", 0)) != remaining:
+            raise ServiceError("PARTIAL_REFUND_UNSUPPORTED", "ამ მაღაზიაში თანხა მთლიან შეკვეთაზე ბრუნდება "
+                               f"({remaining / 100:g}₾). ნაწილობრივ დაბრუნებას მაღაზიის საიტზე ნივთების არჩევით მოითხოვ.",
+                               "Store refunds whole orders", status=409)
+        decision_id = firewall_refund(p, req)["decision_id"] if paid else None
+        mid = p["provider"]["merchant_id"]
+        reason = REFUND_REASONS_KA.get(req.reason_code or "", "მყიდველმა თანხის დაბრუნება მოითხოვა")
+        try:
+            kind, order = StoreCheckout(stores[mid]).refund(account, p["provider"]["store_order_id"],
+                                                            f"{reason} (Agent Guard)")
+        except CheckoutError as exc:
+            raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
+        with lock:
+            if kind == "cancelled" and paid:
+                p["refunded"] += remaining
+                p["status"] = "refunded"
+                later(bg, notify_firewall, "payment.refunded", p, {**p["amount"], "amount_minor": remaining})
+                audit_event(bg, "payment.refunded", p, f"შეკვეთა გაუქმდა მაღაზიაში, დაბრუნდა {remaining / 100:g}₾")
+                status = "refunded"
+            elif kind == "cancelled":
+                p["status"] = "cancelled"
+                audit_event(bg, "payment.cancelled", p, "შეკვეთა (კურიერთან გადახდით) გაუქმდა მაღაზიაში")
+                status = "cancelled"
+            else:
+                p["store_refund"] = "requested"
+                audit_event(bg, "payment.refund_requested", p, f"მაღაზიას გაეგზავნა დაბრუნების მოთხოვნა: {reason}")
+                status = "refund_requested"
+        return {"refund_id": new_id("rf"), "payment_id": p["payment_id"], "status": status,
+                "payment_status": p["status"], "amount": req.amount, "decision_id": decision_id,
+                "store_order": store_order_view(order),
+                "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]}}
+
+    @app.post("/refunds")
+    def refund(req: RefundRequest, bg: BackgroundTasks) -> dict:
+        p = payments.get(req.payment_id)
+        if p is None:
+            raise ServiceError("NOT_FOUND", "გადახდა ვერ მოიძებნა", f"{req.payment_id} not found", status=404)
+        if (p.get("provider") or {}).get("mode") == "merchant":
+            return store_refund(p, req, bg)
+        refresh_payment(p, bg)
+        if p["status"] not in ("captured", "partially_refunded"):
+            raise ServiceError("REFUND_NOT_ALLOWED", "ამ გადახდის დაბრუნება ახლა შეუძლებელია",
+                               f"Payment status is {p['status']}", status=409)
+        if req.amount.get("currency") != p["amount"]["currency"]:
+            raise ServiceError("CURRENCY_MISMATCH", "ვალუტა არ ემთხვევა", "Currency mismatch", status=409)
+        d = firewall_refund(p, req)
         amount_minor = int(req.amount["amount_minor"])
         try:
             s = prov.cancel(p["provider"]["pay_id"], amount_minor)

@@ -93,11 +93,21 @@ def describe(e: dict) -> Line | None:
             return Line("💳", f"ბანკის გვერდზე დასადასტურებელია {gel(hold.get('amount'))}", "warn")
         return Line("💳", f"ბარათზე დაიბლოკა {gel(hold.get('amount'))} (ჩამოიჭრება მხოლოდ ყიდვისას)", "ok")
     if kind == "refund":
+        if e.get("status") == "refund_requested":
+            return Line("↩️", f"მაღაზიას გაეგზავნა თანხის დაბრუნების მოთხოვნა ({gel(e.get('amount_minor'))})", "ok")
+        if e.get("status") == "cancelled":
+            return Line("↩️", "შეკვეთა მაღაზიაში გაუქმდა", "ok")
         return Line("↩️", f"Firewall-მა დაუშვა, ბარათზე ბრუნდება {gel(e.get('amount_minor'))}", "ok")
+    if kind == "order_status":
+        return Line("📦", f"შეკვეთის სტატუსი მაღაზიაში: {STORE_STATUS_KA.get(e.get('status'), e.get('status'))}", "ok")
     if kind == "payment_human":
         return Line("🙋", "თქვენ დაადასტურეთ გადახდა" if e.get("approve") else "თქვენ უარყავით გადახდა",
                     "ok" if e.get("approve") else "warn")
     return None
+
+
+STORE_STATUS_KA = {"awaiting_payment": "გადახდის მოლოდინში", "new": "მიღებულია", "confirmed": "დადასტურებულია",
+                   "delivering": "გზაშია", "delivered": "მიტანილია", "cancelled": "გაუქმებულია"}
 
 
 def lines(events: list[dict]) -> list[Line]:

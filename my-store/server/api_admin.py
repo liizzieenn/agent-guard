@@ -48,7 +48,7 @@ def update_order(order_id: int, body: OrderStatusBody, request: Request, db: sql
         raise HTTPException(409, "გაუქმებული შეკვეთის სტატუსი აღარ იცვლება.")
     if body.status == "cancelled":
         try:
-            cancel_order(db, request.app.state.payment_provider, order, by_admin=True)
+            cancel_order(db, request.app.state.payment_provider, order, by_admin=True, solana=request.app.state.solana)
         except OrderError as exc:
             raise HTTPException(exc.status_code, str(exc)) from exc
     else:
@@ -92,7 +92,8 @@ def _refund_or_404(db: sqlite3.Connection, refund_id: int) -> sqlite3.Row:
 def approve_refund(refund_id: int, body: RefundDecision, request: Request, db: sqlite3.Connection = Depends(get_db)):
     refund = _refund_or_404(db, refund_id)
     try:
-        complete_refund_request(db, request.app.state.payment_provider, refund, body.note.strip())
+        complete_refund_request(db, request.app.state.payment_provider, refund, body.note.strip(),
+                                request.app.state.solana)
     except OrderError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
     return {"refund": serialize_refund(_refund_or_404(db, refund_id))}
@@ -139,6 +140,9 @@ class StoreSettingsBody(BaseModel):
     free_delivery_from: float = Field(default=0, ge=0, le=100000)
     subscription_enabled: bool = True
     subscription_price: float = Field(gt=0, le=1000)
+    delivery_days: Optional[int] = Field(default=None, ge=0, le=60)
+    solana_enabled: Optional[bool] = None
+    solana_lamports_per_gel: Optional[int] = Field(default=None, ge=1, le=1_000_000_000)
 
 
 def _settings_response(db: sqlite3.Connection) -> dict:
@@ -158,6 +162,10 @@ def save_settings(body: StoreSettingsBody, db: sqlite3.Connection = Depends(get_
         "free_delivery_from_minor": round(body.free_delivery_from * 100),
         "subscription_enabled": body.subscription_enabled,
         "subscription_price_minor": round(body.subscription_price * 100),
+        **({"delivery_days": body.delivery_days} if body.delivery_days is not None else {}),
+        **({"solana_enabled": body.solana_enabled} if body.solana_enabled is not None else {}),
+        **({"solana_lamports_per_gel": body.solana_lamports_per_gel}
+           if body.solana_lamports_per_gel is not None else {}),
     })
     return _settings_response(db)
 
@@ -180,6 +188,15 @@ def save_seller(body: SellerBody, db: sqlite3.Connection = Depends(get_db)):
     values["seller_iban"] = values["seller_iban"].replace(" ", "").upper()
     update_store_settings(db, {key: values[key] for key in SELLER_FIELDS})
     return _settings_response(db)
+
+
+@router.get("/solana")
+def solana_wallet_info(request: Request):
+    """მაღაზიის devnet საფულე: მისამართი (რეესტრისთვის) და ბალანსი (დაბრუნების საკომისიოსთვის)."""
+    sol = request.app.state.solana
+    balance = sol.balance()
+    return {"address": sol.address, "balance_lamports": balance, "network": "devnet",
+            "explorer_url": f"https://explorer.solana.com/address/{sol.address}?cluster=devnet"}
 
 
 @router.get("/subscriptions")

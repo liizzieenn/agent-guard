@@ -60,7 +60,7 @@ def serialize_order(db: sqlite3.Connection, order: sqlite3.Row, refund_window_da
         } for item in items],
         "refund_requests": [serialize_refund(row) for row in refunds],
         "can_cancel": order["status"] in USER_CANCELLABLE,
-        "can_pay": order["status"] == "awaiting_payment",
+        "can_pay": order["status"] == "awaiting_payment" and order["payment_method"] == "card",
         "can_request_refund": can_request_refund(order, refunds, refund_window_days),
         "refund_deadline": refund_deadline(order, refund_window_days),
     }
@@ -103,8 +103,9 @@ def create_order(db: sqlite3.Connection, *, user_id: int, lines: List[PricedLine
     discount = sum(line.discount_minor for line in lines)
     total = subtotal - discount + delivery_fee_minor
     ts = now_iso()
-    status = "awaiting_payment" if payment_method == "card" else "new"
-    payment_status = "pending" if payment_method == "card" else "unpaid"
+    prepaid = payment_method in ("card", "solana")
+    status = "awaiting_payment" if prepaid else "new"
+    payment_status = "pending" if prepaid else "unpaid"
     with transaction(db):
         number = db.execute("SELECT COALESCE(MAX(number), 1000) + 1 FROM orders").fetchone()[0]
         order_id = db.execute(
@@ -129,8 +130,8 @@ def create_order(db: sqlite3.Connection, *, user_id: int, lines: List[PricedLine
 
 def start_card_payment(db: sqlite3.Connection, provider, order: sqlite3.Row, public_url: str) -> str:
     """ქმნის ბანკში გადახდას და აბრუნებს ბანკის გვერდის მისამართს."""
-    if order["status"] != "awaiting_payment":
-        raise OrderError("ეს შეკვეთა გადახდას აღარ საჭიროებს.")
+    if order["status"] != "awaiting_payment" or order["payment_method"] != "card":
+        raise OrderError("ეს შეკვეთა ბარათით გადახდას აღარ საჭიროებს.")
     try:
         result = provider.create(
             reference=f"order-{order['number']}", title=f"Order {order['number']}",
@@ -178,6 +179,31 @@ def sync_payment(db: sqlite3.Connection, provider, pay_id: str) -> Optional[int]
     return payment["order_id"]
 
 
+def confirm_solana_payment(db: sqlite3.Connection, solana, order: sqlite3.Row, signature: str,
+                           lamports_per_gel: int) -> None:
+    """Solana devnet: მყიდველის ტრანზაქციის შემოწმება ქსელში და შეკვეთის გადახდილად მონიშვნა."""
+    from .solana_pay import SolanaPayError, lamports_for, memo_for
+    if order["payment_method"] != "solana" or order["status"] != "awaiting_payment":
+        raise OrderError("ეს შეკვეთა Solana-თი გადახდას არ ელოდება.", 409)
+    signature = signature.strip()
+    if db.execute("SELECT 1 FROM payments WHERE pay_id = ?", (signature,)).fetchone():
+        raise OrderError("ეს ტრანზაქცია უკვე გამოყენებულია.", 409)
+    expected = lamports_for(order["total_minor"], lamports_per_gel)
+    try:
+        paid = solana.verify_payment(signature, lamports=expected, memo=memo_for(order["number"]))
+    except SolanaPayError as exc:
+        raise OrderError(str(exc), 422) from exc
+    ts = now_iso()
+    with transaction(db):
+        changed = db.execute("UPDATE orders SET status = 'new', payment_status = 'paid', updated_at = ?"
+                             " WHERE id = ? AND status = 'awaiting_payment'", (ts, order["id"])).rowcount
+        if not changed:
+            raise OrderError("ეს შეკვეთა უკვე გადახდილია.", 409)
+        db.execute("INSERT INTO payments (order_id, provider, pay_id, amount_minor, status, payer, lamports,"
+                   " created_at, updated_at) VALUES (?, 'solana', ?, ?, 'Succeeded', ?, ?, ?, ?)",
+                   (order["id"], signature, order["total_minor"], paid["from"], paid["lamports"], ts, ts))
+
+
 def refresh_pending_payment(db: sqlite3.Connection, provider, order: sqlite3.Row) -> sqlite3.Row:
     """თუ ბანკის callback ჯერ არ მოსულა (მაგ. ლოკალურ სერვერზე), სტატუსს თავად ვკითხულობთ."""
     if order["status"] != "awaiting_payment":
@@ -197,7 +223,7 @@ def _paid_payment(db: sqlite3.Connection, order_id: int) -> Optional[sqlite3.Row
         " ORDER BY id DESC LIMIT 1", (order_id,)).fetchone()
 
 
-def return_money(db: sqlite3.Connection, provider, order: sqlite3.Row, amount_minor: int) -> None:
+def return_money(db: sqlite3.Connection, provider, order: sqlite3.Row, amount_minor: int, solana=None) -> None:
     """ბარათზე: TBC cancel. ნაღდზე: თანხას კურიერი/ოპერატორი აბრუნებს ხელით, აქ მხოლოდ ვინიშნავთ.
     ბანკს ტრანზაქციის გარეთ ვიძახებთ, რომ ბაზა ქსელის ლოდინში არ დაიბლოკოს."""
     if amount_minor <= 0:
@@ -206,7 +232,20 @@ def return_money(db: sqlite3.Connection, provider, order: sqlite3.Row, amount_mi
     if amount_minor > remaining:
         raise OrderError("დასაბრუნებელი თანხა აღემატება გადახდილს.")
     ts = now_iso()
-    if order["payment_method"] == "card":
+    if order["payment_method"] == "solana":
+        from .solana_pay import SolanaPayError
+        payment = _paid_payment(db, order["id"])
+        if payment is None or not solana:
+            raise OrderError("გადახდილი ტრანზაქცია ვერ მოიძებნა.")
+        lamports = payment["lamports"] * amount_minor // payment["amount_minor"]
+        try:
+            solana.refund(payment["payer"], lamports, f"yvelaferi:refund:{order['number']}:{payment['pay_id'][:16]}")
+        except SolanaPayError as exc:
+            raise OrderError(f"Solana-ზე თანხის დაბრუნება ვერ მოხერხდა: {exc}", 502) from exc
+        full = order["refunded_minor"] + amount_minor >= order["total_minor"]
+        db.execute("UPDATE payments SET status = ?, updated_at = ? WHERE id = ?",
+                   ("Returned" if full else "PartialReturned", ts, payment["id"]))
+    elif order["payment_method"] == "card":
         payment = _paid_payment(db, order["id"])
         if payment is None:
             raise OrderError("გადახდილი ტრანზაქცია ვერ მოიძებნა.")
@@ -222,7 +261,7 @@ def return_money(db: sqlite3.Connection, provider, order: sqlite3.Row, amount_mi
                (refunded, payment_status, ts, order["id"]))
 
 
-def cancel_order(db: sqlite3.Connection, provider, order: sqlite3.Row, *, by_admin: bool) -> None:
+def cancel_order(db: sqlite3.Connection, provider, order: sqlite3.Row, *, by_admin: bool, solana=None) -> None:
     allowed = ORDER_STATUSES[:-1] if by_admin else USER_CANCELLABLE
     previous_status = order["status"]
     placeholders = ",".join("?" for _ in allowed)
@@ -231,9 +270,10 @@ def cancel_order(db: sqlite3.Connection, provider, order: sqlite3.Row, *, by_adm
                          (now_iso(), order["id"], *allowed)).rowcount
     if not changed:
         raise OrderError("ამ ეტაპზე შეკვეთის გაუქმება აღარ შეიძლება. მოითხოვე თანხის დაბრუნება მიღების შემდეგ.")
-    if order["payment_status"] in ("paid", "partially_refunded") and (order["payment_method"] == "card" or by_admin):
+    if order["payment_status"] in ("paid", "partially_refunded") and (order["payment_method"] in ("card", "solana")
+                                                                      or by_admin):
         try:
-            return_money(db, provider, order, order["total_minor"] - order["refunded_minor"])
+            return_money(db, provider, order, order["total_minor"] - order["refunded_minor"], solana)
         except OrderError:
             db.execute("UPDATE orders SET status = ? WHERE id = ?", (previous_status, order["id"]))
             raise
@@ -269,7 +309,8 @@ def refund_amount_for_items(db: sqlite3.Connection, order: sqlite3.Row, requeste
     return lines
 
 
-def complete_refund_request(db: sqlite3.Connection, provider, refund: sqlite3.Row, admin_note: str) -> None:
+def complete_refund_request(db: sqlite3.Connection, provider, refund: sqlite3.Row, admin_note: str,
+                            solana=None) -> None:
     """ადმინის დადასტურება: ჯერ ვნიშნავთ "processing", რომ ორჯერ არ დაბრუნდეს, მერე ბანკი, მერე დასრულება."""
     ts = now_iso()
     changed = db.execute("UPDATE refund_requests SET status = 'processing' WHERE id = ? AND status = 'requested'",
@@ -278,7 +319,7 @@ def complete_refund_request(db: sqlite3.Connection, provider, refund: sqlite3.Ro
         raise OrderError("ეს მოთხოვნა უკვე დამუშავებულია.", 409)
     order = get_order(db, refund["order_id"])
     try:
-        return_money(db, provider, order, refund["amount_minor"])  # ბანკის გამოძახება ტრანზაქციის გარეთ
+        return_money(db, provider, order, refund["amount_minor"], solana)  # ბანკის გამოძახება ტრანზაქციის გარეთ
     except OrderError as exc:
         db.execute("UPDATE refund_requests SET status = 'requested', error = ? WHERE id = ?",
                    (str(exc), refund["id"]))

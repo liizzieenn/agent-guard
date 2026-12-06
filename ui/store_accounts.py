@@ -130,3 +130,43 @@ def unlink(user_id: str, merchant_id: str) -> bool:
     with db.connect() as conn:
         return conn.execute("DELETE FROM store_accounts WHERE user_id = ? AND merchant_id = ?",
                             (user_id, merchant_id)).rowcount > 0
+
+
+# ---------- ⭐ გამოწერა (ყოველთვიური გადახდა: მხოლოდ მომხმარებლის ღილაკით, აგენტი მას ვერ იწყებს) ----------
+
+def _store_call(user_id: str, merchant_id: str, method: str, url: str) -> dict:
+    token = tokens(user_id).get(merchant_id)
+    if not token:
+        raise StoreAccountError("მაღაზიის ანგარიში დაკავშირებული არ არის.")
+    try:
+        with site_client(merchant_id) as c:
+            r = c.request(method, url, headers={"Cookie": f"{SESSION_COOKIE}={token}"})
+    except httpx.HTTPError:
+        raise StoreAccountError(f"„{merchant_name(merchant_id)}“ არ პასუხობს. სცადეთ ცოტა ხანში.") from None
+    if r.status_code == 401:
+        raise StoreAccountError("მაღაზიის სესია ამოიწურა. გათიშეთ და ხელახლა დააკავშირეთ.")
+    if r.status_code >= 400:
+        try:
+            detail = r.json().get("detail")
+        except ValueError:
+            detail = None
+        raise StoreAccountError(detail or f"მაღაზიამ უარი თქვა ({r.status_code}).")
+    return r.json()
+
+
+def membership(user_id: str, merchant_id: str) -> dict | None:
+    """გამოწერის სტატუსი მაღაზიიდან; None, თუ მაღაზია არ პასუხობს."""
+    try:
+        return _store_call(user_id, merchant_id, "GET", "/api/subscription")["subscription"]
+    except StoreAccountError:
+        return None
+
+
+def start_membership(user_id: str, merchant_id: str) -> str:
+    """გამოწერის დაწყება მომხმარებლის სახელით → მაღაზიის ბანკის გვერდის ბმული (იქ ბარათს თვითონ შეიყვანს)."""
+    return _store_call(user_id, merchant_id, "POST", "/api/subscription")["payment_url"]
+
+
+def cancel_membership(user_id: str, merchant_id: str) -> dict:
+    """ავტომატური განახლების გაჩერება (გადახდილი თვე ბოლომდე მოქმედებს)."""
+    return _store_call(user_id, merchant_id, "POST", "/api/subscription/cancel")["subscription"]
