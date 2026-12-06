@@ -21,37 +21,26 @@ class DemoScenario:
 
 
 DEMO_SCENARIOS: dict[str, DemoScenario] = {
-    "coffee": DemoScenario("ყავა", "მეხსიერება", (
-        ("user", "პირველი შეკვეთა", "ჩემი სტანდარტული ყავა დაიმახსოვრე: არაბიკა, 250 გ, მაქს. 20₾."),
-        ("assistant", "AI აგენტი", "დავიმახსოვრე როგორც შენი სტანდარტული არჩევანი."),
-        ("user", "შემდეგი შეკვეთა", "ჩემი ჩვეულებრივი ყავა მინდა."),
-        ("assistant", "AI აგენტი", "მახსოვს: არაბიკა, 250 გ, მაქს. 20₾. ძებნას ჯერ არ ვიწყებ."),
-        ("intent", "ერთი დასტური ძებნამდე",
-         "არაბიკა, 250 გ · მაქს. 20₾ · ნინო ბერიძე · 599 00 00 00 · თბილისი, რუსთაველის გამზირი 12."),
-        ("user", "თქვენ", "ვადასტურებ ამ მიზანს."),
-        ("offer", "შედარება", "ახლა ვადარებ საბოლოო ფასს, მიტანასა და აქციებს — დამატებითი ზოგადი დასტურის გარეშე."),
+    "coffee": DemoScenario("დილის ყავა", "შენახული გეგმა", (
+        ("user", "შენ", "ჩქარაში კაპუჩინო მომიძებნე. ვაკეში მიტანა რამდენ ხანს დასჭირდება?"),
+        ("offer", "მაღაზიის პასუხი", "აგენტი ჩქარას კატალოგში ეძებს კაპუჩინოს და გაჩვენებს მიტანის სავარაუდო დროს, თუ მაღაზია აბრუნებს."),
+        ("user", "შენ", "შეინახე გეგმა: ერთი კაპუჩინო ყოველ დილით, 09:00-ზე."),
+        ("assistant", "Agent Guard", "გეგმა შენახულია. დილის 9-ზე შეკვეთა ავტომატურად არ გაიგზავნება და თანხა არ ჩამოიჭრება."),
+        ("intent", "დღევანდელი შეკვეთა", "ერთი საცდელი შეკვეთისთვის გადაამოწმე მისამართი, მიტანის ფასი და სრული ჯამი, შემდეგ დაადასტურე."),
     )),
-    "clothing": DemoScenario("ქურთუკი", "ინტეგრირებული მაგალითი", (
-        ("user", "თქვენ", "ბავშვისთვის ქურთუკი მინდა, ზომა 128."),
-        ("assistant", "AI აგენტი", "რა ბიუჯეტით? მიტანისთვის მომწერეთ სახელი, გვარი, ნომერი და მისამართი."),
-        ("user", "თქვენ", "250₾-მდე · ნინო ბერიძე · 599 00 00 00 · თბილისი, რუსთაველის გამზირი 12."),
-        ("intent", "ერთი დასტური ძებნამდე",
-         "ქურთუკი, ზომა 128 · მაქსიმუმ 250₾ · ნინო ბერიძე · 599 00 00 00 · თბილისი, რუსთაველის გამზირი 12."),
-        ("user", "თქვენ", "ამ მიზანს ვადასტურებ."),
-        ("assistant", "AI აგენტი", "ვადარებ ფასს, მიტანასა და შეფასებებს; ოფიციალურ აქციებსაც ვამოწმებ."),
-        ("offer", "შედარება", "ქურთუკი 239₾. ნაკრების აქცია სხვა ნივთს ამატებს — მას თქვენი ცალკე არჩევანის გარეშე არ დავამატებ."),
+    "refund": DemoScenario("რეფანდი", "სატესტო ბარათი", (
+        ("user", "შენ", "„ყველაფერში“ გადახდილი შეკვეთის თანხა დამიბრუნე."),
+        ("assistant", "Agent Guard", "გახსენი იმ შეკვეთის ქვითარი და აირჩიე „თანხის დაბრუნების მოთხოვნა“."),
+        ("intent", "რას ამოწმებს მაღაზია", "გაგზავნამდე დასაშვებ შეკვეთაზე შეიძლება თანხა სრულად დაბრუნდეს. ჩაბარებულ შეკვეთაზე გადაწყვეტილებას მაღაზია იღებს."),
+        ("offer", "რეფანდის სტატუსი", "მოთხოვნა ჯერ დაბრუნებას არ ნიშნავს. ჩაბარებულ შეკვეთაზე დამტკიცების შემდეგ დასაშვები ნივთის თანხა ბრუნდება, მიტანის საფასური კი არა."),
     )),
-    "subscription": DemoScenario("გამოწერები", "შენახული გეგმა", (
-        ("user", "თქვენ", "ყავის ყოველთვიური მიწოდება და მიტანის წევრობა მაინტერესებს."),
-        ("assistant", "AI აგენტი", "ეს ორი გეგმაა: პროდუქტის პერიოდული მიწოდება და მაღაზიის წევრობა. "
-                                    "მაღაზიაში ვერც გავააქტიურებ და თანხას ვერ ჩამოგაჭრით."),
-        ("user", "თქვენ", "ჩაიწერე: ყავა 20₾ თვეში, წევრობა 9.99₾ თვეში; ჯერ მხოლოდ ჩანაწერი."),
-        ("assistant", "AI აგენტი", "ორივე გეგმას Agent Guard-ში შევინახავ — ეს არ ჩართავს მიწოდებას ან უფასო მიტანას."),
-        ("user", "თქვენ", "კი, შეინახე."),
-        ("offer", "შენახული ჩანაწერი", "გეგმები შენახულია. მაღაზიაში არც გამოწერა გააქტიურებულა და არც თანხა ჩამოგჭრიათ."),
+    "solana": DemoScenario("Solana Devnet", "სატესტო ქსელი", (
+        ("user", "შენ", "ამ შეკვეთაზე Solana Devnet-ით გადახდა მინდა."),
+        ("assistant", "Agent Guard", "თუ შეკვეთა ამ მეთოდს უჭერს მხარს, გამოიყენე მიბმული Devnet საფულე. რეალური თანხა არ იხარჯება."),
+        ("intent", "გადახდის შემოწმება", "თუ საცდელი ბალანსი საკომისიოს ჩათვლით არ კმარა, გადახდა ვერ გაგრძელდება."),
+        ("offer", "გადახდის სტატუსი", "შეკვეთა გადახდილად მხოლოდ მას შემდეგ ინიშნება, რაც მაღაზია Devnet ტრანზაქციას გადაამოწმებს."),
     )),
 }
-
 
 def _landing_demo() -> None:
     playing = st.session_state.get("landing_demo_playing", True)
@@ -65,7 +54,6 @@ def _landing_demo() -> None:
         scenario_id = "coffee"
     scenario = DEMO_SCENARIOS[scenario_id]
 
-    md('<div id="try-demo"></div>')
     with st.container(key=f"landing_demo_{run}"):
         choices = st.columns(len(DEMO_SCENARIOS))
         for col, (key, option) in zip(choices, DEMO_SCENARIOS.items()):
@@ -85,7 +73,7 @@ def _landing_demo() -> None:
                 f'<div class="ag-demo-bubble">{esc(content)}</div></div>'
             )
         md(f'<div class="ag-landing-demo{paused}">'
-           '<div class="ag-landing-demo-head"><b>საუბრის დემო</b>'
+           '<div class="ag-landing-demo-head"><b>მაგალითი</b>'
            f'<span class="ag-landing-demo-status">{esc(scenario.status)}</span></div>'
            '<div class="ag-demo-conversation">' + "".join(messages) + "</div></div>")
         controls = st.columns(2)
@@ -98,12 +86,10 @@ def _landing_demo() -> None:
             st.session_state["landing_demo_run"] = run + 1
             st.rerun()
     md(
-        '<details class="ag-demo-disclosure"><summary>დემო საუბრია სიმულირებული</summary><p>'
-        "შესული მომხმარებლის პროდუქტის პრეფერენციები აგენტს შეუძლია დაიმახსოვროს. "
-        "სცენარში მითითებული ფასები მომხმარებლის მაგალითია და არა მაღაზიის შეთავაზება. გამოწერის გეგმები მხოლოდ "
-        "Agent Guard-ში ინახება — მაღაზიაში არ აქტიურდება და თანხას არ ჩამოჭრის. "
-        "დაბრუნების პირობას აგენტი მხოლოდ მაღაზიის მონაცემის არსებობისას ადასტურებს; ინვოისის ჩამოტვირთვა "
-        "შესაძლებელია, თუ მაღაზია მას გასცემს და ანგარიში დაკავშირებულია.</p></details>"
+        '<details class="ag-demo-disclosure"><summary>რა არის რეალური და რა არის სატესტო?</summary><p>'
+        "აქ ნაჩვენები დიალოგები საილუსტრაციოა. აგენტში საუბარი, მაღაზიის კატალოგში ძებნა და Firewall-ის "
+        "შემოწმება რეალურად მუშაობს. ბარათი, Solana Devnet და თანხის დაბრუნება სატესტოა. "
+        "დილის ყავის გეგმა ინახება, მაგრამ ავტომატურ შეკვეთას არ რთავს.</p></details>"
     )
 
 
@@ -116,6 +102,10 @@ def _btn(label: str, href: str, outline: bool = False, small: bool = False) -> s
 
 def _tag(text: str, icon_name: str = "shield-check") -> str:
     return f'<span class="ag-tag"><span class="chip">{icon(icon_name)}</span>{esc(text)}</span>'
+
+
+def _demo_path() -> str:
+    return "agent" if current_user() is not None else "login"
 
 
 def _header() -> None:
@@ -131,7 +121,7 @@ def _header() -> None:
         with dev:
             st.page_link("pages/developers.py", label="დეველოპერებისთვის")
         with try_col:
-            md('<a class="ag-landing-try" href="#try-demo" target="_self">სცადე დემო</a>')
+            md(f'<a class="ag-landing-try" href="{_demo_path()}" target="_self">სცადე დემო</a>')
         with login_col:
             if current_user() is None:
                 st.page_link(LOGIN_PAGE, label="შესვლა")
@@ -141,14 +131,13 @@ def _header() -> None:
 
 def _hero() -> None:
     """Axonix-ის hero: ტალღების ფონი, ტეგი, დიდი სათაური, ორი ღილაკი და ხელების ფოტო ქვემოთ."""
-    account_action = (_btn("გახსენი აგენტი", "agent", outline=True) if current_user() is not None
-                      else _btn("შესვლა", "login", outline=True))
     md('<section class="ag-lp-hero"><div class="ag-lp-hero-inner">'
        + _tag("Agent Guard · უსაფრთხო შოპინგი")
        + '<h1>შენ ადგენ წესებს. აგენტი ყიდულობს.</h1>'
        '<p>მიუთითე, რას ეძებ, რა ბიუჯეტი გაქვს და სად გინდა მიტანა. '
        'აგენტი ძებნას მხოლოდ შენი დასტურის შემდეგ იწყებს.</p>'
-       '<div class="ag-lp-actions">' + _btn("სცადე დემო", "#try-demo") + account_action
+       '<div class="ag-lp-actions">' + _btn("სცადე დემო", _demo_path())
+       + _btn("როგორ მუშაობს", "#how-it-works", outline=True)
        + '</div></div>'
        '<div class="ag-lp-hands"><img src="/app/static/img/hero-hands.png" alt="რობოტის და ადამიანის ხელები">'
        '<span class="ag-hand ag-hand--robot" aria-hidden="true"></span>'
@@ -195,23 +184,25 @@ def _ticker() -> None:
 
 
 STEPS = (
-    ("მიუთითე, რას ეძებ", "ჩაწერე პროდუქტი, მაქსიმალური ბიუჯეტი და მიტანის ადგილი.",
-     "არაბიკა · 250 გ · მაქს. 20 ₾"),
-    ("დაადასტურე მანდატი", "აგენტი შენს მოთხოვნას ყიდვის წესებად აწყობს. ძებნას მხოლოდ შენი დასტურის შემდეგ იწყებს.",
-     "მაგალითად: მიტანა თბილისში"),
-    ("შეადარე შეთავაზებები", "ნახე ფასი და მიტანის პირობები. კალათა და გადახდა შენს მანდატს ედარება.",
-     "შენი ბიუჯეტი და პირობები ძალაში რჩება"),
+    ("უთხარი, რა გინდა", "აგენტს ქართულად ელაპარაკები. ის დაკავშირებული მაღაზიის კატალოგში ეძებს და პასუხს მის მონაცემებზე აყრდნობს.",
+     "კაპუჩინო ვაკეში · ერთი ჭიქა"),
+    ("შეამოწმე შეკვეთის ჯამი", "მანდატში შენ ადგენ ყიდვის პირობებს. თუ ჯამი ლიმიტს აჭარბებს, Firewall გადახდას აჩერებს.",
+     "ნივთის ფასი + მიტანა"),
+    ("ნახე, რა ხდება შემდეგ", "დადასტურებულ სატესტო გადახდაზე ჩნდება ქვითარი. რეფანდის მოთხოვნა და თანხის დაბრუნება ცალკე სტატუსებია.",
+     "ქვითარი · რეფანდი"),
 )
 
+
 def _how_it_works() -> None:
-    """Axonix-ის „Process" სექცია: მარცხნივ ნაბიჯები, მარჯვნივ ინტერაქტიული დემო (ფოტოს ადგილას)."""
+    """Show the purchase flow beside illustrative, selectable conversations."""
+    md('<div id="how-it-works"></div>')
     with st.container(key="landing_how"):
         steps, demo = st.columns([1, 1.05], gap="large")
         with steps:
-            md('<section class="ag-landing-how">' + _tag("როგორ მუშაობს", "tag")
-               + '<h2>როგორ ყიდულობს აგენტი</h2>'
-               '<p class="ag-lp-sub">ერთი მაგალითი: ყავა გინდა, ბიუჯეტი კი 20 ₾ გაქვს. '
-               'ნახე, რა ხდება მოთხოვნიდან შეთავაზებამდე.</p><div class="ag-landing-steps">'
+            md('<section class="ag-landing-how">' + _tag("მაგალითები", "tag")
+               + '<h2>როგორ მუშაობს</h2>'
+               '<p class="ag-lp-sub">ნახე, როგორ ინახება დილის ყავის გეგმა, როგორ მოითხოვ რეფანდს და '
+               'როგორ დასტურდება Solana Devnet-ის გადახდა.</p><div class="ag-landing-steps">'
                + "".join(f'<article><span class="ag-step-index" aria-hidden="true">0{i}</span>'
                          f'<div><h3>{esc(t)}</h3><p>{esc(d)}</p><small>{esc(example)}</small></div></article>'
                          for i, (t, d, example) in enumerate(STEPS, 1))
@@ -252,7 +243,7 @@ def _faq() -> None:
                     f'<p>{esc(a)}</p></details>' for i, (q, a) in enumerate(FAQ))
     md('<section class="ag-lp-faq"><div class="ag-lp-faq-left">' + _tag("ხშირი კითხვები", "alert")
        + '<h2>კითხვები და პასუხები</h2><p class="ag-lp-sub">ის, რაც ყველაზე ხშირად გვეკითხებიან '
-       'Agent Guard-ზე.</p>' + _btn("სცადე დემო", "#try-demo") + '</div>'
+       'Agent Guard-ზე.</p>' + _btn("სცადე დემო", _demo_path()) + '</div>'
        f'<div class="ag-lp-faq-list">{items}</div></section>')
 
 
@@ -271,7 +262,7 @@ def _cta_and_footer() -> None:
        '<p>სავაჭრო აგენტი, რომელიც შენს მიერ დადასტურებულ წესებს მიჰყვება.</p></div>'
        '<div class="ag-lp-cols"><div><b>ბმულები</b><a href="security" target="_self">უსაფრთხოება</a>'
        '<a href="about" target="_self">ჩვენ შესახებ</a><a href="developers" target="_self">დეველოპერებისთვის</a></div>'
-       '<div><b>პროდუქტი</b><a href="#try-demo" target="_self">დემო</a>'
+       '<div><b>პროდუქტი</b><a href="#how-it-works" target="_self">როგორ მუშაობს</a>'
        f'<a href="security" target="_self">Firewall</a><a href="{account_path}" target="_self">{account_link}</a></div></div></div>'
        '<div class="ag-lp-footer-bottom"><span>© 2026 Agent Guard</span><span>სადემონსტრაციო ვერსია</span></div>'
        '</footer>')
