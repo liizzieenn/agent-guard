@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ka"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Guard</title>
+<style>
+:root{color-scheme:light dark;font:14px system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;padding:12px}
+h2{font-size:18px;margin:0 0 8px}p{margin:8px 0}#products{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+article{padding:12px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:14px;display:grid;gap:8px;align-content:start}
+img{width:100%;height:120px;object-fit:contain;background:white;border-radius:8px}strong{overflow-wrap:anywhere}
+.price{font-size:17px;font-weight:700}button{font:inherit;padding:8px;border:1px solid currentColor;border-radius:8px;cursor:pointer}
+</style>
+<h2>Agent Guard · ყველაფერი</h2><p id="note" role="status">კატალოგის ჩატვირთვა…</p><div id="products"></div>
+<script>
+const box = document.getElementById('products'), note = document.getElementById('note');
+const notify = (method, params) => parent.postMessage({jsonrpc:'2.0',method,params}, '*');
+function add(where, tag, text, css) { const el=document.createElement(tag); if(text) el.textContent=text; if(css) el.className=css; where.append(el); return el; }
+function render(payload) {
+  const data = payload?.structuredContent;
+  if (!data || !Array.isArray(data.items)) return;
+  box.replaceChildren();
+  note.textContent = data.note || 'კატალოგი ამჟამად მიუწვდომელია.';
+  for (const item of data.items.slice(0,6)) {
+    if (!/^MS-[1-9][0-9]{0,8}$/.test(item.sku)) continue;
+    const card=add(box,'article');
+    const photo=payload._meta?.photos?.[item.sku];
+    if (typeof photo==='string' && photo.length<180000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo)) {
+      const img=add(card,'img'); img.alt=''; img.src=photo;
+    }
+    add(card,'strong',item.title); add(card,'div',(item.price_minor/100).toFixed(2)+' ₾','price');
+    let target; try { target=new URL(item.checkout_url); } catch { continue; }
+    if (!(target.protocol==='https:' || (target.protocol==='http:' && ['127.0.0.1','localhost'].includes(target.hostname))) ||
+        target.username || target.password || target.pathname!=='/agent' || target.searchParams.get('plugin_sku')!==item.sku) continue;
+    const button=add(card,'button','Agent Guard-ში გაგრძელება');
+    button.onclick=()=> {
+      if(window.openai?.openExternal) window.openai.openExternal({href:target.href});
+      else parent.postMessage({jsonrpc:'2.0',id:2,method:'ui/open-link',params:{url:target.href}},'*');
+    };
+  }
+}
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+  if(event.data.id===1 && !event.data.error) notify('ui/notifications/initialized',{});
+  if (event.data.method==='ui/notifications/tool-result') render(event.data.params);
+});
+parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'Agent Guard',version:'0.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
+if(window.openai?.toolOutput) render({structuredContent:window.openai.toolOutput,_meta:window.openai.toolResponseMetadata});
+window.addEventListener('openai:set_globals',event=>{
+  const g=event.detail?.globals; if(g?.toolOutput) render({structuredContent:g.toolOutput,_meta:g.toolResponseMetadata});
+});
+</script>

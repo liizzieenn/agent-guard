@@ -128,6 +128,7 @@ def sign_out() -> None:
     auth.end_session(ss.get("token"))
     ss.user, ss.token = None, None
     ss.cookie_js = cookie_script(None)
+    ss.pop("agent_guard_plugin_sku", None)
     reset()
 
 
