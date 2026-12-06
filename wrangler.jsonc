@@ -1,0 +1,10 @@
+{
+  // Cloudflare (Workers Static Assets): „ყველაფრის“ საიტის სტატიკური ფრონტი (my-store/).
+  // ადრე wrangler საქაღალდეს თავად პოულობდა my-store/index.html-ით; გვერდს yvelaferi.html ჰქვია,
+  // ამიტომ საქაღალდე აქ პირდაპირაა მითითებული. Python სერვისები (API, აგენტი) აქ არ ეშვება: იხ. deploy/README.md.
+  "name": "agent-guard1",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./my-store"
+  }
+}
