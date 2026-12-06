@@ -117,3 +117,12 @@ def test_empty_food_search_checks_other_stores_and_shows_only_plain_result():
     assert reply == "თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
     guard.inspect.assert_not_called()
     guard.pay.assert_not_called()
+
+
+def test_agent_removes_checkout_policy_but_keeps_exact_product_seller():
+    offer = "„ყველაფერში“ ვიპოვე შავი ფეხსაცმელი 129 ₾-ად."
+    follow_up = "თუ გირჩევნიათ, სხვა ფერსაც მოვძებნი."
+    reply = chr(10).join(("შეკვეთას მხოლოდ „ყველაფრიდან“ ვამზადებ.", offer,
+                          "სხვა მაღაზიებს მხოლოდ ვადარებ.", follow_up))
+    agent = ShoppingAgent(Mock(), SimpleNamespace(ids=["store_main"]), llm=FakeLLM([reply]))
+    assert asyncio.run(agent.send(Session(), "ფეხსაცმელი მინდა")) == chr(10).join((offer, follow_up))

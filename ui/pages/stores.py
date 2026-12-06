@@ -64,7 +64,7 @@ def add_form(user_id: str) -> None:
 frame()
 me = require_user()
 page_header("store", "მაღაზიები",
-            "შეკვეთა შესაძლებელია „ყველაფრიდან“. დანარჩენი შეთავაზებები შეგიძლიათ შეადაროთ." if jury_mode()
+            "აქ შეგიძლია მართო მაღაზიები, რომლებსაც ძიებისას ვამოწმებთ." if jury_mode()
             else "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
 if flash := st.session_state.pop(FLASH, None):
     st.success(flash)

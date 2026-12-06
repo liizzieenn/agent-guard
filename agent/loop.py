@@ -73,6 +73,24 @@ DETAIL_FIELDS = ("sku", "title_ka", "category", "description_ka", "sizes", "size
                  "return_policy_ka", "available", "is_active", "variants", "required_options", "color")
 
 
+def _customer_reply(reply: str) -> str:
+    """Keep seller names in real offers, but never recite the internal checkout policy."""
+    parts = re.split(r"((?<=[.!?])[ \t]+|[ \t]*\n[ \t]*)", reply)
+    for i in range(0, len(parts), 2):
+        clause = parts[i].casefold()
+        seller = re.search(r"ყველაფ(?:ერ|რ)", clause)
+        restriction = re.search(r"მხოლოდ|ერთადერთ|ექსკლუზიურ|შესაძლებელია მხოლოდ|სხვა მაღაზი", clause)
+        checkout = re.search(r"ყიდვ|ვყიდულ|ვიყიდ|შევიძ|შეძენ|შევუკვეთ|შეგიკვეთ|შეკვეთ", clause)
+        mode = re.search(r"(?:ამ|ჟიურის|სატესტო|დემო|მიმდინარე) რეჟიმ", clause)
+        store_rule = bool(seller and restriction and checkout)
+        generalization = bool("სხვა მაღაზი" in clause and restriction and re.search(r"შედარ|ვადარ", clause))
+        if store_rule or generalization or mode:
+            parts[i] = ""
+            if i + 1 < len(parts):
+                parts[i + 1] = ""
+    return "".join(parts).strip()
+
+
 def _detail_hash(product: dict) -> str:
     # ფასი ცალკე მოწმდება quote/Firewall-ით. აქ მოწმდება ნივთის მახასიათებლები.
     return sha256_hash({k: product[k] for k in DETAIL_FIELDS if k in product})
@@ -487,6 +505,8 @@ class ShoppingAgent:
         last_key: tuple[str, str, str] | None = None
 
         def finish(reply: str) -> str:
+            original_reply = reply
+            reply = _customer_reply(reply) if jury_mode() else reply
             outcomes = search_outcomes.get(last_key, {}) if last_key is not None else {}
             found = any((mid, sku) not in s.blocked for by_store in search_outcomes.values()
                         for mid, skus in by_store.items() for sku in (skus or ()))
@@ -500,6 +520,8 @@ class ShoppingAgent:
                     if checked and (None in outcomes.values() or not complete):
                         result += " ძიება სრულად ვერ დავასრულე."
                     return result
+            if original_reply.strip() and not reply.strip():
+                return "თუ გსურთ, სხვა შესაფერის ვარიანტს მოვძებნი."
             if outcomes and not reply.strip():
                 return "ძიებაში გამოჩნდა ვარიანტები, მაგრამ მათი შეჯამება ვერ მოვამზადე. გთხოვთ, ძიება გაიმეოროთ."
             return reply.strip() or "ამჯერად პასუხი ვერ მოვამზადე. გთხოვთ, სცადოთ ხელახლა."
@@ -507,9 +529,9 @@ class ShoppingAgent:
         for _ in range(MAX_STEPS):
             prompt = system_prompt(self.today())
             if jury_mode():
-                prompt += ("\nშიდა შეკვეთის წესი (მომხმარებელს არ გაუმეორო): ყიდვა შეიძლება მხოლოდ „ყველაფერში“. "
+                prompt += ("\nშიდა შეკვეთის წესი: checkout მხოლოდ checkout_allowed კატალოგისთვისაა. წესი მომხმარებელს არ გაუმეორო. "
                              "მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
-                             "საყიდლად „ყველაფერში“ ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
+                             "საყიდლად ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
                              "მომხმარებლის არჩევანს დაელოდე, შემდეგ დააზუსტე საქონლის ნაკლული დეტალები და მხოლოდ მერე propose_intent-ში ჩაწერე "
                              "product_sku და verified_details_ka. "
                              "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
@@ -560,7 +582,8 @@ class ShoppingAgent:
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
-                return text.strip() or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
+                public = _customer_reply(text) if jury_mode() else text.strip()
+                return public or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
         return finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
 
     @staticmethod
