@@ -137,6 +137,6 @@ def price_cart(conn: sqlite3.Connection, items: Iterable[dict], member: bool = F
         lines.append(PricedLine(
             product_id=product["id"], name=product["name"], unit_price_minor=product["price_minor"],
             quantity=quantity, discount_minor=discount,
-            promotion_title=(("⭐ " if promotion["members_only"] else "") + promotion["title"])
+            promotion_title=(("გამომწერებს: " if promotion["members_only"] else "") + promotion["title"])
             if promotion is not None else None))
     return lines

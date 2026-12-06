@@ -194,7 +194,7 @@ function promotionCardHtml(promotion) {
   return `
     <article class="order-card promotion-card" data-id="${promotion.id}">
       <header class="order-card-header">
-        <div><span class="promo-badge static ${promotion.members_only ? "member" : ""}">${promotion.members_only ? "⭐ " : ""}${escapeHtml(promotion.label)}</span> <strong>${escapeHtml(promotion.title)}</strong>
+        <div><span class="promo-badge static ${promotion.members_only ? "member" : ""}">${promotion.members_only ? "გამომწერებს: " : ""}${escapeHtml(promotion.label)}</span> <strong>${escapeHtml(promotion.title)}</strong>
           ${promotion.members_only ? '<small class="muted">მხოლოდ გამომწერებს</small>' : ""}</div>
         <span class="status-badge status-${stateClass}">${stateText}</span>
       </header>

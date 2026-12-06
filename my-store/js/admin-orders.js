@@ -90,7 +90,7 @@ function adminOrderCardHtml(order) {
           .join("")}</select>`;
   const items = order.items.map((item) => `
     <li><span>${item.quantity} × ${escapeHtml(item.name)}
-      ${item.promotion_title ? `<small class="discount">🎁 ${escapeHtml(item.promotion_title)}</small>` : ""}
+      ${item.promotion_title ? `<small class="discount">${escapeHtml(item.promotion_title)}</small>` : ""}
       ${item.refunded_quantity ? `<small class="muted">(${item.refunded_quantity} დაბრუნდა)</small>` : ""}</span>
       <span>${formatPrice(item.total_minor)}</span></li>`).join("");
   const openRefunds = order.refund_requests.filter((r) => r.status === "requested").length;
@@ -106,15 +106,15 @@ function adminOrderCardHtml(order) {
       </header>
 
       <div class="order-customer">
-        <b>👤 ${escapeHtml(order.customer.name)}</b>
-        <a href="tel:${escapeHtml(order.customer.phone)}">📞 ${escapeHtml(formatPhone(order.customer.phone))}</a>
+        <b>${escapeHtml(order.customer.name)}</b>
+        <a href="tel:${escapeHtml(order.customer.phone)}">${escapeHtml(formatPhone(order.customer.phone))}</a>
         <span class="muted small">ანგარიში #${account.id || "?"}: ${escapeHtml(account.email || formatPhone(account.phone) || "")}</span>
       </div>
 
       <div class="order-address">
-        <div>📍 <b>${escapeHtml(formatAddressLine(address))}</b></div>
-        ${address.details ? `<div>📝 ${escapeHtml(address.details)}</div>` : ""}
-        ${address.door_code ? `<div>🔑 კარის კოდი: <b>${escapeHtml(address.door_code)}</b></div>` : ""}
+        <div><b>${escapeHtml(formatAddressLine(address))}</b></div>
+        ${address.details ? `<div>${escapeHtml(address.details)}</div>` : ""}
+        ${address.door_code ? `<div>კარის კოდი: <b>${escapeHtml(address.door_code)}</b></div>` : ""}
         ${hasCoordinates(address) ? "" : '<div class="muted small">რუკაზე წერტილი არ არის მითითებული.</div>'}
       </div>
 
@@ -129,7 +129,7 @@ function adminOrderCardHtml(order) {
 
       <footer class="order-card-footer">
         <div>
-          ${order.member_order ? '<span class="promo-badge member static" title="შეკვეთისას გამომწერი იყო">⭐</span> ' : ""}
+          ${order.member_order ? '<span class="promo-badge member static" title="შეკვეთისას გამომწერი იყო">გამომწერი</span> ' : ""}
           ${order.discount_minor ? `<small class="discount">−${formatPrice(order.discount_minor)}</small> ` : ""}
           <small class="muted">მიტანა ${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : "უფასო"}</small>
           ${order.refunded_minor ? `<small class="muted">დაბრუნდა ${formatPrice(order.refunded_minor)}</small> ` : ""}
@@ -137,7 +137,7 @@ function adminOrderCardHtml(order) {
         </div>
         <div class="order-actions">
           <a class="small-button" href="${googleMapsLink(address)}" target="_blank" rel="noopener">Google Maps</a>
-          <a class="small-button" href="/api/orders/${order.id}/invoice" target="_blank" rel="noopener">🧾 ინვოისი</a>
+          <a class="small-button" href="/api/orders/${order.id}/invoice" target="_blank" rel="noopener">ინვოისი</a>
         </div>
       </footer>
     </article>`;
@@ -277,8 +277,8 @@ function refundCardHtml(refund) {
         <span class="status-badge refund-status-${refund.status}">${REFUND_STATUS_LABELS[refund.status] || refund.status}</span>
       </header>
       <div class="order-customer">
-        <b>👤 ${escapeHtml(refund.customer_name)}</b>
-        <a href="tel:${escapeHtml(refund.phone)}">📞 ${escapeHtml(formatPhone(refund.phone))}</a>
+        <b>${escapeHtml(refund.customer_name)}</b>
+        <a href="tel:${escapeHtml(refund.phone)}">${escapeHtml(formatPhone(refund.phone))}</a>
         <span>${PAYMENT_METHOD_LABELS[refund.payment_method]}</span>
       </div>
       <p>„${escapeHtml(refund.reason)}“</p>
@@ -330,7 +330,7 @@ async function loadCustomers() {
           <td>${escapeHtml(c.name)} ${c.role === "admin" ? '<span class="promo-badge static">ადმინი</span>' : ""}</td>
           <td>${escapeHtml(c.email || "—")}</td>
           <td>${escapeHtml(formatPhone(c.phone) || "—")}</td>
-          <td>${c.is_member ? `⭐ ${formatDate(c.subscription_until)}-მდე` : (c.subscription_status && c.subscription_status !== "pending" ? `<span class="muted">${SUBSCRIPTION_STATUS_LABELS[c.subscription_status]}</span>` : "—")}</td>
+          <td>${c.is_member ? `გამომწერი ${formatDate(c.subscription_until)}-მდე` : (c.subscription_status && c.subscription_status !== "pending" ? `<span class="muted">${SUBSCRIPTION_STATUS_LABELS[c.subscription_status]}</span>` : "—")}</td>
           <td>${c.orders_count}</td>
           <td>${formatPrice(c.spent_minor)}</td>
           <td>${formatDate(c.created_at)}</td>

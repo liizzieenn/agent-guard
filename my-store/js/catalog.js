@@ -14,7 +14,7 @@ async function loadCatalog() {
     $("solanaChoice").hidden = !methods.includes("solana");
     const memberLink = $("memberLink");
     memberLink.hidden = !(member || subscription.enabled);
-    memberLink.textContent = member ? "⭐ გამომწერი" : "⭐ გამოწერა";
+    memberLink.textContent = member ? "გამომწერი" : "გამოწერა";
     renderPromotionStrip(promotions);
   } catch (error) {
     $("productGrid").innerHTML = `<div class="empty">პროდუქტები ვერ ჩაიტვირთა: ${escapeHtml(error.message)}</div>`;
@@ -29,7 +29,7 @@ function renderPromotionStrip(promotions) {
   strip.hidden = !promotions.length;
   strip.innerHTML = promotions
     .map((p) => p.members_only
-      ? `<a class="promo-chip member" href="account.html#subscription"><b>⭐ ${escapeHtml(p.label)}</b> ${escapeHtml(p.title)}${p.title.includes("გამომწერ") ? "" : " <small>გამომწერებს</small>"}</a>`
+      ? `<a class="promo-chip member" href="account.html#subscription"><b>${escapeHtml(p.label)}</b> ${escapeHtml(p.title)}${p.title.includes("გამომწერ") ? "" : " <small>გამომწერებს</small>"}</a>`
       : `<span class="promo-chip"><b>${escapeHtml(p.label)}</b> ${escapeHtml(p.title)}</span>`)
     .join("");
 }

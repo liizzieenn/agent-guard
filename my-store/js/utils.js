@@ -23,7 +23,7 @@ const PAYMENT_STATUS_LABELS = {
   refunded: "თანხა დაბრუნდა",
 };
 
-const PAYMENT_METHOD_LABELS = { cash: "💵 კურიერთან", card: "💳 ბარათით ონლაინ", solana: "◎ Solana (devnet)" };
+const PAYMENT_METHOD_LABELS = { cash: "კურიერთან", card: "ბარათით ონლაინ", solana: "Solana (devnet)" };
 
 const SUBSCRIPTION_STATUS_LABELS = {
   pending: "გადახდის მოლოდინში",
@@ -130,25 +130,25 @@ function promotionBadgeHtml(product) {
   const promotion = product.promotion;
   const badges = [];
   if (promotion) {
-    const star = promotion.members_only ? "⭐ " : "";
+    const star = promotion.members_only ? "გამომწერებს: " : "";
     badges.push(`<span class="promo-badge ${promotion.members_only ? "member" : ""}" title="${escapeHtml(promotion.title)}">${star}${escapeHtml(promotion.label)}</span>`);
   }
   // არაგამომწერს ვაჩვენებთ, რას მიიღებდა გამოწერით
   const teaser = product.member_promotion;
   if (teaser) {
-    badges.push(`<span class="promo-badge member" title="გამომწერებისთვის: ${escapeHtml(teaser.title)}">⭐ ${escapeHtml(teaser.label)}</span>`);
+    badges.push(`<span class="promo-badge member" title="გამომწერებისთვის: ${escapeHtml(teaser.title)}">${escapeHtml(teaser.label)}</span>`);
   }
   return badges.length ? `<span class="badge-stack">${badges.join("")}</span>` : "";
 }
 
-// "⭐ გამომწერებს: 27 ₾" პროდუქტის ფანჯარაში
+// "გამომწერებს: 27 ₾" პროდუქტის ფანჯარაში
 function memberPriceHtml(product) {
   const teaser = product.member_promotion;
   if (!teaser) return "";
   const text = teaser.kind === "bundle"
     ? `${teaser.buy_quantity}+${teaser.free_quantity} აქცია`
     : formatPrice(teaser.unit_price_minor);
-  return `<a class="member-price" href="account.html#subscription">⭐ გამომწერებს: <b>${text}</b></a>`;
+  return `<a class="member-price" href="account.html#subscription">გამომწერებს: <b>${text}</b></a>`;
 }
 
 function statusBadgeHtml(status) {

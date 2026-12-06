@@ -1,4 +1,4 @@
-// ◎ Solana devnet-ით გადახდა (სატესტო ქსელი): მყიდველი SOL-ს თავისი საფულიდან აგზავნის მაღაზიის მისამართზე
+// Solana devnet-ით გადახდა (სატესტო ქსელი): მყიდველი SOL-ს თავისი საფულიდან აგზავნის მაღაზიის მისამართზე
 // memo-თი, მერე ტრანზაქციის signature-ს აქ ჩასვამს და მაღაზია მას ქსელში ამოწმებს.
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
@@ -11,12 +11,12 @@ function solanaPayHtml(order) {
   const sol = order.solana;
   if (!sol) return "";
   if (sol.signature) {
-    return `<p class="small">◎ გადახდილია Solana devnet-ზე · <a href="${escapeHtml(sol.explorer_url)}" target="_blank" rel="noopener">ტრანზაქცია</a></p>`;
+    return `<p class="small">გადახდილია Solana devnet-ზე · <a href="${escapeHtml(sol.explorer_url)}" target="_blank" rel="noopener">ტრანზაქცია</a></p>`;
   }
   if (order.status !== "awaiting_payment") return "";
   return `
     <div class="solana-pay" data-order="${order.id}">
-      <p><b>◎ გადაიხადე Solana devnet-ზე</b> <small class="muted">(სატესტო ქსელი, ნამდვილი ფული არ მოძრაობს)</small></p>
+      <p><b>გადაიხადე Solana devnet-ზე</b> <small class="muted">(სატესტო ქსელი, ნამდვილი ფული არ მოძრაობს)</small></p>
       <dl class="success-details">
         <dt>თანხა</dt><dd><b>${solanaAmountText(sol.lamports)}</b> <small class="muted">(${sol.lamports} lamports)</small></dd>
         <dt>მისამართი</dt><dd><code class="break">${escapeHtml(sol.wallet)}</code></dd>

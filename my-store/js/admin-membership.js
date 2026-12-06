@@ -45,7 +45,7 @@ $("sellerForm").addEventListener("submit", async (event) => {
   }
   try {
     fillSettingsForm((await api("/api/admin/settings/seller", { method: "PUT", body })).settings);
-    $("sellerSaved").textContent = "✓ შენახულია";
+    $("sellerSaved").textContent = "შენახულია";
   } catch (error) {
     $("sellerError").textContent = error.message;
   }
@@ -89,7 +89,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
   }
   try {
     fillSettingsForm((await api("/api/admin/settings", { method: "PUT", body })).settings);
-    $("settingsSaved").textContent = "✓ შენახულია";
+    $("settingsSaved").textContent = "შენახულია";
   } catch (error) {
     $("settingsError").textContent = error.message;
   }

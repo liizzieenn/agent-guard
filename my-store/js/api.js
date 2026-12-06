@@ -59,7 +59,7 @@ function renderAccountLink() {
   const link = $("accountLink");
   if (link) {
     const firstName = Session.user ? Session.user.name.split(" ")[0] : "";
-    link.textContent = Session.user ? `👤 ${firstName}` : "შესვლა";
+    link.textContent = Session.user ? `${firstName}` : "შესვლა";
     link.title = Session.user ? "ჩემი შეკვეთები" : "შესვლა / რეგისტრაცია";
   }
   const adminLink = $("adminLink");

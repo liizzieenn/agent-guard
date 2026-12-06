@@ -126,7 +126,7 @@ def create_app(settings: Optional[Settings] = None, payment_provider=None, solan
         raise HTTPException(404, "ასეთი მისამართი არ არსებობს.")
 
     # სტატიკური ფაილები: მხოლოდ საჯარო საქაღალდეები (server/, data/, .env გარედან არ ჩანს)
-    for folder in ("css", "js", "images"):
+    for folder in ("css", "js", "images", "fonts"):
         app.mount(f"/{folder}", StaticFiles(directory=STORE_DIR / folder), name=folder)
     app.mount("/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")
 

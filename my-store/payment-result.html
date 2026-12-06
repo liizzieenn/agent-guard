@@ -2,11 +2,10 @@
 <html lang="ka">
 <head>
 <meta charset="utf-8">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🛒%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 rx=%2224%22 fill=%22%23FF7A00%22/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>გადახდის შედეგი – ყველაფერი</title>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -15,7 +14,7 @@
 </header>
 <main class="page">
   <div class="card narrow-card success" id="paymentResult" aria-live="polite">
-    <div class="success-icon">⏳</div>
+    <div class="success-icon pending"></div>
     <h1>ვამოწმებთ გადახდას…</h1>
     <p class="muted">ბანკის პასუხს ველოდებით, რამდენიმე წამი.</p>
   </div>
@@ -29,10 +28,10 @@
   const orderId = params.get("order");
   const box = $("paymentResult");
   const show = (icon, title, text, actions) => {
-    box.innerHTML = `<div class="success-icon">${icon}</div><h1>${title}</h1><p>${text}</p><div class="order-actions center">${actions}</div>`;
+    box.innerHTML = `<div class="success-icon ${icon}"></div><h1>${title}</h1><p>${text}</p><div class="order-actions center">${actions}</div>`;
   };
   if (params.get("subscription")) return checkSubscription(show);
-  if (!orderId) return show("❓", "შეკვეთა ვერ მოიძებნა", "", '<a class="primary-button inline" href="index.html">მაღაზია</a>');
+  if (!orderId) return show("warn", "შეკვეთა ვერ მოიძებნა", "", '<a class="primary-button inline" href="index.html">მაღაზია</a>');
 
   for (let attempt = 0; attempt < 10; attempt++) {
     let order;
@@ -40,24 +39,24 @@
       order = (await api(`/api/orders/${encodeURIComponent(orderId)}`)).order;
     } catch (error) {
       if (error.status === 401) {
-        return show("🔒", "შედი ანგარიშზე", "შეკვეთის სანახავად შედი იმავე ანგარიშით.",
+        return show("warn", "შედი ანგარიშზე", "შეკვეთის სანახავად შედი იმავე ანგარიშით.",
           '<a class="primary-button inline" href="account.html">შესვლა</a>');
       }
-      return show("⚠️", "შეცდომა", escapeHtml(error.message), '<a class="primary-button inline" href="account.html">ჩემი შეკვეთები</a>');
+      return show("warn", "შეცდომა", escapeHtml(error.message), '<a class="primary-button inline" href="account.html">ჩემი შეკვეთები</a>');
     }
     if (order.payment_status === "paid") {
-      return show("✅", `შეკვეთა #${order.number} გადახდილია`,
+      return show("ok", `შეკვეთა #${order.number} გადახდილია`,
         `ჯამი ${formatPrice(order.total_minor)}. კურიერი დაგიკავშირდება ნომერზე <b>${escapeHtml(formatPhone(order.customer.phone))}</b>.`,
         '<a class="primary-button inline" href="account.html">ჩემი შეკვეთები</a><a class="secondary-button" href="index.html">მაღაზია</a>');
     }
     if (order.payment_status === "failed") {
-      return show("❌", "გადახდა ვერ შესრულდა",
+      return show("warn", "გადახდა ვერ შესრულდა",
         "თანხა არ ჩამოგეჭრა. შეგიძლია სცადო თავიდან ან აირჩიო სხვა ბარათი.",
         `<button class="primary-button inline" id="retryButton">თავიდან ცდა</button><a class="secondary-button" href="account.html">ჩემი შეკვეთები</a>`);
     }
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
-  show("⏳", "გადახდა ჯერ მუშავდება", "ბანკმა ჯერ არ დაგვიდასტურა. სტატუსი „ჩემს შეკვეთებში“ განახლდება.",
+  show("pending", "გადახდა ჯერ მუშავდება", "ბანკმა ჯერ არ დაგვიდასტურა. სტატუსი „ჩემს შეკვეთებში“ განახლდება.",
     '<a class="primary-button inline" href="account.html">ჩემი შეკვეთები</a>');
 })();
 
@@ -69,20 +68,20 @@ async function checkSubscription(show) {
     try {
       sub = (await api("/api/subscription")).subscription;
     } catch (error) {
-      return show("⚠️", "შეცდომა", escapeHtml(error.message), accountLink);
+      return show("warn", "შეცდომა", escapeHtml(error.message), accountLink);
     }
     if (sub.is_member) {
-      return show("⭐", "გამოწერა გააქტიურდა!",
-        `ახლა მიტანა უფასოა და ⭐ ფასდაკლებები შენია. შემდეგი გადახდა: ${formatDate(sub.current_period_end)}.`,
+      return show("ok", "გამოწერა გააქტიურდა!",
+        `ახლა მიტანა უფასოა და ფასდაკლებები შენია. შემდეგი გადახდა: ${formatDate(sub.current_period_end)}.`,
         '<a class="primary-button inline" href="index.html">დაიწყე ყიდვა</a><a class="secondary-button" href="account.html#subscription">ჩემი გამოწერა</a>');
     }
     if (sub.last_error) {
-      return show("❌", "გადახდა ვერ შესრულდა", "თანხა არ ჩამოგეჭრა. შეგიძლია სცადო თავიდან.",
+      return show("warn", "გადახდა ვერ შესრულდა", "თანხა არ ჩამოგეჭრა. შეგიძლია სცადო თავიდან.",
         `<button class="primary-button inline" id="retrySubscription">თავიდან ცდა</button>${accountLink}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
-  show("⏳", "გადახდა ჯერ მუშავდება", "ბანკმა ჯერ არ დაგვიდასტურა. სტატუსი „ჩემს ანგარიშზე“ განახლდება.", accountLink);
+  show("pending", "გადახდა ჯერ მუშავდება", "ბანკმა ჯერ არ დაგვიდასტურა. სტატუსი „ჩემს ანგარიშზე“ განახლდება.", accountLink);
 }
 
 document.addEventListener("click", async (event) => {
