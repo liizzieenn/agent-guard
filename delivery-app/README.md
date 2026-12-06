@@ -16,6 +16,7 @@
 - **ადმინი** (`/admin`): ყველა შეკვეთა, სტატუსის ხელით შეცვლა, ადგილის დაკეტვა ან გახსნა.
 
 ## გაშვება
+`scripts/run_all.sh` (Windows: `run_all.ps1`) ამ საიტსაც უშვებს. ცალკე გასაშვებად:
 ```bash
 cd delivery-app
 python -m uvicorn server.app:create_app --factory --port 8012

@@ -17,5 +17,17 @@ python -m merchants.server store_b &
 python -m merchants.server store_c &
 (cd my-store && python -m uvicorn server.app:create_app --factory --port 8000) &   # ანრის მაღაზია „ყველაფერი"
 python -m merchants.my_store &   # მისი connector ჩვენი აგენტისთვის (8104)
+(cd delivery-app && python -m uvicorn server.app:create_app --factory --port 8010) &   # „ჩქარა“: მიტანა და ტაქსი
+(cd crypto-shop && python -m uvicorn server.app:create_app --factory --port 8011) &    # კრიპტოს მაღაზია
 python -m streamlit run ui/app.py --server.port 8501 --server.headless true &
+sleep 3
+cat <<'URLS'
+
+  აგენტის UI     http://127.0.0.1:8501
+  ყველაფერი      http://127.0.0.1:8000   (ადმინი: /admin.html)
+  ჩქარა          http://127.0.0.1:8010   (ადმინი: /admin)
+  Crypto Shop    http://127.0.0.1:8011
+  Mandate/Firewall/Payment/Audit   http://127.0.0.1:8001-8004/docs
+  Ctrl+C აჩერებს ყველას.
+URLS
 wait

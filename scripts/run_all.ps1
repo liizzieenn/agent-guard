@@ -28,6 +28,8 @@ $services = @(
     @{ Name = "store_c";  Args = @("-m", "merchants.server", "store_c") },
     @{ Name = "my_store"; Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8000"); Dir = "my-store" },
     @{ Name = "store_main"; Args = @("-m", "merchants.my_store") },
+    @{ Name = "delivery"; Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8010"); Dir = "delivery-app" },
+    @{ Name = "crypto";   Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8011"); Dir = "crypto-shop" },
     @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.headless", "true") }
 )
 
@@ -50,6 +52,8 @@ try {
     Write-Host "Audit    http://127.0.0.1:8004/docs"
     Write-Host "Stores   http://127.0.0.1:8101/mcp  http://127.0.0.1:8102/mcp  http://127.0.0.1:8103/mcp"
     Write-Host "UI       http://127.0.0.1:8501"
+    Write-Host "Chqara   http://127.0.0.1:8010  (delivery + taxi, admin: /admin)"
+    Write-Host "Crypto   http://127.0.0.1:8011  (crypto-shop)"
     Write-Host "Logs in .\logs   Press Ctrl+C to stop."
     while ($true) {
         foreach ($p in $procs) {
