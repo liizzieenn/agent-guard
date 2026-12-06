@@ -95,6 +95,17 @@ VENUES = [
         ("ჰიგიენა", "ხელის ანტისეპტიკი", "100 მლ", 400),
         ("ვიტამინები", "ვიტამინი C", "20 ტაბლეტი", 1200),
         ("პირველადი დახმარება", "ლეიკოპლასტირი", "20 ცალი", 300)]),
+    ("დილის ფინჯანი", "cafe", "ყავა და დესერტი", "ვერა", "☕", 8, 500, 4.8, [
+        ("ყავა", "ესპრესო", "ერთმაგი", 450),
+        ("ყავა", "ამერიკანო", "300 მლ", 550),
+        ("ყავა", "კაპუჩინო", "300 მლ, რძით", 700),
+        ("ყავა", "ლატე", "400 მლ, რძით", 750),
+        ("ყავა", "ფლეთ უაითი", "250 მლ", 750),
+        ("ყავა", "ცივი ლატე", "400 მლ, ყინულით", 800),
+        ("სხვა სასმელი", "ცხელი შოკოლადი", "300 მლ", 700),
+        ("სხვა სასმელი", "ჩაი", "შავი ან მწვანე", 400),
+        ("დესერტი", "კრუასანი", "კარაქიანი", 500),
+        ("დესერტი", "ჩიზქეიქი", "1 ნაჭერი", 900)]),
     ("ყვავილების ეზო", "flowers", "ყვავილები", "მთაწმინდა", "💐", 15, 2000, 4.9, [
         ("თაიგულები", "ვარდების თაიგული", "11 ვარდი", 6500),
         ("თაიგულები", "ტიტების თაიგული", "15 ტიტა", 5500),
@@ -124,8 +135,7 @@ class Database:
         with self.connect() as c:
             c.executescript(SCHEMA)
             self._migrate(c)
-            if not c.execute("SELECT 1 FROM venues LIMIT 1").fetchone():
-                self._seed(c)
+            self._seed(c)
 
     @contextmanager
     def connect(self):
@@ -153,10 +163,16 @@ class Database:
 
     @staticmethod
     def _seed(c: sqlite3.Connection) -> None:
+        # ახალი ადგილი არსებულ ბაზასაც ემატება (სახელით ვამოწმებთ); მძღოლები მხოლოდ ცარიელ ბაზაში
+        have = {r["name"] for r in c.execute("SELECT name FROM venues")}
+        fresh = not have
         for name, kind, cuisine, district, emoji, prep, min_order, rating, menu in VENUES:
+            if name in have:
+                continue
             vid = c.execute("INSERT INTO venues (name, kind, cuisine, district, emoji, prep_minutes, min_order_minor, "
                             "rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                             (name, kind, cuisine, district, emoji, prep, min_order, rating)).lastrowid
             c.executemany("INSERT INTO menu_items (venue_id, section, name, description, price_minor) "
                           "VALUES (?, ?, ?, ?, ?)", [(vid, *m) for m in menu])
-        c.executemany("INSERT INTO drivers (name, car, plate, ride_class, rating) VALUES (?, ?, ?, ?, ?)", DRIVERS)
+        if fresh:
+            c.executemany("INSERT INTO drivers (name, car, plate, ride_class, rating) VALUES (?, ?, ?, ?, ?)", DRIVERS)

@@ -71,6 +71,13 @@ function showTab(tab) {
   if (tab === "orders") loadOrders();
 }
 
+// ლოგოზე დაჭერა: მთავარი გვერდი (მიტანა, ყველა ადგილი), კალათა რჩება
+byId("brandHome").onclick = (e) => {
+  e.preventDefault();
+  state.venue = null; state.kind = ""; state.q = ""; $("#search").value = "";
+  showTab("food"); loadVenues(); window.scrollTo({ top: 0 });
+};
+
 // ---------- უბნები ----------
 async function loadDistricts() {
   const { districts, centers } = await api("/api/districts");

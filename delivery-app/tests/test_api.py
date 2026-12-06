@@ -55,7 +55,7 @@ def test_auth_flow(app):
 def test_venues_search_and_eta(app):
     c = TestClient(app)
     all_ = c.get("/api/venues").json()["venues"]
-    assert len(all_) == 8 and {v["kind"] for v in all_} >= {"restaurant", "grocery", "pharmacy"}
+    assert len(all_) == 9 and {v["kind"] for v in all_} >= {"restaurant", "grocery", "pharmacy"}
     near = c.get("/api/venues", params={"q": "ხინკალი", "district": "ვაკე"}).json()["venues"][0]
     far = c.get("/api/venues", params={"q": "ხინკალი", "district": "გლდანი"}).json()["venues"][0]
     assert far["eta_minutes"] > near["eta_minutes"] and near["delivery_percent"] == 15
@@ -166,3 +166,25 @@ def test_old_database_is_migrated(tmp_path):
     assert {"customer_name", "house_number", "door_code", "lat"} <= cols
     ride_cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(rides)")}
     assert {"from_lat", "to_lng", "note"} <= ride_cols
+
+
+def test_cafe_sells_coffee(app):
+    c = TestClient(app)
+    cafe = c.get("/api/venues", params={"kind": "cafe"}).json()["venues"]
+    assert [v["name"] for v in cafe] == ["დილის ფინჯანი"]
+    assert c.get("/api/venues", params={"q": "კაპუჩინო"}).json()["venues"][0]["kind"] == "cafe"
+    menu = c.get(f"/api/venues/{cafe[0]['id']}").json()["menu"]
+    assert {"ესპრესო", "ლატე", "ამერიკანო"} <= {m["name"] for m in menu}
+
+
+def test_new_venue_added_to_existing_db(tmp_path):
+    path = str(tmp_path / "x.sqlite3")
+    app = create_app(Settings(db_path=path))
+    with app.state.db.connect() as c:
+        c.execute("DELETE FROM menu_items WHERE venue_id IN (SELECT id FROM venues WHERE kind = 'cafe')")
+        c.execute("DELETE FROM venues WHERE kind = 'cafe'")
+    app = create_app(Settings(db_path=path))
+    c = TestClient(app)
+    assert len(c.get("/api/venues", params={"kind": "cafe"}).json()["venues"]) == 1
+    with app.state.db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM drivers").fetchone()[0] == 6

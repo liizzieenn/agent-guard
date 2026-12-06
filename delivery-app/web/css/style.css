@@ -25,7 +25,7 @@ input, select, textarea { font: inherit; padding: 10px 12px; border: 1px solid v
 /* ზედა ზოლი */
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 24px; padding: 12px 28px;
        background: #fff; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.brand { font-size: 24px; font-weight: 800; color: var(--brand); letter-spacing: -.5px; }
+.brand { text-decoration: none; cursor: pointer; font-size: 24px; font-weight: 800; color: var(--brand); letter-spacing: -.5px; }
 .tabs { display: flex; gap: 6px; }
 .tabs button { background: transparent; color: var(--muted); font-weight: 600; }
 .tabs button.active { background: #e3f1ec; color: var(--brand-dark); }

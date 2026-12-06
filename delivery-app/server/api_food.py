@@ -13,7 +13,7 @@ from server.status import FOOD_CANCELLABLE, FOOD_FLOW, LABELS, advance
 
 router = APIRouter(prefix="/api")
 
-KINDS = {"restaurant": "რესტორნები", "bakery": "საცხობები", "grocery": "მარკეტები",
+KINDS = {"restaurant": "რესტორნები", "cafe": "კაფეები", "bakery": "საცხობები", "grocery": "მარკეტები",
          "pharmacy": "აფთიაქები", "flowers": "ყვავილები"}
 DELIVERY_PERCENT = 15  # მიტანის საფასური: შეკვეთის ღირებულების 15%, ყველა ადგილზე ერთნაირად
 
