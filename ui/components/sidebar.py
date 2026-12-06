@@ -1,13 +1,11 @@
 """მარცხენა ზოლი (მხოლოდ შესულს): ვინ არის შესული და გასვლა, „ახალი საუბარი", მისი საუბრების ისტორია
-ბაზიდან და სისტემის მდგომარეობის ერთი ხაზი. სტილი: styles/sidebar.css."""
+ბაზიდან. სტილი: styles/sidebar.css."""
 import streamlit as st
 
-from common import config
 from ui import history
-from ui.components.demo import demo_panel
 from ui.format import tbilisi_time
 from ui.markup import esc, initial, md, pill
-from ui.state import health, open_chat, require_user, reset, sign_out
+from ui.state import open_chat, require_user, reset, sign_out
 
 AGENT_PAGE = "pages/agent.py"
 LOGIN_PAGE = "pages/login.py"
@@ -43,17 +41,6 @@ def _history() -> None:
             md(f'<div class="ag-hist-meta">{pill(label, tone)}<span>{esc(tbilisi_time(chat.updated_at))}</span></div>')
 
 
-def _health() -> None:
-    """ყველაფერი რიგზეა → ერთი მწვანე ხაზი; თუ არა → რომელი სერვისი არ პასუხობს."""
-    down = [name for name, ok in health().items() if not ok]
-    with st.container(key="health"):
-        if not down:
-            md('<div class="ag-health"><span class="ag-dot ok"></span>ყველა სისტემა მუშაობს</div>')
-            return
-        md(f'<div class="ag-health down"><span class="ag-dot down"></span>{len(down)} სერვისი არ პასუხობს</div>'
-           + "".join(f'<div class="ag-health-item">{esc(name)}</div>' for name in down))
-
-
 def sidebar() -> None:
     with st.sidebar:
         _user()
@@ -61,8 +48,3 @@ def sidebar() -> None:
             reset()
             st.switch_page(AGENT_PAGE)
         _history()
-        if st.session_state.get("agent") is not None:
-            demo_panel(st.session_state.agent)
-        _health()
-        landing = config.env("LANDING_URL", "http://127.0.0.1:8080")
-        md(f'<a class="ag-landing" href="{esc(landing)}" target="_self">← მთავარი გვერდი (landing)</a>')

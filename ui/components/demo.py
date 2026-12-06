@@ -78,16 +78,17 @@ def welcome(agent) -> None:
 
 
 def demo_panel(agent) -> None:
-    """მარცხენა ზოლში: ფასის შოკი (ჩართვა/გამორთვა)."""
+    """არასავალდებულო ჰაკათონის სცენარი; ფასის ცვლილება მხოლოდ ღილაკის დაჭერისას ირთვება."""
     ss = st.session_state
-    md('<div class="ag-h">დემოს მართვა</div>')
     shocked = ss.get("price_shock", False)
-    label = "ფასის შოკი: გამორთვა" if shocked else "ფასის შოკი: „ლაგოდეხი\" 239₾ → 289₾"
-    if st.button(label, key="demo_shock", width="stretch",
-                 help="მაღაზია ფასს ცვლის კალათის შემდეგ. Firewall გადახდამდე ახალ ფასს ამოწმებს."):
-        try:
-            price_shock(agent, not shocked)
-            ss.price_shock = not shocked
-        except Exception as exc:  # noqa: BLE001
-            ss.error = friendly(exc)
-        st.rerun()
+    with st.expander("დემოს პარამეტრები", expanded=False, icon=":material/tune:"):
+        st.caption("ბავშვის ზამთრის ქურთუკის ფასი 239 ₾-დან 289 ₾-მდე იცვლება. "
+                   "სცენარი აჩვენებს, როგორ ამოწმებს სისტემა შეცვლილ ფასს გადახდამდე.")
+        label = "თავდაპირველი ფასის დაბრუნება" if shocked else "ქურთუკის ფასის ცვლილების სიმულაცია"
+        if st.button(label, key="demo_shock", width="stretch"):
+            try:
+                price_shock(agent, not shocked)
+                ss.price_shock = not shocked
+            except Exception as exc:  # noqa: BLE001
+                ss.error = friendly(exc)
+            st.rerun()

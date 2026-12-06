@@ -11,7 +11,7 @@ from agent.loop import Session
 from common.redact import redact_cards
 from ui import history
 from ui.components.cards import action_cards
-from ui.components.demo import welcome
+from ui.components.demo import demo_panel, welcome
 from ui.components.feed import firewall_feed
 from ui.components.frame import frame
 from ui.components.header import hero, steps_bar
@@ -77,6 +77,8 @@ def archived(chat_id: str) -> None:
 
 frame()
 hero()
+if st.session_state.get("agent") is not None:
+    demo_panel(st.session_state.agent)
 if st.session_state.get("view"):
     archived(st.session_state.view)
 else:

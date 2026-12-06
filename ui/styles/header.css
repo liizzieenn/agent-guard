@@ -36,3 +36,33 @@
 }
 
 .ag-shield--brand { background: url("/app/static/img/agent-guard-mark.svg") center / contain no-repeat; }
+
+/* Secondary navigation/status stays available without taking space in the chat history. */
+.ag-workspace-bar {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .35rem 1rem;
+  border-bottom: 1px solid var(--ag-border);
+  padding-block: 0 .65rem;
+  margin-bottom: .35rem;
+}
+.ag-workspace-bar .ag-landing {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  margin: 0;
+  padding: .35rem .5rem;
+  border-radius: 7px;
+  color: var(--ag-ink) !important;
+}
+.ag-workspace-bar .ag-landing:hover { background: var(--ag-soft); }
+.ag-workspace-status, .ag-workspace-status summary {
+  display: inline-flex; align-items: center; gap: .5rem;
+  color: var(--ag-muted); font-size: .82rem; line-height: 1.45;
+}
+.ag-workspace-status { padding: .35rem .55rem; }
+.ag-workspace-status.down { display: block; }
+.ag-workspace-status.down summary { color: var(--ag-red); list-style: none; }
+.ag-workspace-status.down ul { margin: .4rem 0 0; padding-inline-start: 1.2rem; }
