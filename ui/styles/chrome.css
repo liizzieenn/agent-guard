@@ -21,6 +21,9 @@
 }
 .st-key-account_settings [data-testid="stPageLink"] a:hover { background: var(--ag-soft); }
 
+/* უსაფრთხოების საჯარო გვერდი ანგარიშის სამუშაო სივრცეს არ იყენებს. */
+.stApp:has(.st-key-public_security) [data-testid="stHeader"] { display: none; }
+
 /* ---- ღილაკები: shadcn Button (default = შავი, secondary/outline = თეთრი ჩარჩოთი) ---- */
 .stApp button { transition: background .15s ease, box-shadow .15s ease, color .15s ease; }
 .stApp [data-testid^="stBaseButton"] { min-height: 2.5rem; border-radius: var(--ag-radius-sm); font-weight: 500;

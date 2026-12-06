@@ -36,7 +36,7 @@ def main() -> None:
         st.Page("pages/mandates.py", title="ჩემი მანდატები", icon=":material/verified:", visibility=member),
         *(st.Page(path, title=label, icon=icon, visibility="hidden")
           for path, label, icon in SETTINGS_PAGES),
-        st.Page("pages/security.py", title="უსაფრთხოება", icon=":material/shield_lock:"),
+        st.Page("pages/security.py", title="უსაფრთხოება", icon=":material/shield_lock:", visibility=guest),
         st.Page("pages/about.py", title="ჩვენ შესახებ", icon=":material/groups:", visibility=guest),
         st.Page("pages/account.py", title="ანგარიში", icon=":material/account_circle:", visibility=member),
         st.Page("pages/login.py", title="შესვლა", icon=":material/login:",
