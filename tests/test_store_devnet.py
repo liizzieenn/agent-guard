@@ -98,6 +98,9 @@ def test_devnet_catalog_uses_requested_item_not_pen():
 
     assert fallback_query("მიყიდე 3 ცალი თერმოსი") == "თერმოსი"
     assert fallback_query("მაჩვენე ბლოკნოტი") == "ბლოკნოტი"
+    assert fallback_query("სოლანათი მიყიდე 3 ცალი თერმოსი") == "თერმოსი"
+    assert fallback_query("მიყიდე თერმოსი Solana Devnet-ით") == "თერმოსი"
+    assert refers_to_selection("ეს მიყიდე სოლანათი")
     assert fallback_query("მიყიდე 3 ცალი იგივე") is None
     assert checkout_quantity("მიყიდე 3 ცალი იგივე") == 3
     assert refers_to_selection("მიყიდე 3 ცალი იგივე")
@@ -139,3 +142,43 @@ def test_devnet_explicit_quote_consent(demo, monkeypatch):
     payment.assert_called_once_with(s, cid, devnet_confirmed=True)
     with pytest.raises(ToolError):
         asyncio.run(agent.confirm_devnet_quote(s, True, qid))
+
+
+def test_primary_store_devnet_explicitly_enabled_only_with_mock_providers(demo, monkeypatch):
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("STORE_SOLANA_PRIMARY", "1")
+    monkeypatch.setenv("PAYMENT_MODE", "mock")
+    assert solana_store_demo_enabled()
+    assert payment_methods("store_main") == ["card_prepaid", "cash_on_delivery", "solana_devnet"]
+    monkeypatch.setenv("PAYMENT_MODE", "sandbox")
+    assert not solana_store_demo_enabled()
+
+
+def test_demo_payer_is_opt_in_and_requires_exact_configured_signer(demo, monkeypatch):
+    from solders.keypair import Keypair
+    from common.merchants import ready_demo_payer
+    from payment_adapter import store_devnet
+
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("STORE_SOLANA_PRIMARY", "1")
+    monkeypatch.setenv("PAYMENT_MODE", "mock")
+    monkeypatch.delenv("SOLANA_DEMO_PAYER_WALLET", raising=False)
+    assert ready_demo_payer() is None
+    expected = str(Keypair().pubkey())
+    monkeypatch.setenv("SOLANA_DEMO_PAYER_WALLET", expected)
+    assert ready_demo_payer() == expected
+
+    class ReadOnlyRPC:
+        def ensure_devnet(self):
+            pass
+
+        def blockhash(self):
+            pytest.fail("a mismatched configured wallet must not reach signing")
+
+    monkeypatch.setattr(store_devnet, "SolanaRpc", ReadOnlyRPC)
+    monkeypatch.setattr(store_devnet, "load_keypair", lambda _role: Keypair())
+    with pytest.raises(CheckoutError) as err:
+        store_devnet.sign_devnet(*checked_terms(demo[0], 800))
+    assert err.value.code == "DEVNET_PAYER_MISSING"
+    monkeypatch.setenv("PAYMENT_MODE", "sandbox")
+    assert ready_demo_payer() is None

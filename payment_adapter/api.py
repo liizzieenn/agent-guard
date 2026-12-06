@@ -363,6 +363,8 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             if p.get("status") != "pending_devnet_verification":
                 return
             proof = p["provider"]["chain"]
+            if not proof.get("signature"):
+                return
             mid = p["provider"]["merchant_id"]
             checkout = StoreCheckout(stores[mid])
             try:
@@ -381,14 +383,44 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             outcome(p, "captured")
             audit_event(bg, "payment.captured", p, "Devnet: მაღაზიამ გადარიცხვა დაადასტურა.")
 
+    def wallet_devnet_request(p: dict, pm: dict, bg: BackgroundTasks, checkout: StoreCheckout,
+                              intent: dict, account: str, payer: str | None) -> dict:
+        from solders.pubkey import Pubkey
+        from .store_devnet import checked_terms
+
+        order = None
+        try:
+            try:
+                payer = str(Pubkey.from_string(payer or ""))
+            except (ValueError, TypeError):
+                raise CheckoutError("DEVNET_WALLET_NOT_LINKED", "ჯერ მიაბით საკუთარი Devnet საფულე.") from None
+            order = checkout.place_order(account, p["_cart"], intent["ship_to"], "solana", payer=payer)
+            wallet, lamports, memo = checked_terms(order, pm["amount"]["amount_minor"])
+        except (CheckoutError, KeyError, TypeError, ValueError) as exc:
+            if order is not None:
+                checkout.cancel(account, order)
+            code = exc.code if isinstance(exc, CheckoutError) else "DEVNET_PRECHECK"
+            p.update(status="declined", decline={"code": code})
+            outcome(p, "failed")
+            return public(p)
+        p["provider"].update(store_order_id=order.order_id, chain={
+            "network": "devnet", "payer": payer, "wallet": wallet, "lamports": lamports,
+            "memo": memo, "status": "awaiting_wallet_signature"})
+        p["_devnet_account"] = account
+        p["status"] = "pending_devnet_verification"
+        return public(p)
+
     def store_devnet_capture(p: dict, pm: dict, bg: BackgroundTasks, checkout: StoreCheckout,
                              intent: dict, account: str) -> dict:
+        from common.merchants import ready_demo_payer
         from common.solana import SolanaError, explorer_tx
         from .store_devnet import broadcast_devnet, checked_terms, sign_devnet
 
         order = None
         try:
-            order = checkout.place_order(account, p["_cart"], intent["ship_to"], "solana")
+            expected_payer = ready_demo_payer()
+            order = checkout.place_order(account, p["_cart"], intent["ship_to"], "solana",
+                                         **({"payer": expected_payer} if expected_payer else {}))
             wallet, lamports, memo = checked_terms(order, pm["amount"]["amount_minor"])
             rpc, signature, raw = sign_devnet(wallet, lamports, memo)
         except (CheckoutError, SolanaError, KeyError, TypeError, ValueError, OSError) as exc:
@@ -431,9 +463,11 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                 raise CheckoutError("STORE_ACCOUNT_MISSING", "მაღაზიის ანგარიში დაკავშირებული არ არის.")
             intent = call(mandate, "GET", f"/mandates/{pm['intent_id']}", "MANDATE")
             if intent["constraints"].get("payment_method") == "solana_devnet":
-                from common.merchants import solana_store_demo_enabled
+                from common.merchants import personal_devnet_wallet_required, ready_demo_payer, solana_store_demo_enabled
                 if mid != "store_main" or not solana_store_demo_enabled():
                     raise CheckoutError("DEVNET_DISABLED", "Devnet მხოლოდ ცალკე საცდელ მაღაზიაშია დაშვებული.")
+                if personal_devnet_wallet_required() and (secret.get("payer") or not ready_demo_payer()):
+                    return wallet_devnet_request(p, pm, bg, checkout, intent, secret["account"], secret.get("payer"))
                 return store_devnet_capture(p, pm, bg, checkout, intent, secret["account"])
             order = checkout.place_order(secret["account"], p["_cart"], intent["ship_to"], "cash" if cash else "card")
             p["provider"]["store_order_id"] = order.order_id
@@ -604,6 +638,33 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             return public(p)
         p["human_prompt"] = None
         return capture(p, {**decision, "explanation_ka": "თქვენ დაადასტურეთ გადახდა."}, bg)
+
+    @app.post("/payments/{payment_id}/devnet-proof")
+    def confirm_wallet_signature(payment_id: str, request: Request, body: dict, bg: BackgroundTasks) -> dict:
+        from solders.signature import Signature
+        from common.solana import explorer_tx
+
+        require_token(request, human_token, "ui")
+        if request.headers.get("X-Actor") != "human":
+            raise ServiceError("HUMAN_CONFIRMATION_REQUIRED", "საჭიროა თქვენი დასტური.", "missing actor", status=403)
+        try:
+            signature = str(Signature.from_string(str(body.get("signature") or "").strip()))
+        except ValueError:
+            raise ServiceError("INVALID_SIGNATURE", "ჩასვით Devnet ტრანზაქციის სრული ხელმოწერა.",
+                               "invalid signature", status=422) from None
+        with lock:
+            p = payments.get(payment_id)
+            chain = ((p or {}).get("provider") or {}).get("chain") or {}
+            if not p or p["status"] != "pending_devnet_verification" or not chain.get("payer"):
+                raise ServiceError("NOT_WAITING", "ეს გადახდა ხელმოწერას არ ელოდება.", "not awaiting proof", status=409)
+            chain["signature"] = signature
+            verify_store_devnet(p, bg)
+            if p["status"] != "captured":
+                chain.pop("signature", None)
+                raise ServiceError("DEVNET_NOT_VERIFIED", "ჯერ ვერ დადასტურდა. გადაამოწმეთ Devnet ქსელი, თანხა და memo.",
+                                   "merchant has not verified this transaction", status=409)
+            chain["explorer_url"] = explorer_tx(signature)
+            return public(p)
 
     @app.get("/payments/{payment_id}")
     def get_payment(payment_id: str, bg: BackgroundTasks) -> dict:

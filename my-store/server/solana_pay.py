@@ -157,7 +157,7 @@ class StoreSolana:
         except (SolanaPayError, ValueError):
             return None
 
-    def verify_payment(self, signature: str, *, lamports: int, memo: str) -> dict:
+    def verify_payment(self, signature: str, *, lamports: int, memo: str, expected_payer: str | None = None) -> dict:
         """ტრანზაქციის შემოწმება ქსელში. აბრუნებს {"from", "lamports"} ან SolanaPayError-ს ქართული ტექსტით."""
         try:
             tx = self.rpc.transaction(signature.strip())
@@ -175,7 +175,11 @@ class StoreSolana:
             raise SolanaPayError("ტრანზაქციის მიმღები მაღაზიის საფულე არ არის.")
         if tx["lamports"] < lamports:
             raise SolanaPayError(f"გადახდილი თანხა ({tx['lamports']} lamports) ნაკლებია მოთხოვნილზე ({lamports}).")
-        if not any(memo in m for m in tx["memos"]):
+        if expected_payer and tx["from"] != expected_payer:
+            raise SolanaPayError("გადარიცხვა მიბმული საფულიდან არ შესრულებულა.")
+        if expected_payer and tx["lamports"] != lamports:
+            raise SolanaPayError("თანხა ზუსტად არ ემთხვევა შეკვეთის თანხას.")
+        if not any(m.strip() in (memo, f"[{len(memo.encode())}] {memo}") for m in tx["memos"]):
             raise SolanaPayError(f"ტრანზაქციის memo ამ შეკვეთისა არ არის (უნდა შეიცავდეს „{memo}“).")
         return {"from": tx["from"], "lamports": tx["lamports"]}
 

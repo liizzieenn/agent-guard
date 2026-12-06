@@ -25,9 +25,14 @@ def checkout(tmp_path, monkeypatch):
              "sku": "MS-3", "title": "ტერმოსი", "payment_methods": ["card_prepaid", "cash_on_delivery"], **pending}
         script = """from types import SimpleNamespace
 from ui.components.checkout_details import checkout_details
+import streamlit as st
+st.session_state["session"] = SimpleNamespace()
+async def preview(_session, form_id, quantity, city, method, size):
+    return {"total": {"amount_minor": 8500 * quantity + 500, "currency": "GEL"},
+            "shipping": {"amount_minor": 500, "currency": "GEL"}}
 def submit(*args): pass
 def cancel(*args): pass
-agent = SimpleNamespace(submit_checkout_details=submit, cancel_checkout_details=cancel)
+agent = SimpleNamespace(submit_checkout_details=submit, cancel_checkout_details=cancel, preview_checkout_details=preview)
 checkout_details(agent, %r)
 """ % p
         return AppTest.from_string(script).run()
@@ -35,24 +40,25 @@ checkout_details(agent, %r)
     return app, user, calls
 
 
-def test_saved_address_requires_explicit_selection_and_passes_id_only(checkout):
+def test_saved_address_is_preselected_and_passes_id_only(checkout):
     app, user, calls = checkout
     addresses.remember(user.id, {**_HOME, "address_ka": "პირველი ქუჩა 12"})
     recent = addresses.remember(user.id, _HOME)
     at = app()
     pick = at.radio(key=f"{_PREFIX}_address_pick")
-    assert pick.value is None and pick.options[0] == "კი, გამოვიყენოთ ეს მისამართი"
+    assert pick.value == recent.id and pick.options[0] == "კი, გამოვიყენოთ ეს მისამართი"
     assert "სატესტო ქუჩა 2" in " ".join(m.value for m in at.markdown)
     assert at.number_input(key=f"{_PREFIX}_quantity").value == 1
-    assert at.number_input(key=f"{_PREFIX}_budget").value is None
-    assert at.radio(key=f"{_PREFIX}_payment").value is None
-    at.button(key=f"{_PREFIX}_submit").click().run()
+    assert any("ჯამი: 90₾" in block.value for block in at.markdown)
     calls.assert_not_called()
-    assert any("აირჩიეთ შენახული მისამართი" in item.value for item in at.error)
-
-    at.radio(key=f"{_PREFIX}_address_pick").set_value(recent.id).run()
+    at.number_input(key=f"{_PREFIX}_quantity").set_value(2).run()
+    assert any("ჯამი: 175₾" in block.value for block in at.markdown)
+    assert not any(button.label == "ჯამის ნახვა" for button in at.button)
+    calls.assert_not_called()
+    at.number_input(key=f"{_PREFIX}_quantity").set_value(1).run()
+    assert f"{_PREFIX}_budget" not in {field.key for field in at.number_input}
+    assert at.radio(key=f"{_PREFIX}_payment").value == "card_prepaid"
     assert not at.text_input
-    at.number_input(key=f"{_PREFIX}_budget").set_value(55.5)
     at.radio(key=f"{_PREFIX}_payment").set_value("cash_on_delivery")
     at.button(key=f"{_PREFIX}_submit").click().run()
     assert not at.exception
@@ -60,8 +66,10 @@ def test_saved_address_requires_explicit_selection_and_passes_id_only(checkout):
     assert not calls.call_args.kwargs  # deliberately no user_text
     assert calls.call_args.args[0].__name__ == "submit"
     assert calls.call_args.args[1] == {"form_id": "test_form", "address_id": recent.id, "new_address": None,
-                                       "quantity": 1, "max_total_gel": 55.5,
-                                       "payment_method": "cash_on_delivery", "remember": True}
+                                       "quantity": 1,
+                                       "payment_method": "cash_on_delivery", "remember": True,
+                                       "shown_quote": {"total": {"amount_minor": 9000, "currency": "GEL"},
+                                                       "shipping": {"amount_minor": 500, "currency": "GEL"}}}
 
 
 def test_new_address_validates_required_fields_and_remember_opt_out(checkout):
@@ -72,7 +80,6 @@ def test_new_address_validates_required_fields_and_remember_opt_out(checkout):
     assert at.text_input(key=f"{_PREFIX}_size").value == "M"
     assert at.text_input(key=f"{_PREFIX}_color").value == "შავი"
     at.number_input(key=f"{_PREFIX}_quantity").set_value(2)
-    at.number_input(key=f"{_PREFIX}_budget").set_value(80.0)
     at.radio(key=f"{_PREFIX}_payment").set_value("card_prepaid")
     at.button(key=f"{_PREFIX}_submit").click().run()
     assert any("შეავსეთ" in item.value for item in at.error)
@@ -86,8 +93,10 @@ def test_new_address_validates_required_fields_and_remember_opt_out(checkout):
     calls.assert_called_once()
     assert not calls.call_args.kwargs
     assert calls.call_args.args[1] == {"form_id": "test_form", "address_id": None, "new_address": _HOME,
-                                       "quantity": 2, "max_total_gel": 80.0, "remember": False,
-                                       "payment_method": "card_prepaid", "size": "M", "color_preference_ka": "შავი"}
+                                       "quantity": 2, "remember": False,
+                                       "payment_method": "card_prepaid", "size": "M", "color_preference_ka": "შავი",
+                                       "shown_quote": {"total": {"amount_minor": 17500, "currency": "GEL"},
+                                                       "shipping": {"amount_minor": 500, "currency": "GEL"}}}
 
 
 def test_missing_payment_options_cannot_submit_and_cancel_is_distinct(checkout):
@@ -100,3 +109,14 @@ def test_missing_payment_options_cannot_submit_and_cancel_is_distinct(checkout):
     calls.assert_called_once()
     assert calls.call_args.args[0].__name__ == "cancel"
     assert len(calls.call_args.args) == 1
+
+
+def test_primary_ui_lists_sol_and_keeps_card_as_default(checkout, monkeypatch):
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    app, _, _ = checkout
+    at = app(payment_methods=["card_prepaid", "cash_on_delivery", "solana_devnet"])
+    picker = at.radio(key=f"{_PREFIX}_payment")
+    assert picker.value == "card_prepaid"
+    assert "Solana Devnet (საცდელი SOL)" in picker.options
+    picker.set_value("solana_devnet").run()
+    assert not at.exception and at.radio(key=f"{_PREFIX}_payment").value == "solana_devnet"

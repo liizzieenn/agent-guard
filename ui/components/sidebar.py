@@ -18,6 +18,8 @@ def _user() -> None:
     with st.container(key="me"):
         md(f'<div class="ag-me"><span class="ag-avatar sm">{initial(user.name)}</span>'
            f'<div><div class="n">{esc(user.name)}</div><div class="e">{esc(user.email)}</div></div></div>')
+        with st.container(key="sidebar_profile"):
+            st.page_link("pages/account.py", label="პროფილი", icon=":material/account_circle:", width="stretch")
         if st.button("გასვლა", key="logout", icon=":material/logout:"):
             sign_out()
             st.switch_page(LOGIN_PAGE)
@@ -37,14 +39,14 @@ def _history() -> None:
         with st.container(key=f"hist_{state}_{chat.id}"):
             title, actions = st.columns([5, 1], gap=None, vertical_alignment="center")
             with title:
-                if st.button(chat.title, key=f"chat_{chat.id}", width="stretch"):
+                if st.button(chat.title, key=f"chat_{chat.id}", type="tertiary", width="stretch"):
                     open_chat(chat.id)
                     st.switch_page(AGENT_PAGE)
                 label, tone = STATUS.get(chat.status, STATUS["open"])
-                md(f'<div class="ag-hist-meta">{pill(label, tone)}<span>{esc(tbilisi_time(chat.updated_at))}</span></div>')
+                st.html(f'<div class="ag-hist-meta">{pill(label, tone)}<span class="ag-hist-date">{esc(tbilisi_time(chat.updated_at))}</span></div>')
             with actions:
                 if st.button("წაშლა", key=f"chat_trash_{chat.id}", icon=":material/delete_outline:",
-                             help="ამ საუბრის წაშლა", width="stretch"):
+                             help="ამ საუბრის წაშლა", type="tertiary", width="stretch"):
                     ss.chat_to_delete = chat.id
             if ss.get("chat_to_delete") == chat.id:
                 st.caption("წავშალოთ ეს საუბარი და მასთან შენახული მანდატების ასლები?")

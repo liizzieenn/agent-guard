@@ -57,6 +57,9 @@ def health() -> dict[str, bool]:
 
 
 def friendly(exc: Exception) -> str:
+    summary = str(exc)
+    if "422" in summary and "payment_method" in summary and "solana_devnet" in summary:
+        return "Solana-ს მეთოდი ამ სერვისმა ვერ მიიღო. შეკვეთა არ გაფორმებულა; სცადეთ მეთოდის ხელახლა არჩევა."
     if isinstance(exc, httpx.ConnectError):
         return "ერთ-ერთი სერვისი არ პასუხობს. გაუშვით `./scripts/run_all.sh` და სცადეთ თავიდან."
     if isinstance(exc, ToolError):

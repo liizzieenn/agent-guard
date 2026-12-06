@@ -67,6 +67,8 @@ unicodeRange = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
 
 [client]
 toolbarMode = "minimal"
+# Agent Guard manages navigation; never show the automatic pages/ directory menu.
+showSidebarNavigation = false
 
 [browser]
 gatherUsageStats = false

@@ -54,11 +54,29 @@ def merchant_website(merchant_id: str) -> str:
 
 
 def solana_store_demo_enabled() -> bool:
-    """Only the isolated local storefront can opt into this devnet rail."""
+    """Explicit opt-in for the two local, mock-only storefronts."""
     return (env("STORE_SOLANA_CHECKOUT", "0") == "1"
-            and site_url("store_main") == "http://localhost:8800"
+            and (site_url("store_main") == "http://localhost:8800"
+                 or (site_url("store_main") == "http://127.0.0.1:8000"
+                     and env("STORE_SOLANA_PRIMARY", "0") == "1"))
+            and env("PAYMENT_MODE", "mock") == "mock"
             and env("TBC_MODE", "") == "mock"
             and bool(env("SOLANA_WALLET_STORE_MAIN", "").strip()))
+
+
+def personal_devnet_wallet_required() -> bool:
+    return solana_store_demo_enabled() and site_url("store_main") == "http://127.0.0.1:8000"
+
+
+def ready_demo_payer() -> str | None:
+    """Public address of the optional pre-existing backend Devnet signer, never a seed."""
+    if not personal_devnet_wallet_required():
+        return None
+    from solders.pubkey import Pubkey
+    try:
+        return str(Pubkey.from_string(env("SOLANA_DEMO_PAYER_WALLET", "").strip()))
+    except ValueError:
+        return None
 
 
 def payment_methods(merchant_id: str) -> list[str]:

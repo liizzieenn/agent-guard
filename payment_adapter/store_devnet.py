@@ -1,7 +1,7 @@
 """The merchant verifies a Solana Devnet transfer for an already authorized order."""
 import base64
 
-from common.merchants import solana_store_demo_enabled, solana_wallet
+from common.merchants import ready_demo_payer, solana_store_demo_enabled, solana_wallet
 from common.solana import SolanaRpc, build_tx, load_keypair, minor_to_lamports
 
 from .store_checkout import CheckoutError, StoreOrder
@@ -28,6 +28,9 @@ def sign_devnet(wallet: str, lamports: int, memo: str):
     payer = load_keypair("payer")
     if payer is None or str(payer.pubkey()) == wallet:
         raise CheckoutError("DEVNET_PAYER_MISSING", "საცდელი გადამხდელის საფულე არ არის გამართული.")
+    expected = ready_demo_payer()
+    if expected and str(payer.pubkey()) != expected:
+        raise CheckoutError("DEVNET_PAYER_MISSING", "დემოს გამზადებული საფულე კონფიგურაციას არ ემთხვევა.")
     tx = build_tx(payer, rpc.blockhash(), to=wallet, lamports=lamports, memo=memo)
     encoded_message = base64.b64encode(tx.message_data()).decode("ascii")
     fee = rpc.call("getFeeForMessage", encoded_message, {"commitment": "confirmed"})["value"]

@@ -188,6 +188,10 @@ class Guard:
         return _json(self.payment.post(f"/payments/{payment_id}/cancel-order",
                                        json={"account": account}, headers=self._human))
 
+    def submit_devnet_proof(self, payment_id: str, signature: str) -> dict:
+        return _json(self.payment.post(f"/payments/{payment_id}/devnet-proof",
+                                       json={"signature": signature}, headers=self._human))
+
     def payment_status(self, payment_id: str) -> dict:
         return _json(self.payment.get(f"/payments/{payment_id}"))
 

@@ -126,3 +126,23 @@ def test_solana_disabled_by_default(tmp_path):
                                        "address": ADDRESS, "contact": {"name": "ნინო", "phone": "555 12 34 56"}})
     assert r.status_code == 409
     assert not (tmp_path / "solana").exists()  # გასაღები მხოლოდ საჭიროებისას იქმნება
+
+
+def test_linked_payer_exact_amount_and_exact_memo(app, chain):
+    user = client_for(app, "bound-wallet@shop.ge")
+    other = str(Keypair().pubkey())
+    r = user.post("/api/orders", json={"items": [{"product_id": 6, "quantity": 1}],
+                  "payment_method": "solana", "expected_solana_payer": BUYER,
+                  "address": ADDRESS, "contact": {"name": "ნინო", "phone": "555 12 34 56"}})
+    assert r.status_code == 201, r.text
+    order = r.json()["order"]
+    sol = order["solana"]
+    endpoint = f"/api/orders/{order['id']}/solana"
+    for payer, lamports, memo in [(other, sol["lamports"], sol["memo"]),
+                                  (BUYER, sol["lamports"] + 1, sol["memo"]),
+                                  (BUYER, sol["lamports"], sol["memo"] + "0")]:
+        tx = chain.pay(payer, sol["wallet"], lamports, memo)
+        assert user.post(endpoint, json={"signature": tx}).status_code == 422
+        assert user.get(f"/api/orders/{order['id']}").json()["order"]["payment_status"] == "pending"
+    tx = chain.pay(BUYER, sol["wallet"], sol["lamports"], sol["memo"])
+    assert user.post(endpoint, json={"signature": tx}).json()["order"]["payment_status"] == "paid"

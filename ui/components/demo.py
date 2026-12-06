@@ -8,7 +8,7 @@ import httpx
 import streamlit as st
 
 from agent.clients import ToolError
-from common.merchants import solana_store_demo_enabled
+from common.merchants import site_url, solana_store_demo_enabled
 from ui.markup import esc, md
 from ui.state import act, friendly, queue_chat_action
 
@@ -72,7 +72,7 @@ def welcome() -> None:
     """ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი."""
     md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2></div>')
     chat_id = st.session_state.chat_id
-    if solana_store_demo_enabled():
+    if solana_store_demo_enabled() and site_url("store_main") == "http://localhost:8800":
         with st.container(border=True):
             st.markdown("**Solana Devnet · საცდელი შეკვეთა**")
             st.caption("მოძებნეთ ნებისმიერი ნივთი მაღაზიის კატალოგში. კალამი მხოლოდ ერთი მაგალითია.")

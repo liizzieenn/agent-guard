@@ -98,7 +98,8 @@ def can_request_refund(order: sqlite3.Row, refunds: List[sqlite3.Row], window_da
 # ---------- შექმნა ----------
 
 def create_order(db: sqlite3.Connection, *, user_id: int, lines: List[PricedLine], payment_method: str,
-                 contact: dict, address: dict, delivery_fee_minor: int = 0, member: bool = False) -> int:
+                 contact: dict, address: dict, delivery_fee_minor: int = 0, member: bool = False,
+                 expected_solana_payer: Optional[str] = None) -> int:
     subtotal = sum(line.unit_price_minor * line.quantity for line in lines)
     discount = sum(line.discount_minor for line in lines)
     total = subtotal - discount + delivery_fee_minor
@@ -122,6 +123,8 @@ def create_order(db: sqlite3.Connection, *, user_id: int, lines: List[PricedLine
              contact["name"], contact["phone"], address["city"], address["street"], address["house_number"],
              address.get("details", ""), address.get("door_code", ""), address.get("lat"), address.get("lng"),
              ts, ts)).lastrowid
+        if expected_solana_payer:
+            db.execute("UPDATE orders SET expected_solana_payer = ? WHERE id = ?", (expected_solana_payer, order_id))
         db.executemany(
             "INSERT INTO order_items (order_id, product_id, name, unit_price_minor, quantity, discount_minor,"
             " total_minor, promotion_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -194,7 +197,8 @@ def confirm_solana_payment(db: sqlite3.Connection, solana, order: sqlite3.Row, s
         raise OrderError("ეს ტრანზაქცია უკვე გამოყენებულია.", 409)
     expected = lamports_for(order["total_minor"], lamports_per_gel)
     try:
-        paid = solana.verify_payment(signature, lamports=expected, memo=memo_for(order["number"]))
+        paid = solana.verify_payment(signature, lamports=expected, memo=memo_for(order["number"]),
+                                    expected_payer=order["expected_solana_payer"])
     except SolanaPayError as exc:
         raise OrderError(str(exc), 422) from exc
     ts = now_iso()

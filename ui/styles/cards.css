@@ -60,3 +60,44 @@
   .st-key-product_recommendations [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
   .st-key-product_recommendations [data-testid="stColumn"] { min-width: min(100%, 12rem); flex: 1 1 12rem; }
 }
+
+
+/* Compact, mobile-readable checkout summary. Only this payment card is restyled. */
+[class*="st-key-card_"].st-key-card_card:not(.st-key-card_status) {
+  width: min(100%, 30rem); max-width: 30rem; align-self: flex-start;
+  padding: 1rem; margin: .3rem 0 .75rem;
+}
+.st-key-card_card [data-testid="stVerticalBlock"] { gap: .65rem; }
+.ag-pay-header { display: flex; align-items: center; gap: .7rem; }
+.ag-pay-icon {
+  flex: 0 0 auto; width: 2.4rem; height: 2.4rem; display: grid; place-items: center;
+  border-radius: .7rem; background: var(--ag-primary); color: var(--ag-primary-fg);
+}
+.ag-pay-icon svg { width: 1.1rem; height: 1.1rem; }
+.ag-pay-title { flex: 1; min-width: 0; }
+.ag-pay-title strong { display: block; font-size: .98rem; color: var(--ag-ink); }
+.ag-pay-header small, .ag-pay-method small { display: block; color: var(--ag-muted); font-size: .76rem; }
+.ag-pay-total { text-align: right; flex: 0 0 auto; }
+.ag-pay-total strong { display: block; color: var(--ag-ink); font-size: 1.3rem; line-height: 1.18; }
+.ag-pay-method {
+  display: flex; justify-content: space-between; gap: .35rem .8rem; flex-wrap: wrap; align-items: center;
+  padding: .62rem .75rem; margin: .2rem 0 .5rem; background: #f6f6f7; border-radius: .55rem;
+  color: var(--ag-ink); font-size: .89rem; font-weight: 600;
+}
+.st-key-pay_compact_actions button[kind="primary"] { min-height: 2.65rem; border-radius: .6rem; }
+.st-key-pay_compact_links [data-testid="stHorizontalBlock"] { gap: .25rem; flex-wrap: nowrap; }
+.st-key-pay_compact_links [data-testid="stColumn"] { min-width: 0; flex: 1 1 0; }
+.st-key-pay_compact_links [data-testid="stColumn"]:last-child [data-testid="stButton"] {
+  display: flex; justify-content: flex-end;
+}
+.stApp .st-key-card_card .st-key-pay_compact_links button {
+  min-height: 2rem !important; height: 2rem !important; min-width: 0 !important;
+  padding: .17rem .35rem !important; border: 0 !important; background: transparent !important;
+  box-shadow: none !important; color: var(--ag-muted) !important; font-size: .78rem !important;
+}
+.stApp .st-key-card_card .st-key-pay_compact_links button:hover {
+  color: var(--ag-ink) !important; background: #f4f4f5 !important;
+}
+.stApp .st-key-card_card .st-key-pay_compact_links button:focus-visible {
+  outline: 2px solid var(--ag-primary) !important; outline-offset: -2px;
+}

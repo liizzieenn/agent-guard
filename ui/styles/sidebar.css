@@ -4,6 +4,9 @@
 
 [data-testid="stSidebar"] { background: #FAFAFA; border-right: 1px solid var(--ag-border); }
 
+/* Fallback for direct page launches or launch directories without project config. */
+[data-testid="stSidebar"] [data-testid="stSidebarNav"] { display: none !important; }
+
 /* საჯარო გვერდზე გასასვლელი, დამოუკიდებლად პროფილისა და გასვლის ღილაკისგან. */
 .st-key-sidebar_home { margin-bottom: .15rem; }
 .st-key-sidebar_home [data-testid="stPageLink"] a {
@@ -24,41 +27,65 @@
 .st-key-new_chat button p, .st-key-new_chat button span { color: var(--ag-primary-fg) !important; }
 
 /* ---- ისტორია ---- */
-[class*="st-key-hist_"] { gap: .15rem; padding: .5rem .6rem .55rem !important; border-radius: var(--ag-radius-sm);
-                          transition: background .15s ease; }
-[class*="st-key-hist_"]:hover { background: #F0F0F0; }
-[class*="st-key-hist_on_"] { background: var(--ag-card); box-shadow: var(--ag-line); }
-[class*="st-key-hist_"] button { border: 0 !important; background: transparent !important; padding: 0; min-height: 0 !important;
-                                 justify-content: flex-start; box-shadow: none !important; color: var(--ag-text); }
-[class*="st-key-hist_"] button p { text-align: left; font-size: .9rem; font-weight: 500; line-height: 1.35; }
-[class*="st-key-hist_"] button:hover { color: var(--ag-ink); }
-/* Streamlit markdown-ს უარყოფითი ქვედა margin აქვს: აქ ვაუქმებთ, რომ სტატუსი ჩარჩოში ჩაეტიოს */
-[class*="st-key-hist_"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
-.ag-hist-meta { display: flex; align-items: center; gap: .5rem; font-size: .74rem; color: var(--ag-muted); }
-.ag-hist-meta .ag-pill { font-size: .68rem; height: 1.15rem; padding: 0 .45rem; }
-[class*="st-key-hist_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-chat_trash_"]) {
-  display: grid !important; grid-template-columns: minmax(0, 1fr) 2.25rem;
-  gap: .3rem !important; align-items: center;
+[data-testid="stSidebar"] [class*="st-key-hist_"] {
+  gap: .25rem !important; padding: .35rem .45rem !important;
+  border-radius: .55rem; transition: background .15s ease;
 }
-[class*="st-key-hist_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-chat_trash_"]) > [data-testid="stColumn"] {
-  width: auto !important; min-width: 0 !important;
+[data-testid="stSidebar"] [class*="st-key-hist_"]:hover { background: #F1F1F1; }
+[data-testid="stSidebar"] [class*="st-key-hist_on_"] { background: var(--ag-card); box-shadow: var(--ag-line); }
+[data-testid="stSidebar"] [class*="st-key-hist_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-chat_trash_"]) {
+  display: grid !important; grid-template-columns: minmax(0, 1fr) 2rem;
+  gap: .25rem !important; align-items: center;
 }
-[class*="st-key-chat_trash_"] button {
-  min-height: 2.25rem !important; min-width: 2rem; justify-content: center;
-  border-radius: var(--ag-radius-sm); color: var(--ag-muted);
+[data-testid="stSidebar"] [class*="st-key-hist_"] [data-testid="stColumn"] { width: auto !important; min-width: 0 !important; }
+[data-testid="stSidebar"] [class*="st-key-hist_"] [data-testid="stVerticalBlock"] { gap: .125rem !important; }
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] [class*="st-key-chat_"] button {
+  border: 0 !important; background: transparent !important; box-shadow: none !important;
+  padding: 0 !important; height: auto !important; min-height: 1.65rem !important; min-width: 0 !important;
+  justify-content: flex-start !important; text-align: left !important; color: var(--ag-ink);
 }
-[class*="st-key-chat_trash_"] [data-testid="stMarkdownContainer"] {
-  position: absolute; width: 1px; height: 1px; overflow: hidden;
+/* Streamlit centers its nested flex content even when the button itself is left-aligned. */
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] [class*="st-key-chat_"]:not([class*="st-key-chat_trash_"]):not([class*="st-key-chat_keep_"]):not([class*="st-key-chat_confirm_delete_"]) button > div {
+  justify-content: flex-start !important;
+}
+[data-testid="stSidebar"] [class*="st-key-hist_"] [data-testid="stHtml"]:has(.ag-hist-meta) {
+  margin: 0 !important; min-height: 1rem;
+}
+[data-testid="stSidebar"] [class*="st-key-hist_"] button [data-testid="stMarkdownContainer"] { min-width: 0; width: 100%; }
+[data-testid="stSidebar"] [class*="st-key-hist_"] button p {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: left !important; margin: 0 !important; font-size: .86rem; line-height: 1.3;
+}
+.ag-hist-meta {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: .35rem;
+  color: var(--ag-muted); font-size: .69rem; line-height: 1.2; min-width: 0;
+}
+.ag-hist-meta .ag-pill {
+  gap: .25rem; font-size: .65rem; height: 1rem; padding: 0 .35rem; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ag-hist-meta .ag-pill::before { flex: 0 0 .32rem; width: .32rem; height: .32rem; }
+.ag-hist-meta .ag-hist-date { white-space: nowrap; flex: 0 0 auto; }
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] [class*="st-key-chat_trash_"] button {
+  width: 2rem !important; height: 2rem !important; min-height: 2rem !important;
+  justify-content: center !important; border-radius: .35rem; color: var(--ag-muted);
+}
+[data-testid="stSidebar"] [class*="st-key-chat_trash_"] [data-testid="stMarkdownContainer"] {
+  position: absolute; width: 1px !important; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
 }
-[class*="st-key-chat_trash_"] button:hover,
-[class*="st-key-chat_confirm_delete_"] button:hover { background: #FEE2E2 !important; color: #991B1B; }
-[class*="st-key-chat_keep_"] button, [class*="st-key-chat_confirm_delete_"] button {
-  justify-content: center; min-height: 2rem !important; padding: .25rem !important;
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] [class*="st-key-chat_trash_"] button:hover,
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] [class*="st-key-chat_confirm_delete_"] button:hover {
+  background: #FEE2E2 !important; color: #991B1B;
+}
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] button:focus-visible {
+  outline: 2px solid var(--ag-ink) !important; outline-offset: 1px;
+}
+.stApp [data-testid="stSidebar"] [class*="st-key-hist_"] :is([class*="st-key-chat_keep_"], [class*="st-key-chat_confirm_delete_"]) button {
+  justify-content: center !important; min-height: 2rem !important; padding: .25rem !important;
   border: 1px solid var(--ag-border) !important; border-radius: var(--ag-radius-sm);
 }
-[class*="st-key-chat_confirm_delete_"] button { color: #991B1B; }
-.ag-hist-meta { flex-wrap: wrap; gap: .2rem .4rem; }
+[data-testid="stSidebar"] [class*="st-key-chat_confirm_delete_"] button { color: #991B1B; }
 .ag-hist-empty { color: var(--ag-muted); font-size: .86rem; padding: .2rem 0; }
 
 /* ---- სისტემის მდგომარეობა: ერთი ხაზი ---- */
@@ -69,3 +96,9 @@
 .ag-dot { flex: 0 0 auto; width: .5rem; height: .5rem; border-radius: 50%; }
 .ag-dot.ok { background: var(--ag-emerald); box-shadow: 0 0 0 3px rgba(22, 163, 74, .15); }
 .ag-dot.down { background: var(--ag-red); box-shadow: 0 0 0 3px rgba(220, 38, 38, .14); }
+
+.st-key-sidebar_profile [data-testid="stPageLink"] a {
+  min-height: 2rem; padding: .2rem .22rem; border-radius: .4rem; color: var(--ag-text);
+}
+.st-key-sidebar_profile [data-testid="stPageLink"] a p { font-size: .85rem; }
+.st-key-sidebar_profile [data-testid="stPageLink"] a:hover { background: var(--ag-soft); }
