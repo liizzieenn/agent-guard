@@ -27,14 +27,15 @@ class DemoCard:
 
 
 _PROFILES = {
-    "visa_approved": DemoCard("visa_approved", "Visa", "1111", "დამტკიცებული სატესტო გადახდა"),
+    "visa_approved": DemoCard("visa_approved", "Visa", "6666", "დამტკიცებული სატესტო გადახდა"),
     "visa_declined": DemoCard("visa_declined", "Visa", "0002", "უარყოფილი სატესტო გადახდა"),
 }
 
-# ეს არის მხოლოდ მაღაზიის mock ბანკისთვის ცნობილი სატესტო მონაცემები; მომხმარებლის მონაცემი არ არის.
+# სატესტო ბარათები, რომლებსაც მაღაზიის ორივე ბანკი იცნობს: mock და Flitt sandbox (STORE_PAYMENT_MODE=flitt).
+# 4444 5555 1111 6666 Flitt-ის სატესტო ბარათია (3D Secure-ის გარეშე). მომხმარებლის მონაცემი არ არის.
 _MOCK_CREDENTIALS = {
     "visa_approved": {
-        "number": "4111111111111111", "expiry": "12/30", "cvc": "123", "holder": "AGENT GUARD DEMO",
+        "number": "4444555511116666", "expiry": "12/30", "cvc": "123", "holder": "AGENT GUARD DEMO",
     },
     "visa_declined": {
         "number": "4000000000000002", "expiry": "12/30", "cvc": "123", "holder": "AGENT GUARD DEMO",

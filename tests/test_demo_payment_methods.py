@@ -26,10 +26,10 @@ def test_linked_cards_are_user_scoped_and_only_keep_profile_metadata(isolated_db
     payment_methods.link_demo(owner.id, "visa_approved")
 
     [card] = payment_methods.for_user(owner.id)
-    assert card.label == "Visa ···· 1111" and card.is_default
+    assert card.label == "Visa ···· 6666" and card.is_default
     assert payment_methods.for_user(other.id) == []
     credentials = payment_methods.checkout_credentials(owner.id, "visa_approved")
-    assert credentials["number"].endswith("1111")
+    assert credentials["number"].endswith("6666")
     with pytest.raises(payment_methods.PaymentMethodError):
         payment_methods.checkout_credentials(other.id, "visa_approved")
 
@@ -68,6 +68,6 @@ def test_payment_methods_page_links_and_displays_only_masked_demo_card(isolated_
     at.button(key="pm_link_visa_approved").click().run()
 
     text = "\n".join(item.value for item in at.markdown if not item.value.startswith("<style>"))
-    assert not at.exception and "Visa" in text and "1111" in text and "დემო" in text
-    assert "4111111111111111" not in text and "4000000000000002" not in text
+    assert not at.exception and "Visa" in text and "6666" in text and "დემო" in text
+    assert "4444555511116666" not in text and "4000000000000002" not in text
     assert "12/30" not in text and "CVC" not in text

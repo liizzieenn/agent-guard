@@ -69,6 +69,7 @@ cp .env.example .env                              # შეავსე STORE_ADM
 
 `.env`-ში `STORE_PAYMENT_MODE`:
 - `mock`: სატესტო ბანკი. ფული არ ჩამოიჭრება, ღილაკებია „გადახდა“ და „უარყოფა“. ასე მუშაობს ავტომატურად.
+- `flitt`: ნამდვილი Flitt sandbox (TBC-ის რეკომენდაცია e-commerce-ისთვის), საჯარო სატესტო მერჩანტი 1549901, გასაღებები არ სჭირდება. ბარათის გვერდი ჩვენია (`/api/payments/card/{id}`), ბარათს Flitt host-to-host ჭრის (`/api/3dsecure_step1`), დაბრუნება `/api/reverse/order_id`, გამოწერა rectoken-ით (`/api/recurring`). სატესტო ბარათები: `4444 5555 1111 6666` გადის, `4000 0000 0000 0002` უარყოფილია; 3D Secure-იანი ბარათი (`4111…`) აქ უარყოფილია.
 - `tbc`: ნამდვილი TBC E-Commerce API ([დოკუმენტაცია](https://developers.tbcbank.ge/docs/checkout-overview)). საჭიროა `TBC_API_KEY`, `TBC_CLIENT_ID` და `TBC_CLIENT_SECRET`. ჯერ `https://test-api.tbcbank.ge`, რეალურზე `https://api.tbcbank.ge`.
 
 როგორ მუშაობს: სერვერი ქმნის გადახდას (`POST /v1/tpay/payments`) და მომხმარებელი გადადის ბანკის გვერდზე. ბანკი აგზავნის callback-ს `/api/payments/tbc/callback`-ზე, სერვერი კი სტატუსს თავად ამოწმებს (`GET /v1/tpay/payments/{payId}`). callback-ის შიგთავსს არ ვენდობით. დაბრუნება ხდება `POST /v1/tpay/payments/{payId}/cancel` თანხით.

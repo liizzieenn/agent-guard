@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from .deps import get_db
 from .membership import sync_subscription_payment
 from .orders import sync_payment
-from .payments import MockProvider, PaymentError
+from .payments import FlittProvider, MockProvider, PaymentError
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
 
@@ -71,6 +71,7 @@ def _mask(number: str) -> str:
 
 
 @router.get("/mock/{pay_id}", response_class=HTMLResponse)
+@router.get("/card/{pay_id}", response_class=HTMLResponse)
 def mock_checkout_page(pay_id: str, request: Request, error: str = ""):
     provider = _mock_provider(request)
     try:
@@ -81,6 +82,16 @@ def mock_checkout_page(pay_id: str, request: Request, error: str = ""):
     safe_id = html.escape(pay_id)
     title = html.escape(payment["title"] or f"Order {payment['order_number']}")
     err_html = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    if isinstance(provider, FlittProvider):
+        page, heading = "card", "Flitt sandbox (სატესტო მერჩანტი)"
+        notes = ('<p class="note">სატესტო ბარათები: 4444 5555 1111 6666 გადის, 4000 0000 0000 0002 უარყოფილია. '
+                 'ნებისმიერი მომავალი ვადა და CVC.</p><p class="note">ბარათს ნამდვილი Flitt sandbox ამოწმებს და '
+                 'ჭრის სატესტო თანხით. რეალური ფული არ ჩამოიჭრება.</p>')
+    else:
+        page, heading = "mock", "სატესტო ბანკი (TBC-ის იმიტაცია)"
+        notes = ('<p class="note">სატესტო ბარათები: 4111 1111 1111 1111 გადის, 4000 0000 0000 0002 უარყოფილია. '
+                 'ნებისმიერი მომავალი ვადა და CVC.</p><p class="note">ეს სატესტო რეჟიმია, ფული არ ჩამოიჭრება. '
+                 'ნამდვილი sandbox-ისთვის .env-ში დააყენე STORE_PAYMENT_MODE=flitt.</p>')
     save_note = ('<p class="note">ბარათი შეინახება ბანკში ყოველთვიური ავტომატური გადახდისთვის.'
                  ' გაუქმება შეგიძლია ნებისმიერ დროს „ჩემს ანგარიშზე“.</p>') if payment["save_card"] else ""
     return f"""<!DOCTYPE html><html lang="ka"><head><meta charset="utf-8">
@@ -94,20 +105,20 @@ button{{width:100%;padding:12px;border:0;border-radius:8px;font:inherit;font-wei
 label{{display:block;font-size:.85rem;margin-top:10px;color:#444}}
 input{{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd6de;border-radius:8px;font:inherit}}
 .row{{display:grid;grid-template-columns:1fr 1fr;gap:10px}}.err{{background:#fde8e8;color:#9b1c1c;padding:10px;border-radius:8px}}</style></head>
-<body><form class="box" method="post" action="/api/payments/mock/{safe_id}">
-<h1>სატესტო ბანკი (TBC-ის იმიტაცია)</h1><div>{title}</div>
+<body><form class="box" method="post" action="/api/payments/{page}/{safe_id}">
+<h1>{heading}</h1><div>{title}</div>
 <div class="amount">{amount}</div>{save_note}{err_html}
 <label>ბარათის ნომერი<input name="card_number" inputmode="numeric" autocomplete="cc-number" placeholder="4111 1111 1111 1111"></label>
 <div class="row"><label>ვადა<input name="card_expiry" autocomplete="cc-exp" placeholder="MM/YY"></label>
 <label>CVC<input name="card_cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123"></label></div>
 <label>ბარათის მფლობელი<input name="card_holder" autocomplete="cc-name"></label>
-<p class="note">სატესტო ბარათები: 4111 1111 1111 1111 გადის, 4000 0000 0000 0002 უარყოფილია. ნებისმიერი მომავალი ვადა და CVC.</p>
-<p class="note">ეს სატესტო რეჟიმია, ფული არ ჩამოიჭრება. რეალური გადახდისთვის .env-ში დააყენე STORE_PAYMENT_MODE=tbc.</p>
+{notes}
 <button class="pay" name="action" value="approve">გადახდა</button>
 <button class="decline" name="action" value="decline">უარყოფა</button></form></body></html>"""
 
 
 @router.post("/mock/{pay_id}")
+@router.post("/card/{pay_id}")
 def mock_checkout_decide(pay_id: str, request: Request, action: str = Form(...), card_number: str = Form(""),
                          card_expiry: str = Form(""), card_cvc: str = Form(""), card_holder: str = Form(""),
                          db: sqlite3.Connection = Depends(get_db)):
@@ -121,8 +132,15 @@ def mock_checkout_decide(pay_id: str, request: Request, action: str = Form(...),
         number = re.sub(r"\D", "", card_number)
         approve, mask = number != DECLINED_TEST_CARD, _mask(number)
     try:
-        return_url = provider.decide(pay_id, approve=approve, card_mask=mask)
-    except PaymentError:
+        if isinstance(provider, FlittProvider) and action == "approve":  # ბარათს ნამდვილი Flitt sandbox ჭრის
+            return_url = provider.charge_card(pay_id, number, card_expiry, card_cvc,
+                                              request.client.host if request.client else "")
+        else:
+            return_url = provider.decide(pay_id, approve=approve, card_mask=mask)
+    except PaymentError as exc:
+        if isinstance(provider, FlittProvider) and "Flitt" in str(exc):
+            return HTMLResponse(mock_checkout_page(pay_id, request, "ბანკთან კავშირი ვერ მოხერხდა. სცადეთ ხელახლა."),
+                                status_code=502)
         raise HTTPException(404, "გადახდა ვერ მოიძებნა.")
     # ნამდვილ ბანკში ამას callback აკეთებს
     if sync_payment(db, provider, pay_id) is None:
