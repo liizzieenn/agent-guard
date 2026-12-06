@@ -101,3 +101,10 @@
 .stApp .st-key-card_card .st-key-pay_compact_links button:focus-visible {
   outline: 2px solid var(--ag-primary) !important; outline-offset: -2px;
 }
+
+/* Telegram-ის მსგავსი სწრაფი პასუხები: მომრგვალებული ღილაკები, ერთ რიგში გადატანით */
+.st-key-quick_replies [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: .4rem; }
+.st-key-quick_replies [data-testid="stColumn"] { flex: 0 1 auto; width: auto; min-width: 0; }
+.st-key-quick_replies [data-testid="stButton"] button {
+  border-radius: 999px; padding: .35rem 1rem; min-height: 2.2rem; white-space: nowrap;
+}

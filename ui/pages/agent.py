@@ -67,6 +67,9 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
         # Overwrite the old action subtree at its exact path before starting a slow reply.
         action_slot = st.empty()
         if outgoing:
+            # Keep the cards in place (read-only) so the reply above does not jump and photos stay
+            with action_slot.container():
+                product_recommendations(None, s)
             with st.chat_message("user", avatar=AVATARS["user"]):
                 st.markdown(outgoing)
         else:

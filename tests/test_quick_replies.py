@@ -27,3 +27,11 @@ def test_options_are_not_duplicated_in_assistant_copy():
         assert display_reply(answer) == question
         assert suggestions(answer)[0] == ("ჯინსი", "ჯინსი")
     assert "არჩევანი:" in display_reply("გსურთ შეკვეთის დადასტურება? არჩევანი: დიახ | არა")
+
+
+def test_written_out_options_become_buttons():
+    from ui.components.quick_replies import suggestions
+    assert suggestions("ასეთი ვარიანტებია:\n- შავი\n- ლურჯი\n- თეთრი\nრომელი მოგწონთ?") == (
+        ("შავი", "შავი"), ("ლურჯი", "ლურჯი"), ("თეთრი", "თეთრი"))
+    assert suggestions("ცხელი თუ ცივი?") == (("ცხელი", "ცხელი"), ("ცივი", "ცივი"))
+    assert suggestions("1. ბარათით\n2. ნაღდით\nრომლით გადაიხდით?") == ()  # payment stays typed/confirmed

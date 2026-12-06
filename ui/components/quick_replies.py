@@ -30,6 +30,37 @@ def explicit_choices(text: str) -> tuple[str, ...]:
     return items
 
 
+_ITEM = re.compile(r"^\s*(?:[-•*]|\d+[.)])\s+(?:\*\*)?(.+?)(?:\*\*)?\s*$")
+
+
+def _ok(items: tuple[str, ...]) -> bool:
+    return 2 <= len(items) <= 4 and all(
+        2 <= len(p) <= 35 and re.fullmatch(r"[\w\s.,₾%/()·+–-]+", p)
+        and p.casefold() not in _NO_NEUTRAL and not _BLOCK.search(p) for p in items)
+
+
+def listed_choices(text: str) -> tuple[str, ...]:
+    """Options the assistant already wrote out: a short list right before the last question, or „ა თუ ბ?“."""
+    lines = [ln for ln in text.strip().splitlines() if ln.strip()]
+    if not lines or not lines[-1].rstrip().endswith("?"):
+        return ()
+    items = []
+    for ln in reversed(lines[:-1]):
+        m = _ITEM.match(ln)
+        if not m:
+            break
+        items.insert(0, _label(m.group(1).split(" — ")[0].split(": ")[0]))
+    if items:
+        found = tuple(dict.fromkeys(items))
+        return found if _ok(found) else ()
+    q = re.split(r"[.!:]\s+", lines[-1].rstrip("? "))[-1]
+    parts = [_label(x) for x in re.split(r"\s+თუ\s+|,\s*", q)]
+    if len(parts) >= 2 and " თუ " in q and all(len(x.split()) <= 4 for x in parts):
+        found = tuple(dict.fromkeys(parts))
+        return found if _ok(found) else ()
+    return ()
+
+
 def suggestions(text: str) -> tuple[tuple[str, str], ...]:
     if text.strip() == THERMOS_QUESTION:
         # Presets for this one built-in question, not claims of current stock.
@@ -45,10 +76,8 @@ def suggestions(text: str) -> tuple[tuple[str, str], ...]:
     question = questions[-1].casefold()
     if _BLOCK.search(question):
         return ()
-    criteria = ("ფერ", "ზომ", "ბიუჯეტ", "მოცულობ", "მოდელ", "ყავ", "სასმელ", "ვარიანტ",
-                "დაბრუნებ", "გეგმ", "რაოდენობ", "ტიპ", "ვისთვის", "არჩევ", "შედარ")
-    choices = explicit_choices(text)
-    if choices and any(term in question for term in criteria):
+    choices = explicit_choices(text) or listed_choices(text)
+    if choices:
         return tuple((x, x) for x in choices)
     if "ფერ" in question:
         return (("ნებისმიერი ფერი", "ფერს მნიშვნელობა არ აქვს."),)
@@ -82,9 +111,9 @@ def quick_replies(agent, messages, pending: bool) -> None:
         return
     with st.container(key="quick_replies"):
         st.caption("სწრაფი პასუხი")
-        columns = st.columns(min(len(options), 3), gap="small")
+        columns = st.columns(len(options), gap="small")
         for i, (label, answer) in enumerate(options):
-            columns[i % len(columns)].button(
+            columns[i].button(
                 label, key=f"quick_reply_{len(messages)}_{i}", width="stretch", type="secondary",
                 on_click=queue_chat_action, args=(agent.send, (answer,), answer, st.session_state.chat_id),
             )

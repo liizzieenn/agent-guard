@@ -13,6 +13,7 @@ def _markdown_literal(value: str) -> str:
 
 
 def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
+    """Cards stay on screen (with photos) while the agent works or waits; buttons only when it is idle."""
     start_checkout = getattr(agent, "start_selected_checkout", None)
     if not callable(start_checkout) and getattr(agent, "checkout_forms", False):
         # Streamlit can reload this module while a tab still holds the old agent.
@@ -20,11 +21,12 @@ def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
         if callable(implementation):
             start_checkout = implementation.__get__(agent)
     cards = [card for card in s.recommendations
-             if (card["merchant_id"], card["sku"]) != s.selected_offer
-             and (agent is None or card["merchant_id"] in agent.merchants.ids)][:3]
+             if agent is None or card["merchant_id"] in agent.merchants.ids]
+    # The chosen item keeps its card and photo (first), the rest follow
+    cards = sorted(cards, key=lambda c: (c["merchant_id"], c["sku"]) != s.selected_offer)[:3]
     if s.pending:
-        return
-    if callable(start_checkout) and getattr(agent, "checkout_forms", False) and s.selected_offer:
+        agent = None  # read-only: photo and price stay, no buttons
+    if agent is not None and callable(start_checkout) and getattr(agent, "checkout_forms", False) and s.selected_offer:
         mid, sku = s.selected_offer
         if checkout_allowed(mid) and s.intent_status not in {"active", "awaiting_funds"}:
             st.button("მინდა ყიდვა", key=f"buy_selected_{mid}_{sku}", type="primary",
@@ -51,6 +53,9 @@ def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
                     st.markdown(f"**{lari}.{tetri:02d} ₾**" if tetri else f"**{lari} ₾**")
                 else:
                     st.caption("ფასი ვერ დადასტურდა")
+                if (mid, sku) == s.selected_offer:
+                    st.caption("✓ არჩეული")
+                    continue
                 quick = (mid, sku) in s.quick_offer_keys
                 label = "არჩევა" if quick else "განვიხილოთ"
                 if agent is not None:
