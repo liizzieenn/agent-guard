@@ -6,6 +6,8 @@ import streamlit as st
 
 from ui.components.frame import frame
 
+HOSTED_DEMO = "https://agent-guard-catalog-vercel.vercel.app/mcp"
+
 GUIDES = (
     ("ChatGPT", "Plugins → მორგებული MCP სერვერის დამატება", "https://developers.openai.com/api/docs/guides/custom-mcp-server"),
     ("Claude", "Plugins → Add custom connector", "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp"),
@@ -30,7 +32,7 @@ async def main():
                 print("კატალოგი მიუწვდომელია")
                 return
             for item in (result.structured_content or {}).get("items", []):
-                print(item["title"], item["price_minor"] / 100, "GEL", item["checkout_url"])
+                print(item["title"], item["price_minor"] / 100, "GEL", item.get("checkout_url", ""))
 
 asyncio.run(main())'''
 
@@ -62,10 +64,9 @@ with st.container(key="public_developers"):
     with st.container(border=True):
         st.subheader("MCP მისამართი")
         endpoint = configured_endpoint()
-        if endpoint:
-            st.code(endpoint, language=None)
-        else:
-            st.caption("მუდმივი საჯარო მისამართი ჯერ არ არის გამართული. შეგიძლია სერვერი ლოკალურად დატესტო.")
+        st.code(endpoint or HOSTED_DEMO, language=None)
+        if not endpoint:
+            st.caption("Vercel-ზე გაშვებული დემო კატალოგი: ფასები სანიმუშოა, შეკვეთა და გადახდა გამორთულია.")
         with st.expander("ლოკალური გაშვება"):
             st.markdown("გაუშვი Agent Guard და მაღაზია, შემდეგ პროექტის ძირიდან გაუშვი კონექტორი:")
             st.code("python -m chatgpt_plugin.server", language="bash")

@@ -97,7 +97,8 @@ def test_public_developer_guide_is_reachable_and_does_not_claim_unset_deployment
     assert not app.exception
     assert app.title[0].value == "ჩააშენე Agent Guard"
     assert [tab.label for tab in app.tabs] == ["ChatGPT", "Claude", "Gemini", "საკუთარი აპი"]
-    assert any("მუდმივი საჯარო მისამართი ჯერ არ არის" in item.value for item in app.caption)
+    assert any("შეკვეთა და გადახდა გამორთულია" in item.value for item in app.caption)
+    assert any(item.value == "https://agent-guard-catalog-vercel.vercel.app/mcp" for item in app.code)
     assert any("search_products" in item.value for item in app.code)
     monkeypatch.setenv("AG_PLUGIN_PUBLIC_URL", "https://catalog.example/mcp")
     app.run()
