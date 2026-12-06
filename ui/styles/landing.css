@@ -14,7 +14,7 @@
 .st-key-landing_nav [data-testid="stHorizontalBlock"] { align-items: center; gap: .5rem; }
 .st-key-home_link [data-testid="stPageLink"] a { min-height: 2rem; padding: .2rem 0; color: var(--ag-ink); text-decoration: none; }
 .st-key-home_link [data-testid="stPageLink"] a, .st-key-home_link [data-testid="stPageLink"] a:hover { background: transparent !important; }
-.st-key-home_link [data-testid="stPageLink"] p { font-size: 1.5rem; font-weight: 500; letter-spacing: -.05em; color: var(--ag-ink) !important; }
+.st-key-home_link [data-testid="stPageLink"] p { font-size: 1.5rem; font-weight: 500; letter-spacing: -.02em; color: var(--ag-ink) !important; }
 .st-key-home_link [data-testid="stPageLink"] svg, .st-key-home_link [data-testid="stPageLink"] span[data-testid="stIconMaterial"] {
   color: var(--ag-ink); }
 .st-key-landing_nav [data-testid="stPageLink"] a { min-height: 2.5rem; width: 100%; box-sizing: border-box; border-radius: var(--ag-radius-sm); justify-content: center; }
@@ -39,9 +39,9 @@
 .st-key-landing_nav [data-testid="stColumn"]:last-child [data-testid="stPageLink"] a {
   background: var(--ag-card); box-shadow: inset 0 0 0 1px var(--ag-border); }
 .ag-landing-try, .ag-landing-try:visited { display: inline-flex; align-items: center; justify-content: center;
-                                            width: 100%; min-height: 2.5rem; border-radius: var(--ag-radius-sm);
+                                            width: 100%; min-height: 2.5rem; padding-inline: .55rem; text-align: center; border-radius: var(--ag-radius-sm);
                                             background: var(--ag-primary); color: var(--ag-primary-fg) !important;
-                                            font-size: 1rem; font-weight: 500; text-decoration: none !important; }
+                                            font-size: .9rem; font-weight: 600; text-decoration: none !important; }
 .ag-landing-try:hover, .ag-landing-try:focus { background: #2A2A2A; color: var(--ag-primary-fg) !important; }
 
 /* ---- hero ---- */
@@ -49,8 +49,8 @@
               background: url("/app/static/img/hero-bg-waves.png") center / cover no-repeat; }
 .ag-lp-hero-inner { position: relative; z-index: 2; max-width: 1016px; margin: 0 auto; display: flex; flex-direction: column;
                     align-items: center; gap: 1rem; text-align: center; animation: ag-fade-up .8s ease both; }
-.ag-lp-hero h1 { margin: 0; padding: 0; font-size: 64px; line-height: 1.2; font-weight: 600; letter-spacing: -.06em; color: var(--ag-ink); }
-.ag-lp-hero p { margin: 0; font-size: 1.125rem; line-height: 1.4; letter-spacing: -.02em; color: var(--ag-muted); max-width: 46rem; }
+.ag-lp-hero h1 { margin: 0; padding: 0; font-size: clamp(2.5rem, 4.2vw, 4rem); line-height: 1.17; font-weight: 600; letter-spacing: -.016em; color: var(--ag-ink); }
+.ag-lp-hero p { margin: 0; font-size: 1.125rem; line-height: 1.55; letter-spacing: 0; color: var(--ag-muted); max-width: 46rem; }
 .ag-lp-actions { display: flex; gap: 1rem; margin-top: 1.5rem; }
 .ag-lp-actions .ag-btn { width: 180px; }
 .ag-lp-hands { position: absolute; z-index: 1; left: -20px; right: -20px; bottom: -10px; aspect-ratio: 1480 / 510;
@@ -69,7 +69,7 @@
 
 /* ---- სექციების საერთო სათაურები ---- */
 .ag-landing-how h2, .ag-lp-features h2, .ag-lp-faq h2, .ag-lp-cta h2 {
-  margin: 1rem 0 0; padding: 0; font-size: 56px; line-height: 1.2; font-weight: 600; letter-spacing: -.06em; color: var(--ag-ink); }
+  margin: 1rem 0 0; padding: 0; font-size: 56px; line-height: 1.2; font-weight: 600; letter-spacing: -.016em; color: var(--ag-ink); }
 .ag-lp-sub { margin: 1rem 0 0; font-size: 1.05rem; line-height: 1.45; letter-spacing: -.01em; color: var(--ag-muted); }
 .ag-lp-ico { flex: 0 0 auto; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: var(--ag-radius-sm);
              background: var(--ag-primary); }
@@ -97,7 +97,7 @@
 .ag-lp-grid article { display: flex; flex-direction: column; gap: 1rem; padding: 2rem; border-radius: var(--ag-radius);
                       background: var(--ag-card); box-shadow: var(--ag-line); transition: box-shadow .2s ease; }
 .ag-lp-grid article:hover { box-shadow: var(--ag-shadow-hover); }
-.ag-lp-grid h3 { margin: 1rem 0 0; padding: 0; font-size: 1.5rem; font-weight: 500; letter-spacing: -.04em; color: var(--ag-ink); }
+.ag-lp-grid h3 { margin: 1rem 0 0; padding: 0; font-size: 1.5rem; font-weight: 500; letter-spacing: -.016em; color: var(--ag-ink); }
 .ag-lp-grid p { margin: 0; font-size: 1rem; line-height: 1.4; color: var(--ag-muted); }
 
 /* ---- FAQ: shadcn Accordion (details/summary, JS-ის გარეშე) ---- */
@@ -134,13 +134,13 @@
 .ag-lp-footer-top, .ag-lp-footer-bottom { max-width: 1280px; margin: 0 auto; }
 .ag-lp-footer-top { display: flex; justify-content: space-between; gap: 2.5rem; }
 .ag-lp-footer-top > div:first-child { max-width: 337px; }
-.ag-lp-brand, .ag-lp-brand:visited { font-size: 2rem; font-weight: 500; letter-spacing: -.05em; color: var(--ag-ink) !important;
+.ag-lp-brand, .ag-lp-brand:visited { font-size: 2rem; font-weight: 500; letter-spacing: -.02em; color: var(--ag-ink) !important;
                                       text-decoration: none !important; }
 .ag-lp-footer-top p { margin: 1rem 0 0; font-size: 1.15rem; line-height: 1.35; font-weight: 500; letter-spacing: -.02em; color: var(--ag-muted); }
 .ag-lp-cols { display: grid; grid-template-columns: 208px 208px; gap: 5rem; }
 .ag-lp-cols > div { display: flex; flex-direction: column; gap: .8rem; }
 .ag-lp-cols b { font-weight: 400; font-size: 1rem; text-transform: uppercase; color: var(--ag-muted); margin-bottom: .2rem; }
-.ag-lp-cols a, .ag-lp-cols a:visited { font-size: 1.5rem; font-weight: 500; letter-spacing: -.04em; color: var(--ag-ink) !important;
+.ag-lp-cols a, .ag-lp-cols a:visited { font-size: 1.5rem; font-weight: 500; letter-spacing: -.016em; color: var(--ag-ink) !important;
                                         text-decoration: none !important; transition: opacity .2s ease; }
 .ag-lp-cols a:hover { opacity: .6; }
 .ag-lp-footer-bottom { display: flex; justify-content: space-between; margin-top: 2.5rem; padding-top: 1.5rem;
@@ -218,7 +218,7 @@
   .ag-lp-hero-inner { margin-bottom: 2rem; }
   .ag-lp-hands { position: relative; inset: auto; width: calc(100% + 60px); margin: auto -30px 0; transform: none; }
   .ag-lp-hands img { display: block; }
-  .ag-lp-hero h1 { font-size: 48px; letter-spacing: -.04em; }
+  .ag-lp-hero h1 { font-size: 48px; letter-spacing: -.016em; }
   .ag-landing-how h2, .ag-lp-features h2, .ag-lp-faq h2 { font-size: 48px; }
   .ag-lp-cta h2 { font-size: 40px; }
   .st-key-landing_how { padding: 100px 0; }
@@ -245,8 +245,9 @@
     padding: 3rem 20px 0;
   }
   .ag-lp-hands { width: calc(100% + 40px); margin-inline: -20px; }
-  .ag-lp-hero h1 { font-size: 38px; letter-spacing: -.02em; }
-  .ag-lp-actions { flex-direction: column; align-items: center; }
+  .ag-lp-hero h1 { font-size: clamp(1.9rem, 6.5vw, 2.55rem); letter-spacing: 0; }
+  .ag-lp-actions { flex-direction: column; align-items: stretch; width: min(100%, 21rem); gap: .7rem; margin-top: 1rem; }
+  .ag-lp-actions .ag-btn { width: 100%; min-height: 3rem; height: auto; }
   .ag-lp-ticker { padding: 1rem 0; }
   .st-key-landing_how { padding: 60px 0; }
   .ag-landing-how h2, .ag-lp-features h2, .ag-lp-faq h2 { font-size: 36px; }
@@ -254,7 +255,7 @@
   .ag-lp-grid { grid-template-columns: 1fr; }
   .ag-lp-features, .ag-lp-faq { padding-bottom: 60px; }
   .ag-lp-faq summary { font-size: 1.1rem; padding: 1.25rem; }
-  .ag-lp-cta { flex-direction: column; align-items: flex-start; padding: 2.5rem 1.5rem; }
+  .ag-lp-cta { flex-direction: column; align-items: stretch; padding: 2rem 1.25rem; }
   .ag-lp-footer { padding: 260px 20px 40px; }
   .ag-lp-footer-bg .cube { top: 60px; width: 264px; height: 330px; }
   .ag-lp-cols { grid-template-columns: 1fr 1fr; gap: 1.5rem; }

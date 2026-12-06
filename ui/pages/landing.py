@@ -128,7 +128,7 @@ def _header() -> None:
         with about:
             st.page_link("pages/about.py", label="ჩვენ შესახებ")
         with try_col:
-            md('<a class="ag-landing-try" href="#try-demo" target="_self">სცადე</a>')
+            md('<a class="ag-landing-try" href="#try-demo" target="_self">სცადე დემო</a>')
         with login_col:
             st.page_link(LOGIN_PAGE, label="შესვლა")
 
@@ -136,10 +136,10 @@ def _header() -> None:
 def _hero() -> None:
     """Axonix-ის hero: ტალღების ფონი, ტეგი, დიდი სათაური, ორი ღილაკი და ხელების ფოტო ქვემოთ."""
     md('<section class="ag-lp-hero"><div class="ag-lp-hero-inner">'
-       + _tag("Agent Guard · უსაფრთხო agentic commerce")
-       + '<h1>AI ყიდულობს შენს წესებში.</h1>'
-       '<p>შენ უთითებ რას ეძებ, რამდენის დახარჯვა შეიძლება და სად უნდა მიიტანონ. '
-       'აგენტი ჯერ გაჩვენებს შესათანხმებელ მიზანს, შემდეგ კი უსაფრთხოდ ეძებს და ადარებს.</p>'
+       + _tag("Agent Guard · უსაფრთხო შოპინგი")
+       + '<h1>შენ ადგენ წესებს. აგენტი ყიდულობს.</h1>'
+       '<p>მიუთითე, რას ეძებ, რა ბიუჯეტი გაქვს და სად გინდა მიტანა. '
+       'აგენტი ძებნას მხოლოდ შენი დასტურის შემდეგ იწყებს.</p>'
        '<div class="ag-lp-actions">' + _btn("სცადე დემო", "#try-demo") + _btn("შესვლა", "/login", outline=True)
        + '</div></div>'
        '<div class="ag-lp-hands"><img src="/app/static/img/hero-hands.png" alt="რობოტის და ადამიანის ხელები"></div>'
@@ -157,8 +157,8 @@ def _ticker() -> None:
 
 
 STEPS = (("process-icon-1.svg", "მიუთითე მიზანი", "პროდუქტი, ბიუჯეტი, მიმღები და მიტანის დეტალები."),
-         ("process-icon-2.svg", "დაადასტურე წინასწარ", "ერთი მკაფიო მანდატი ძებნის დაწყებამდე."),
-         ("process-icon-3.svg", "შეადარე და იყიდე", "ფასი, მიწოდება და დადასტურებული აქციები — მანდატის ფარგლებში."))
+         ("process-icon-2.svg", "დაადასტურე წინასწარ", "შეამოწმე და დაადასტურე, რისი უფლება აქვს აგენტს."),
+         ("process-icon-3.svg", "ნახე შეთავაზებები", "აგენტი ადარებს ფასს, მიტანის პირობებსა და დადასტურებულ აქციებს."))
 
 
 def _how_it_works() -> None:
@@ -167,9 +167,9 @@ def _how_it_works() -> None:
         steps, demo = st.columns([1, 1.05], gap="large")
         with steps:
             md('<section class="ag-landing-how">' + _tag("როგორ მუშაობს", "tag")
-               + '<h2>შენ აკონტროლებ წესებს. აგენტი ასრულებს საქმეს.</h2>'
-               '<p class="ag-lp-sub">სამი ნაბიჯი: ყოველ მათგანს დამოუკიდებელი Firewall ამოწმებს და ყველაფერი '
-               'აუდიტის ჟურნალში იწერება.</p><div class="ag-landing-steps">'
+               + '<h2>ყიდვის სამი ნაბიჯი</h2>'
+               '<p class="ag-lp-sub">უსაფრთხოების სისტემა კალათასა და გადახდას შენს წესებს ადარებს. '
+               'შემოწმებები აუდიტის ჟურნალში ჩანს.</p><div class="ag-landing-steps">'
                + "".join(f'<article><span class="ag-lp-ico"><img src="/app/static/img/{img}" alt=""></span>'
                          f'<div><span>0{i}</span><h3>{esc(t)}</h3><p>{esc(d)}</p></div></article>'
                          for i, (img, t, d) in enumerate(STEPS, 1))
@@ -188,7 +188,7 @@ FEATURES = (
 
 
 def _features() -> None:
-    md('<section class="ag-lp-features"><div class="ag-lp-head">' + _tag("რით გიცავთ", "shield")
+    md('<section class="ag-lp-features"><div class="ag-lp-head">' + _tag("როგორ გიცავს", "shield")
        + '<h2>უსაფრთხოება ყოველ ნაბიჯზე</h2></div><div class="ag-lp-grid">'
        + "".join(f'<article><span class="ag-lp-ico"><img src="/app/static/img/{img}" alt=""></span>'
                  f'<h3>{esc(t)}</h3><p>{esc(d)}</p></article>' for img, t, d in FEATURES)
@@ -218,12 +218,12 @@ def _faq() -> None:
 
 def _cta_and_footer() -> None:
     md('<section class="ag-lp-cta"><div>' + _tag("დაიწყე ახლა", "user-check")
-       + '<h2>მიეცი AI-ს უფლება, იყიდოს — მხოლოდ შენს წესებში.</h2>'
-       '<p class="ag-lp-sub">შექმენი ანგარიში და პირველი მანდატი ერთ წუთში დაადასტურე.</p></div>'
+       + '<h2>სცადე ყიდვა შენი წესებით</h2>'
+       '<p class="ag-lp-sub">შექმენი ანგარიში და განსაზღვრე, რისი ყიდვა შეუძლია აგენტს.</p></div>'
        + _btn("შესვლა / რეგისტრაცია", "/login") + '</section>'
        '<footer class="ag-lp-footer"><div class="ag-lp-footer-bg"><img class="cube" src="/app/static/img/cube.png" alt=""></div>'
        '<div class="ag-lp-footer-top"><div><a class="ag-lp-brand" href="#" target="_self">Agent Guard.</a>'
-       '<p>AI სავაჭრო აგენტი, რომელიც იხდის მხოლოდ შენი ხელმოწერილი მანდატის ფარგლებში.</p></div>'
+       '<p>სავაჭრო აგენტი, რომელიც შენს მიერ დადასტურებულ წესებს მიჰყვება.</p></div>'
        '<div class="ag-lp-cols"><div><b>ბმულები</b><a href="/security" target="_self">უსაფრთხოება</a>'
        '<a href="/about" target="_self">ჩვენ შესახებ</a><a href="/login" target="_self">შესვლა</a></div>'
        '<div><b>პროდუქტი</b><a href="#try-demo" target="_self">დემო</a>'

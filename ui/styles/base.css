@@ -17,7 +17,7 @@
   /* ტექსტი */
   --ag-ink: #0A0A0A;        /* foreground */
   --ag-text: #171717;
-  --ag-muted: #737373;      /* muted-foreground */
+  --ag-muted: #626262;      /* muted-foreground */
 
   /* აქცენტი = shadcn primary (შავი). ძველი სახელები (--ag-blue…) დარჩა, რომ ყველა ფაილი ერთიანად შეიცვალოს */
   --ag-primary: #171717;
@@ -43,7 +43,7 @@
 .stApp { background: var(--ag-bg); color: var(--ag-ink); -webkit-font-smoothing: antialiased; }
 .block-container { padding-top: 4.6rem; max-width: 1280px; }  /* ზემოთ მენიუს ადგილი */
 .stApp, .stApp button, .stApp input, .stApp textarea { font-family: var(--ag-font); }
-.stApp h1, .stApp h2, .stApp h3 { font-family: var(--ag-font); font-weight: 600; letter-spacing: -.04em; color: var(--ag-ink); }
+.stApp h1, .stApp h2, .stApp h3 { font-family: var(--ag-font); font-weight: 600; letter-spacing: -.015em; color: var(--ag-ink); }
 
 /* ტექნიკური მეტამონაცემები: ფასები, id-ები, რეჟიმები */
 .ag-mono, .ag-num, .stApp code { font-family: var(--ag-mono); }
