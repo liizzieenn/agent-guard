@@ -1,9 +1,9 @@
 """კრიპტოს ყიდვის საიტი (დემო). გაშვება crypto-shop საქაღალდიდან:
 
-    ../.venv/bin/python -m uvicorn server.app:create_app --factory --port 8010
+    ../.venv/bin/python -m uvicorn server.app:create_app --factory --port 8011
 
 ფასები: CoinGecko (ლარში), თუ ინტერნეტი არ არის, დემო ფასები.
-გადახდა: სატესტო ბარათი (ფული არ ჩამოიჭრება).
+გადახდა: სატესტო ბარათი (ფული არ ჩამოიჭრება) ან Solana Devnet.
 მიწოდება: SOL იგზავნება Solana devnet-ზე (სატესტო ქსელი) საიტის საფულიდან, თუ მისამართი მიუთითე.
 დანარჩენი მონეტები (BTC, ETH, ...) იწერება საიტის შიდა (custodial) ბალანსზე.
 """
@@ -24,6 +24,8 @@ from fastapi import Cookie, FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from .inbound import install as install_devnet_checkout
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("CRYPTO_DATA_DIR", ROOT / "data"))
@@ -142,6 +144,12 @@ def db() -> sqlite3.Connection:
         id INTEGER PRIMARY KEY, session TEXT NOT NULL, symbol TEXT NOT NULL,
         gel_minor INTEGER NOT NULL, fee_minor INTEGER NOT NULL, price_gel REAL NOT NULL,
         amount REAL NOT NULL, delivery TEXT NOT NULL, address TEXT, tx TEXT, note TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS devnet_quotes (
+        id TEXT PRIMARY KEY, session TEXT NOT NULL, symbol TEXT NOT NULL,
+        gel_minor INTEGER NOT NULL, fee_minor INTEGER NOT NULL, price_gel REAL NOT NULL, amount REAL NOT NULL,
+        wallet TEXT NOT NULL, lamports INTEGER NOT NULL, memo TEXT UNIQUE NOT NULL,
+        issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, signature TEXT UNIQUE, order_id INTEGER
+    );
     """)
     return conn
 
@@ -236,6 +244,8 @@ def create_app() -> FastAPI:
         return {"id": oid, "symbol": symbol, "amount": amount, "price_gel": price, "fee_gel": fee_minor / 100,
                 "delivery": delivery, "tx": tx, "note": note,
                 "explorer": f"https://explorer.solana.com/tx/{tx}?cluster=devnet" if tx else None}
+
+    install_devnet_checkout(app, devnet, DEVNET_GENESIS, session_of, db, prices, COINS, FEE_PERCENT)
 
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     app.get("/", include_in_schema=False)(lambda: FileResponse(ROOT / "static" / "index.html"))

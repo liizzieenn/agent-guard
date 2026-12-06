@@ -15,7 +15,7 @@
 <main class="wrap">
   <section class="card buy">
     <h1>იყიდე კრიპტო ლარით</h1>
-    <p class="muted small">სატესტო რეჟიმი: ბარათიდან ფული არ ჩამოიჭრება. SOL იგზავნება Solana <b>devnet</b>-ზე.</p>
+    <p class="muted small">სატესტო მაღაზია: გამოიყენე მხოლოდ სატესტო ბარათი ან Solana Devnet-ის სატესტო SOL.</p>
     <form id="buyForm">
       <label>მონეტა
         <select id="coin"></select>
@@ -24,14 +24,33 @@
         <input id="gel" type="number" min="5" max="5000" step="0.01" value="50" required>
       </label>
       <div class="quote" id="quote">—</div>
-      <label>ბარათის ნომერი
-        <input id="card" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" required>
+      <label>გადახდის მეთოდი
+        <select id="paymentMethod"><option value="card">სატესტო ბარათი</option><option value="devnet">Solana Devnet</option></select>
+      </label>
+      <label id="cardRow">ბარათის ნომერი
+        <input id="card" value="4242 4242 4242 4242" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" required>
       </label>
       <label id="addrRow" hidden>Solana საფულე (devnet, სურვილისამებრ)
         <input id="address" placeholder="ცარიელი = შიდა ბალანსზე" autocomplete="off">
       </label>
       <button class="primary" id="buyBtn">ყიდვა</button>
       <p id="msg" class="msg" role="status"></p>
+    </form>
+    <form id="devnetForm" hidden>
+      <div class="quote">
+        <b>Solana Devnet · მხოლოდ სატესტო SOL</b>
+        <p>საფულეში აირჩიე Devnet. Mainnet-ზე არ გადარიცხო. გადაიხადე ერთხელ, მიუთითე ქვემოთ მოცემული Memo და ჩასვი ტრანზაქციის ხელმოწერა.</p>
+        <p id="devnetTerms"></p>
+        <label>მაღაზიის საფულე<input id="devnetWallet" readonly></label>
+        <label>ზუსტი თანხა (SOL)<input id="devnetAmount" readonly></label>
+        <label>Memo<input id="devnetMemo" readonly></label>
+        <p class="small muted" id="devnetExpiry"></p>
+      </div>
+      <label>ტრანზაქციის ხელმოწერა
+        <input id="devnetSignature" minlength="64" maxlength="88" required autocomplete="off" spellcheck="false">
+      </label>
+      <button class="primary" id="devnetConfirm">გადახდის შემოწმება</button>
+      <p id="devnetMessage" role="status" class="msg"></p>
     </form>
   </section>
 
