@@ -85,7 +85,7 @@ def _landing_demo() -> None:
                 f'<div class="ag-demo-bubble">{esc(content)}</div></div>'
             )
         md(f'<div class="ag-landing-demo{paused}">'
-           '<div class="ag-landing-demo-head"><b>AI გიმახსოვრებს შენს მითითებებს</b>'
+           '<div class="ag-landing-demo-head"><b>საუბრის დემო</b>'
            f'<span class="ag-landing-demo-status">{esc(scenario.status)}</span></div>'
            '<div class="ag-demo-conversation">' + "".join(messages) + "</div></div>")
         controls = st.columns(2)
@@ -97,12 +97,13 @@ def _landing_demo() -> None:
             st.session_state["landing_demo_playing"] = True
             st.session_state["landing_demo_run"] = run + 1
             st.rerun()
-    st.caption(
-        "დემო საუბრია სიმულირებული. შესული მომხმარებლის პროდუქტის პრეფერენციები აგენტს შეუძლია დაიმახსოვროს. "
+    md(
+        '<details class="ag-demo-disclosure"><summary>დემო საუბრია სიმულირებული</summary><p>'
+        "შესული მომხმარებლის პროდუქტის პრეფერენციები აგენტს შეუძლია დაიმახსოვროს. "
         "სცენარში მითითებული ფასები მომხმარებლის მაგალითია და არა მაღაზიის შეთავაზება. გამოწერის გეგმები მხოლოდ "
         "Agent Guard-ში ინახება — მაღაზიაში არ აქტიურდება და თანხას არ ჩამოჭრის. "
         "დაბრუნების პირობას აგენტი მხოლოდ მაღაზიის მონაცემის არსებობისას ადასტურებს; ინვოისის ჩამოტვირთვა "
-        "მხოლოდ დაკავშირებული ანგარიშით „ყველაფერი“ მაღაზიაზეა მხარდაჭერილი."
+        "მხოლოდ დაკავშირებული ანგარიშით „ყველაფერი“ მაღაზიაზეა მხარდაჭერილი.</p></details>"
     )
 
 
@@ -156,9 +157,9 @@ def _ticker() -> None:
     md(f'<div class="ag-lp-ticker"><div class="ag-lp-track">{items}{items}</div></div>')
 
 
-STEPS = (("process-icon-1.svg", "მიუთითე მიზანი", "პროდუქტი, ბიუჯეტი, მიმღები და მიტანის დეტალები."),
-         ("process-icon-2.svg", "დაადასტურე წინასწარ", "შეამოწმე და დაადასტურე, რისი უფლება აქვს აგენტს."),
-         ("process-icon-3.svg", "ნახე შეთავაზებები", "აგენტი ადარებს ფასს, მიტანის პირობებსა და დადასტურებულ აქციებს."))
+STEPS = (("მიუთითე მიზანი", "პროდუქტი, ბიუჯეტი, მიმღები და მიტანის დეტალები."),
+         ("დაადასტურე წესები", "შეამოწმე და დაადასტურე, რისი უფლება აქვს აგენტს."),
+         ("ნახე შეთავაზებები", "აგენტი ადარებს ფასს, მიტანის პირობებსა და დადასტურებულ აქციებს."))
 
 
 def _how_it_works() -> None:
@@ -170,9 +171,9 @@ def _how_it_works() -> None:
                + '<h2>ყიდვის სამი ნაბიჯი</h2>'
                '<p class="ag-lp-sub">უსაფრთხოების სისტემა კალათასა და გადახდას შენს წესებს ადარებს. '
                'შემოწმებები აუდიტის ჟურნალში ჩანს.</p><div class="ag-landing-steps">'
-               + "".join(f'<article><span class="ag-lp-ico"><img src="/app/static/img/{img}" alt=""></span>'
-                         f'<div><span>0{i}</span><h3>{esc(t)}</h3><p>{esc(d)}</p></div></article>'
-                         for i, (img, t, d) in enumerate(STEPS, 1))
+               + "".join(f'<article><span class="ag-step-index" aria-hidden="true">0{i}</span>'
+                         f'<div><h3>{esc(t)}</h3><p>{esc(d)}</p></div></article>'
+                         for i, (t, d) in enumerate(STEPS, 1))
                + '</div></section>')
         with demo:
             _landing_demo()
@@ -218,11 +219,11 @@ def _faq() -> None:
 
 def _cta_and_footer() -> None:
     md('<section class="ag-lp-cta"><div>' + _tag("დაიწყე ახლა", "user-check")
-       + '<h2>სცადე ყიდვა შენი წესებით</h2>'
+       + '<h2>შენი პირველი მანდატი</h2>'
        '<p class="ag-lp-sub">შექმენი ანგარიში და განსაზღვრე, რისი ყიდვა შეუძლია აგენტს.</p></div>'
-       + _btn("შესვლა / რეგისტრაცია", "/login") + '</section>'
+       + _btn("შესვლა ან რეგისტრაცია", "/login") + '</section>'
        '<footer class="ag-lp-footer"><div class="ag-lp-footer-bg"><img class="cube" src="/app/static/img/cube.png" alt=""></div>'
-       '<div class="ag-lp-footer-top"><div><a class="ag-lp-brand" href="#" target="_self">Agent Guard.</a>'
+       '<div class="ag-lp-footer-top"><div><a class="ag-lp-brand" href="#" target="_self">Agent Guard</a>'
        '<p>სავაჭრო აგენტი, რომელიც შენს მიერ დადასტურებულ წესებს მიჰყვება.</p></div>'
        '<div class="ag-lp-cols"><div><b>ბმულები</b><a href="/security" target="_self">უსაფრთხოება</a>'
        '<a href="/about" target="_self">ჩვენ შესახებ</a><a href="/login" target="_self">შესვლა</a></div>'

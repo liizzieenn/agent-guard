@@ -12,6 +12,7 @@
 """
 import os
 import sys
+from pathlib import Path
 
 import streamlit as st
 
@@ -21,7 +22,8 @@ from ui.state import current_user, init_state
 
 
 def main() -> None:
-    st.set_page_config(page_title="Agent Guard", page_icon="🛡️", layout="wide")
+    brand_mark = Path(__file__).with_name("static") / "img" / "agent-guard-mark.svg"
+    st.set_page_config(page_title="Agent Guard", page_icon=brand_mark, layout="wide")
     init_state()
     signed_in = current_user() is not None
     member = "visible" if signed_in else "hidden"

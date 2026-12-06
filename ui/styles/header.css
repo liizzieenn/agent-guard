@@ -34,3 +34,5 @@
   .ag-brand { font-size: 1.75rem; }
   .ag-bar { display: none; }
 }
+
+.ag-shield--brand { background: url("/app/static/img/agent-guard-mark.svg") center / contain no-repeat; }

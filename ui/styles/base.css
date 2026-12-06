@@ -1,3 +1,36 @@
+@font-face {
+  font-family: "FiraGO Georgian";
+  src: url("/app/static/fonts/FiraGO-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+10A0-10FF, U+1C90-1CBF, U+20BE, U+2D00-2D2F;
+}
+@font-face {
+  font-family: "FiraGO Georgian";
+  src: url("/app/static/fonts/FiraGO-Medium.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+10A0-10FF, U+1C90-1CBF, U+20BE, U+2D00-2D2F;
+}
+@font-face {
+  font-family: "FiraGO Georgian";
+  src: url("/app/static/fonts/FiraGO-SemiBold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+10A0-10FF, U+1C90-1CBF, U+20BE, U+2D00-2D2F;
+}
+@font-face {
+  font-family: "FiraGO Georgian";
+  src: url("/app/static/fonts/FiraGO-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+10A0-10FF, U+1C90-1CBF, U+20BE, U+2D00-2D2F;
+}
+
 /* საფუძველი: ფერების ცვლადები, შრიფტები, გვერდის ფონი.
    დიზაინი: Axonix-ის განლაგება + shadcn/ui „neutral" იერსახე (იგივე, რაც ~/agent-guard/web-ში).
    ყველა სხვა ფაილი მხოლოდ ამ ცვლადებს იყენებს — ფერის შესაცვლელად ეს ფაილი და .streamlit/config.toml. */
@@ -22,6 +55,7 @@
   /* აქცენტი = shadcn primary (შავი). ძველი სახელები (--ag-blue…) დარჩა, რომ ყველა ფაილი ერთიანად შეიცვალოს */
   --ag-primary: #171717;
   --ag-primary-fg: #FAFAFA;
+  --ag-accent: #D6ED9C;
   --ag-blue: #171717;
   --ag-blue-ink: #0A0A0A;
   --ag-blue-soft: #F5F5F5;
@@ -35,15 +69,17 @@
   --ag-red: #DC2626;        /* destructive */
   --ag-red-soft: #FEF2F2;
 
-  /* შრიფტები: Geist ლათინურისთვის, Noto Sans Georgian ქართულისთვის (ui/static/fonts, .streamlit/config.toml) */
-  --ag-font: "Geist", "Noto Sans Georgian", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* ქართული: FiraGO; ლათინური: Geist; ქართული სარეზერვო: Noto Sans Georgian. */
+  --ag-font: "FiraGO Georgian", "Geist", "Noto Sans Georgian", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ag-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace, "Noto Sans Georgian";
 }
 
 .stApp { background: var(--ag-bg); color: var(--ag-ink); -webkit-font-smoothing: antialiased; }
 .block-container { padding-top: 4.6rem; max-width: 1280px; }  /* ზემოთ მენიუს ადგილი */
-.stApp, .stApp button, .stApp input, .stApp textarea { font-family: var(--ag-font); }
-.stApp h1, .stApp h2, .stApp h3 { font-family: var(--ag-font); font-weight: 600; letter-spacing: -.015em; color: var(--ag-ink); }
+.stApp, .stApp :is(p, a, label, button, input, textarea, select, [role="tab"]) {
+  font-family: var(--ag-font);
+}
+.stApp h1, .stApp h2, .stApp h3 { font-family: var(--ag-font); font-weight: 600; letter-spacing: 0; color: var(--ag-ink); }
 
 /* ტექნიკური მეტამონაცემები: ფასები, id-ები, რეჟიმები */
 .ag-mono, .ag-num, .stApp code { font-family: var(--ag-mono); }
@@ -91,3 +127,19 @@
 /* ტექსტის ბმულები: shadcn-ის ნეიტრალური (ლურჯის ნაცვლად) */
 .stApp [data-testid="stMarkdownContainer"] a:not(.ag-btn):not(.ag-landing-try):not(.ag-landing) {
   color: var(--ag-ink); text-decoration: underline; text-decoration-color: #A3A3A3; text-underline-offset: 3px; }
+
+/* Make clickable controls clear without making labels or text inputs look like buttons. */
+.stApp :is(a[href], button, summary, select, [role="button"], [role="link"],
+  [role="tab"], [role="menuitem"], [role="combobox"], [role="switch"], [role="radio"],
+  [role="checkbox"], input[type="checkbox"], input[type="radio"], input[type="range"],
+  label:has(input:is([type="checkbox"], [type="radio"]):not(:disabled)))
+  :where(svg, p, span) { cursor: inherit; }
+.stApp :is(a[href], button, summary, select, [role="button"], [role="link"], [role="tab"],
+  [role="menuitem"], [role="combobox"], [role="switch"], [role="radio"], [role="checkbox"],
+  input[type="checkbox"], input[type="radio"], input[type="range"],
+  label:has(input:is([type="checkbox"], [type="radio"]):not(:disabled))):not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+.stApp :is(button, input, select, [role]):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
