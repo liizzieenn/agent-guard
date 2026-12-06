@@ -134,12 +134,12 @@ def _header() -> None:
             if current_user() is None:
                 st.page_link(LOGIN_PAGE, label="შესვლა")
             else:
-                st.page_link(AGENT_PAGE, label="აგენტზე გადასვლა")
+                st.page_link(AGENT_PAGE, label="აგენტი")
 
 
 def _hero() -> None:
     """Axonix-ის hero: ტალღების ფონი, ტეგი, დიდი სათაური, ორი ღილაკი და ხელების ფოტო ქვემოთ."""
-    account_action = (_btn("აგენტზე გადასვლა", "agent", outline=True) if current_user() is not None
+    account_action = (_btn("გახსენი აგენტი", "agent", outline=True) if current_user() is not None
                       else _btn("შესვლა", "login", outline=True))
     md('<section class="ag-lp-hero"><div class="ag-lp-hero-inner">'
        + _tag("Agent Guard · უსაფრთხო შოპინგი")
@@ -228,7 +228,7 @@ def _faq() -> None:
 
 def _cta_and_footer() -> None:
     signed_in = current_user() is not None
-    account_link = "აგენტზე გადასვლა" if signed_in else "შესვლა"
+    account_link = "გახსენი აგენტი" if signed_in else "შესვლა"
     account_path = "agent" if signed_in else "login"
     account_intro = ("გადადით აგენტზე და განსაზღვრეთ, რისი ყიდვა შეუძლია მას." if signed_in
                      else "შექმენი ანგარიში და განსაზღვრე, რისი ყიდვა შეუძლია აგენტს.")

@@ -52,7 +52,8 @@
 .ag-lp-hero h1 { margin: 0; padding: 0; font-size: clamp(2.5rem, 4.2vw, 4rem); line-height: 1.17; font-weight: 600; letter-spacing: -.016em; color: var(--ag-ink); }
 .ag-lp-hero p { margin: 0; font-size: 1.125rem; line-height: 1.55; letter-spacing: 0; color: var(--ag-muted); max-width: 46rem; }
 .ag-lp-actions { display: flex; gap: 1rem; margin-top: 1.5rem; }
-.ag-lp-actions .ag-btn { width: 180px; }
+.ag-lp-actions .ag-btn { width: 180px; padding-inline: .8rem; }
+.ag-lp-actions .ag-btn .roll { white-space: nowrap; }
 .ag-lp-hands { position: absolute; z-index: 1; left: -20px; right: -20px; bottom: -10px; aspect-ratio: 1480 / 510;
                transform: rotate(11deg); pointer-events: none; animation: ag-fade-up 1.1s .2s ease both; }
 .ag-lp-hands img { width: 100%; height: 100%; object-fit: cover; }
