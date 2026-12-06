@@ -8,6 +8,19 @@
 [data-testid="stTopNavLink"], [data-testid="stHeader"] [data-testid="stPageLink-NavLink"] { border-radius: var(--ag-radius-sm); }
 [data-testid="stTopNavLink"] span, [data-testid="stHeader"] a span { font-weight: 500; letter-spacing: -.01em; }
 
+[data-testid="stHeader"] a[href$="/agent"] {
+  background: var(--ag-primary) !important; color: var(--ag-primary-fg) !important;
+}
+[data-testid="stHeader"] a[href$="/agent"] span { font-weight: 650; }
+[data-testid="stHeader"] a[href$="/agent"]:hover { background: #2A2A2A !important; }
+.st-key-account_settings { margin-block: .35rem .9rem; }
+.st-key-account_settings [data-testid="stPageLink"] a {
+  width: 100%; min-height: 3rem; box-sizing: border-box;
+  border: 1px solid var(--ag-border); border-radius: var(--ag-radius-sm);
+  background: var(--ag-card); cursor: pointer;
+}
+.st-key-account_settings [data-testid="stPageLink"] a:hover { background: var(--ag-soft); }
+
 /* ---- ღილაკები: shadcn Button (default = შავი, secondary/outline = თეთრი ჩარჩოთი) ---- */
 .stApp button { transition: background .15s ease, box-shadow .15s ease, color .15s ease; }
 .stApp [data-testid^="stBaseButton"] { min-height: 2.5rem; border-radius: var(--ag-radius-sm); font-weight: 500;

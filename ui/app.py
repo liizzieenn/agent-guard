@@ -18,6 +18,7 @@ import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from ui.account_navigation import SETTINGS_PAGES
 from ui.state import current_user, init_state
 
 
@@ -33,17 +34,15 @@ def main() -> None:
         st.Page("pages/agent.py", title="აგენტი", icon=":material/smart_toy:",
                 visibility=member),
         st.Page("pages/mandates.py", title="ჩემი მანდატები", icon=":material/verified:", visibility=member),
-        st.Page("pages/stores.py", title="მაღაზიები", icon=":material/storefront:", visibility=member),
-        st.Page("pages/payment_methods.py", title="გადახდის მეთოდები",
-                icon=":material/credit_card:", visibility=member),
-        st.Page("pages/subscriptions.py", title="ჩემი გამოწერები",
-                icon=":material/event_repeat:", visibility=member),
+        *(st.Page(path, title=label, icon=icon, visibility="hidden")
+          for path, label, icon in SETTINGS_PAGES),
         st.Page("pages/security.py", title="უსაფრთხოება", icon=":material/shield_lock:"),
         st.Page("pages/about.py", title="ჩვენ შესახებ", icon=":material/groups:", visibility=guest),
         st.Page("pages/account.py", title="ანგარიში", icon=":material/account_circle:", visibility=member),
         st.Page("pages/login.py", title="შესვლა", icon=":material/login:",
                 visibility=guest),
     ], position="top" if signed_in else "hidden")
+    st.session_state["in_account_settings"] = page.url_path in {"stores", "payment_methods", "subscriptions"}
     page.run()
 
 

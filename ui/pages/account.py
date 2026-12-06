@@ -18,6 +18,7 @@ from ui import (
     store_accounts,
     stores,
 )
+from ui.account_navigation import SETTINGS_PAGES
 from ui.components.frame import frame
 from ui.components.header import page_header
 from ui.components.store_link import linked_stores
@@ -145,6 +146,12 @@ def danger_zone(user: auth.User) -> None:
 frame()
 me = require_user()
 page_header("user-check", "ანგარიში", "თქვენი პროფილი და ყველაფერი, რაც თქვენზე ინახება: ნახვა, ჩამოტვირთვა, წაშლა.")
+with st.container(key="account_settings"):
+    md('<div class="ag-section">შეკვეთების პარამეტრები</div>')
+    st.caption("შეკვეთის დასაწყებად მიმართეთ აგენტს. აქ ნახავთ და შეცვლით შენახულ პარამეტრებს.")
+    for col, (path, label, icon) in zip(st.columns(3), SETTINGS_PAGES):
+        with col:
+            st.page_link(path, label=label, icon=icon, width="stretch")
 profile(me)
 my_addresses(me)
 linked_stores(me.id)

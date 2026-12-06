@@ -37,7 +37,10 @@ def _workspace_bar() -> None:
     with st.container(key="workspace_bar"):
         home, services = st.columns([1, 1], vertical_alignment="center")
         with home:
-            st.page_link(LANDING_PAGE, label="მთავარ გვერდზე", icon=":material/arrow_back:")
+            if st.session_state.get("in_account_settings"):
+                st.page_link("pages/account.py", label="ანგარიშზე დაბრუნება", icon=":material/arrow_back:")
+            st.page_link(LANDING_PAGE, label="მთავარ გვერდზე", icon=":material/home:" if st.session_state.get(
+                "in_account_settings") else ":material/arrow_back:")
         with services:
             md(status)
 
