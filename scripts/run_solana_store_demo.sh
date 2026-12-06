@@ -14,7 +14,7 @@ if [ ! -d "$RUN/my-store/server" ]; then
 fi
 mkdir -p "$RUN/store-data" "$RUN/ui-data"
 export STORE_DATABASE_PATH="$RUN/store-data/store.sqlite3"
-export STORE_PUBLIC_URL=http://localhost:8800 STORE_PAYMENT_MODE=mock
+export STORE_PUBLIC_URL=http://localhost:8800 STORE_PAYMENT_MODE="${STORE_PAYMENT_MODE:-flitt}"
 export AGENT_GUARD_DB="$RUN/ui-data/agent_guard.sqlite3"
 export STORE_SOLANA_CHECKOUT=1 AGENT_GUARD_JURY_MODE=1 TBC_MODE=mock PAYMENT_MODE=mock PREAUTH_MODE=cart
 export MY_STORE_URL="$STORE_PUBLIC_URL"

@@ -120,7 +120,7 @@ Delivery and Crypto Shop are separate processes; the default launcher does not s
 
 Open the **same Agent Guard app** and choose **Solana Devnet** in the order’s payment options on a configured setup. A fresh clone does not enable this payment path or include a funded signer.
 
-For hosts preparing the Devnet demo, use `PAYMENT_MODE=mock`, `TBC_MODE=mock`, and the tested store mock configuration (`STORE_PAYMENT_MODE=mock`). Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
+For hosts preparing the Devnet demo, use `PAYMENT_MODE=mock`, `TBC_MODE=mock`, and keep card payments on the Flitt sandbox (`STORE_PAYMENT_MODE=flitt`, the `run_all` default) so the same checkout offers both a real sandbox card payment and Devnet; Devnet does not depend on the card bank. Use `STORE_PAYMENT_MODE=mock` only on a host without internet. Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
 
 Optionally set `SOLANA_DEMO_PAYER_WALLET` to the public address of a funded test signer held privately in the host’s `SOLANA_KEYS_DIR`. Otherwise, the reviewer can link their public Devnet wallet address and sign in that wallet. Never enter a private key or seed phrase in the app.
 
