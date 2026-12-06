@@ -62,8 +62,13 @@ def bundle_card(agent, p: dict) -> None:
     q = p["quote"]
     rows = [("აქცია", f"<b>{esc(p['title_ka'])}</b>")]
     rows += [("დაემატება", _item_text(i)) for i in p.get("extra_items", [])]
-    rows += [("ერთი ნივთი", money(p["single_total"])),
-             ("ნაკრებით", f'{money(q["total"], bold=True)} · დაზოგავთ <b class="ag-num">{gel(p["saved"])}</b>')]
+    rows += [("მხოლოდ მთავარი ნივთი", money(p["single_total"])),
+             ("ნაკრების ჯამი", money(q["total"], bold=True)),
+             ("ნაკრების ფასდაკლება", money(p["saved"]))]
+    extra_minor = q["total"]["amount_minor"] - p["single_total"]["amount_minor"]
+    if extra_minor:
+        label = "ნაკრები ერთი ნივთის ნაცვლად ძვირია" if extra_minor > 0 else "ნაკრები ერთი ნივთის ნაცვლად იაფია"
+        rows.append((label, money({"amount_minor": abs(extra_minor), "currency": q["total"]["currency"]})))
     with st.container(key="card_bundle"):
         title("tag", "ნაკრები ფასდაკლებით")
         kv(rows)
