@@ -6,7 +6,7 @@ agent=None: შენახული საუბარი ისტორიი
 """
 import streamlit as st
 
-from agent.loop import Session
+from agent.loop import Session, ShoppingAgent
 from common.merchants import order_endpoint, personal_devnet_wallet_required, ready_demo_payer
 from ui import payment_methods, stores
 from ui.components.address import address_card, can_change, change_panel
@@ -348,6 +348,15 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         if agent is not None and can_change(s):
             change_panel(agent, s)
         return
+    if p["kind"] in {"checkout_details", "store_connection", "card", "solana_quote", "solana_pay"} and s.selected_offer:
+        mid, sku = s.selected_offer
+        if p.get("merchant_id", mid) == mid and p.get("sku", sku) == sku:
+            product = s.products.get((mid, sku), {})
+            photo = ShoppingAgent._catalog_photo(mid, product.get("images"))
+            if photo:
+                st.image(photo, caption=product.get("title_ka", ""), width=150)
+            else:
+                st.caption("მაღაზიას ამ ნივთის ფოტო არ აქვს მოწოდებული.")
     if p["kind"] == "store_connection":
         connection_card(agent, p)
     elif p["kind"] == "store":

@@ -29,6 +29,15 @@ def _check(number: str, expiry: str, cvc: str) -> str | None:
     return None
 
 
+def _save_sandbox_card(user_id: str, number: str) -> bool:
+    # Match the entire public demo number, never last4 on an arbitrary card.
+    profile = {"4444555511116666": "visa_approved", "4000000000000002": "visa_declined"}.get(number)
+    if profile is None:
+        return False
+    payment_methods.link_demo(user_id, profile)
+    return True
+
+
 def card_form(agent, p: dict) -> None:
     amount = gel(p.get("amount"))
     user_id = require_user().id
@@ -90,6 +99,7 @@ def card_form(agent, p: dict) -> None:
             cvc = c2.text_input("CVC", key="card_cvc", type="password", max_chars=4)
             holder = st.text_input("მფლობელი", key="card_holder")
             st.caption(TEST_CARDS)
+            remember = st.checkbox("დავიმახსოვრო ეს სატესტო ბარათი", key="card_remember_demo")
             a, b = st.columns(2)
             pay = a.form_submit_button("გადახდა", key="card_pay", type="primary", width="stretch")
             cancel = b.form_submit_button("გაუქმება", key="card_cancel", width="stretch")
@@ -100,5 +110,9 @@ def card_form(agent, p: dict) -> None:
             if error:
                 st.error(error)
                 return
-            act(agent.provide_card, {"number": re.sub(r"[\s-]", "", number), "expiry": expiry.strip(),
+            clean_number = re.sub(r"[\s-]", "", number)
+            if remember and not _save_sandbox_card(user_id, clean_number):
+                st.error("დამახსოვრება მხოლოდ მითითებულ სატესტო ბარათებზეა შესაძლებელი. გადახდა არ დაწყებულა.")
+                return
+            act(agent.provide_card, {"number": clean_number, "expiry": expiry.strip(),
                                      "cvc": cvc.strip(), "holder": holder.strip()})
