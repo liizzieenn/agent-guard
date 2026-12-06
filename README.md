@@ -6,7 +6,7 @@ Agent Guard is a Georgian-language shopping agent that finds products, prepares 
 
 Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-commerce · **Hackathon prototype, test payments only.**
 
-[Start the demo](#run-locally) · [See the safety check](#the-90-second-jury-demo) · [Try a refund](#refund-demo) · [How we adapted the AI](#how-we-adapted-the-ai) · [Read the code](#architecture-and-code-map) · [ქართული მოკლე ვერსია](#georgian-summary)
+[Start the demo](#run-locally) · [See the safety check](#the-90-second-jury-demo) · [Verified payment tests](#verified-payment-tests) · [Try a refund](#refund-demo) · [How we adapted the AI](#how-we-adapted-the-ai) · [Read the code](#architecture-and-code-map) · [ქართული მოკლე ვერსია](#georgian-summary)
 
 > **The demo in one sentence:** A ₾3 pen plus ₾5 delivery costs ₾8. With a ₾3 approved limit, Agent Guard stops before payment. With explicit approval of the higher amount and valid checkout details, it can continue. On the Devnet path the storefront checks the transfer before it displays a paid receipt.
 
@@ -21,6 +21,18 @@ Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-c
 | 5 · After purchase | Open the receipt and follow the [refund demo](#refund-demo). In a separate run, try **„იგივე მინდა, ოღონდ სამი ცალი“**. | Refund request and refund completion are different states. A repeat order uses the previous item as context and checks the new quantity and total. |
 
 **Evidence from an earlier checkout rehearsal:** [Confirmed Solana Devnet transaction](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet). The demo mapped ₾8 to **800,000 lamports (0.0008 test SOL)** at a fixed test rate, not a market exchange rate. The link is evidence of test settlement, not a refund or a live bank charge.
+
+## Verified payment tests
+
+All three payment flows are implemented and passed targeted automated checks on the [tested code revision](https://github.com/liizzieenn/agent-guard/commit/0ef324b). The suites below use test fixtures; running them does not send a transfer or charge a card.
+
+| Implemented flow | Result | What was checked |
+| --- | --- | --- |
+| **Mock card payment** | **6 passed** | Demo-card linking and masking; test-card approval, decline and retry; verification of the payment callback. [Agent UI tests](tests/test_demo_payment_methods.py) · [Store API tests](my-store/tests/test_store_api.py) |
+| **Solana Devnet payment** | **22 passed** | Explicit checkout approval, matching the quote to the recipient and amount, insufficient test balance, and storefront transaction verification. An earlier [confirmed Devnet purchase](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet) also shows the settlement outside the test suite. [Adapter tests](tests/test_store_devnet.py) · [Store verification tests](my-store/tests/test_solana.py) |
+| **Mock-card refund** | **10 passed** | Full refund before dispatch, merchant approval for delivered items, partial refunds, and rejection above the paid amount. [Agent-to-store tests](tests/test_my_store.py) · [Firewall rules tests](tests/test_firewall_decide.py) · [Store API tests](my-store/tests/test_store_api.py) |
+
+The refund checks are for **mock-card refunds**. The Devnet transaction proves a test purchase, not a Devnet refund.
 
 ## What the prototype does
 
@@ -184,6 +196,7 @@ python -m pytest -q tests/test_budget_confirmation.py tests/test_repeat_order.py
 
 - **სცადე:** კალამი 3 ₾ ღირს, მიტანა კი 5 ₾. ჯამი პირდაპირ შეკვეთაში ჩანს. 3 ₾-იანი ლიმიტით გადახდა ჩერდება; 8 ₾-ის მკაფიო დასტურის შემდეგ შეუძლია გაგრძელება.
 - **ყოველდღიურად:** მოძებნე თერმოსი, გამოიყენე შენახული მისამართი, შეცვალე გადახდის მეთოდი ან უთხარი „იგივე მინდა, ოღონდ სამი ცალი“. აგენტი ახალ ჯამს ისევ ამოწმებს. ქვითრიდან თანხის დაბრუნების მოთხოვნაც შეგიძლია.
+- **დადასტურებული ტესტები:** სატესტო ბარათი **6**, Solana Devnet **22**, ბარათის რეფანდი **10**. ყველა გავიდა.
 - **რეფანდი:** ქვითარში აირჩიე „თანხის დაბრუნების მოთხოვნა“. გაუგზავნელ შეკვეთაზე დემო სრულ თანხას აბრუნებს; ჩაბარებულზე მოთხოვნა ჯერ მაღაზიამ უნდა დაამტკიცოს და მიტანის საფასური არ ბრუნდება. ეს ბარათის სიმულაციაა და არა Devnet რეფანდი.
 - **AI-ზე ნამუშევარი:** Claude-ის მოდელი თავიდან არ გაგვიწვრთნია. დავხვეწეთ ქართული დიალოგები, კატალოგის გამოყენება, შეკვეთის კონტექსტი და წესების შემოწმება. ზუსტი სამუშაო საათები დადასტურებული არ არის.
 - **დემოს ფარგლები:** გადახდები სატესტოა: ბარათისთვის ვიყენებთ სიმულაციას (სატესტო ნომერი 4444 5555 1111 6666), Solana კი მხოლოდ Devnet-ზეა. Delivery-ისა და Crypto Shop-ის კატალოგები აგენტში საძიებლადაა. ყოველ დილით 9-ზე ყავის შეკვეთა განმეორებადი შესყიდვის მაგალითია, არა დადასტურებული ავტომატური ჩამოჭრა.
