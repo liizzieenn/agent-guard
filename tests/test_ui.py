@@ -368,10 +368,11 @@ def app_script(steps: list) -> AppTest:
 
 def test_demo_buttons_on_start():
     at = app_with("x")
-    assert {"demo_full", "demo_budget", "demo_decline", "demo_shock"} <= keys(at)
+    assert {"demo_full", "demo_budget", "demo_decline"} <= keys(at)
+    assert "demo_shock" not in keys(at)
+    assert all(element.label != "დემოს პარამეტრები" for element in at.get("expander"))
     assert "ag-workspace-bar" in page(at) and "მთავარ გვერდზე" in page(at)
     assert all("ag-workspace-bar" not in item.value for item in at.sidebar.markdown)
-    assert at.button(key="demo_shock").label == "ქურთუკის ფასის ცვლილების სიმულაცია"
 
 
 def test_demo_full_then_refund_button():
