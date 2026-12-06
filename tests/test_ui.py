@@ -201,7 +201,7 @@ def test_static_pages(path, title):
     at = app_with("x")
     at.switch_page(path).run()
     assert not at.exception and title in page(at)
-    assert ("new_chat" in keys(at)) == (path != "pages/security.py")
+    assert "new_chat" not in keys(at)
 
 
 def test_session_roundtrip_and_status():
@@ -292,6 +292,11 @@ def test_guest_gets_content_landing_and_separate_auth_page():
     assert any(link.label == "Agent Guard" for link in at.page_link)
     at.switch_page("pages/about.py").run()
     assert "გუნდი" in page(at)
+    names = ["ლიზი დეკანოზიშვილი", "ლევან ნამიჩეიშვილი", "ანრი არკანია", "ოთარ კუხიანიძე"]
+    about = page(at)
+    assert [about.index(name) for name in names] == sorted(about.index(name) for name in names)
+    assert 'href="https://ge.linkedin.com/in/levan-namitcheishvili-884b4125a"' in about
+    assert 'href="https://www.linkedin.com/in/lizidekanozishvili"' in about
     assert any(link.label == "Agent Guard" for link in at.page_link)
 
     at.switch_page("pages/login.py").run()

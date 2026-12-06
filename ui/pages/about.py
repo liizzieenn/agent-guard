@@ -1,23 +1,47 @@
-"""გვერდი „ჩვენ შესახებ": პროექტი, ჰაკათონი, გუნდი, ტექნოლოგიები. სტილი: styles/pages.css.
+"""„ჩვენ შესახებ“: პროექტი, გუნდის წევრები და ტექნოლოგიები."""
+from dataclasses import dataclass
+from urllib.parse import urlsplit
 
-შესავსებია: TEAM (სახელი, როლი, რაზე მუშაობდა). ცარიელი ველები ეკრანზე „შეივსება" სახით ჩანს.
-"""
 from ui.components.frame import frame
 from ui.components.header import home_link, page_header
 from ui.components.icons import icon
 from ui.markup import esc, md
 
-# TODO: გუნდის ინფორმაცია. თითო ხაზი = ერთი წევრი: (სახელი გვარი, როლი, რაზე მუშაობდა)
-TEAM: list[tuple[str, str, str]] = [
-    ("", "", ""),
-    ("", "", ""),
-    ("", "", ""),
-    ("", "", ""),
-]
-TECH = ["Claude", "AP2-სტილის მანდატები", "MCP მაღაზიები", "TBC Checkout", "FastAPI", "Streamlit", "SQLite"]
-TODO = '<span class="ag-todo">შეივსება</span>'
 
-frame(public=True)
+@dataclass(frozen=True)
+class Member:
+    name: str
+    linkedin: str = ""
+    photo: str = ""  # დამოწმებული საჯარო ფოტო, ატვირთული ლოკალურად ui/static/img/team/
+
+
+TEAM = (
+    Member("ლიზი დეკანოზიშვილი", "https://www.linkedin.com/in/lizidekanozishvili"),
+    Member("ლევან ნამიჩეიშვილი", "https://ge.linkedin.com/in/levan-namitcheishvili-884b4125a"),
+    Member("ანრი არკანია"),
+    Member("ოთარ კუხიანიძე"),
+)
+TECH = ["Claude", "AP2-სტილის მანდატები", "MCP მაღაზიები", "TBC Checkout", "FastAPI", "Streamlit", "SQLite"]
+
+
+def _member(member: Member) -> str:
+    label = esc(member.name)
+    initials = esc("".join(word[0] for word in member.name.split()[:2]))
+    photo = (f'<img class="ag-team-photo" src="/app/static/img/team/{esc(member.photo)}" alt="" width="96" height="96">'
+             if member.photo and member.photo.rsplit(".", 1)[-1] in {"avif", "jpg", "jpeg", "png", "webp"}
+             and "/" not in member.photo and "\\" not in member.photo
+             else f'<span class="ag-team-initials" aria-hidden="true">{initials}</span>')
+    url = urlsplit(member.linkedin)
+    linkedin = ""
+    if (url.scheme == "https" and url.hostname in {"www.linkedin.com", "ge.linkedin.com", "linkedin.com"}
+            and url.netloc == url.hostname and url.path.startswith("/in/") and url.path.removeprefix("/in/").strip("/")):
+        linkedin = (f'<a class="ag-team-linkedin" href="{esc(member.linkedin)}" target="_blank" '
+                    f'rel="noopener noreferrer" aria-label="{label} · LinkedIn" title="LinkedIn">'
+                    '<span aria-hidden="true">in</span></a>')
+    return (f'<article class="ag-member"><div class="ag-team-avatar">{photo}</div>'
+            f'<h3 class="t">{label}</h3>{linkedin}</article>')
+
+frame(public=True, workspace=False)
 home_link()
 page_header("users", "ჩვენ შესახებ", "ვინ ვართ და რატომ ავაშენეთ Agent Guard.")
 
@@ -29,11 +53,9 @@ md(f'<div class="ag-about"><div class="ag-about-main">{icon("target")}<div>'
    f'<div class="ag-about-side">{icon("calendar")}<div><div class="t">GAIA ჰაკათონი</div>'
    '<p>5–6 დეკემბერი, 2026</p></div></div></div>')
 
-md('<div class="ag-section">გუნდი</div><div class="ag-grid team">'
-   + "".join(f'<div class="ag-member"><div class="ag-avatar">{esc(name[:1]) or "?"}</div>'
-             f'<div class="t">{esc(name) or TODO}</div><div class="r">{esc(role) or TODO}</div>'
-             f'<div class="d">{esc(work)}</div></div>' for name, role, work in TEAM)
-   + "</div>")
+md('<section class="ag-team-section" aria-labelledby="ag-team-heading">'
+   '<h2 class="ag-section" id="ag-team-heading">გუნდი</h2><div class="ag-grid team">'
+   + "".join(_member(member) for member in TEAM) + "</div></section>")
 
 md('<div class="ag-section">ტექნოლოგიები</div><div class="ag-chips">'
    + "".join(f"<span>{esc(t)}</span>" for t in TECH) + "</div>")

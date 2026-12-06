@@ -50,3 +50,26 @@
     margin-bottom: .7rem; padding: .9rem 1rem; box-shadow: var(--ag-line);
     border-radius: var(--ag-radius); background: var(--ag-card);
 }
+
+
+/* გუნდის პროფილები: ფოტო, სახელი და LinkedIn-ის ცალკე სამიზნე. */
+.ag-team-section .ag-grid.team { grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr)); }
+.ag-team-section .ag-member {
+  min-width: 0; display: flex; flex-direction: column; align-items: center;
+  padding: 1.55rem 1rem 1.35rem; text-align: center; row-gap: .85rem;
+}
+.ag-team-section .ag-member h3 { margin: 0; padding: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.ag-team-avatar {
+  overflow: hidden; display: grid; place-items: center; width: 6rem; height: 6rem;
+  border-radius: 50%; background: var(--ag-soft); border: 1px solid var(--ag-border);
+}
+.ag-team-photo { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-team-initials { font-size: 1.25rem; font-weight: 650; color: var(--ag-muted); }
+.ag-team-section .ag-team-linkedin {
+  display: grid; place-items: center; width: 2.75rem; height: 2.75rem;
+  border-radius: .55rem; background: #0a66c2; color: #fff !important;
+  text-decoration: none !important; cursor: pointer;
+}
+.ag-team-linkedin span { color: #fff !important; font: bold 1.35rem/1 Arial, sans-serif; letter-spacing: -.06em; }
+.ag-team-section .ag-team-linkedin:hover { background: #004182; }
+.ag-team-linkedin:focus-visible { outline: 2px solid #0a66c2; outline-offset: 3px; }
