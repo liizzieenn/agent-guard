@@ -30,3 +30,19 @@ The plugin's configuration and installation are separate from public listing. Th
 ```bash
 python -m pytest -q tests/test_chatgpt_plugin.py
 ```
+
+## Host the search-only demo on Vercel
+
+This deployment serves the bundled demo catalog, not live prices or checkout. It
+does not connect to a shop account, the private Mac server, or payment services.
+The staging script copies only the demo assets and the code needed to serve them.
+
+```bash
+stage="$(bash scripts/stage_chatgpt_vercel.sh)"
+(cd "$stage" && vercel deploy --prod)
+```
+
+Check `GET /health` for `checkout: false`. Use the resulting production HTTPS
+origin plus `/mcp` in a custom connector. If you attach a custom domain, set
+`AG_PLUGIN_VERCEL_HOST` to that hostname on Vercel and redeploy so the MCP
+host check accepts it.

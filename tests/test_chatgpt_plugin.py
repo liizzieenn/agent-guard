@@ -103,3 +103,19 @@ def test_public_developer_guide_is_reachable_and_does_not_claim_unset_deployment
     app.run()
     assert not app.exception
     assert any(item.value == "https://catalog.example/mcp" for item in app.code)
+
+
+def test_hosted_demo_uses_bundled_catalog_and_has_no_checkout():
+    from fastapi.testclient import TestClient
+    from chatgpt_vercel import app
+    with TestClient(app, base_url="http://127.0.0.1:8930") as client:
+        assert client.get("/health").json() == {"status": "ok", "catalog": "bundled-demo", "checkout": False}
+        r = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"},
+                        json={"jsonrpc":"2.0","id":1,"method":"tools/call",
+                              "params":{"name":"search_products","arguments":{"query":"თერმოსი"}}})
+        assert r.status_code == 200
+        result = r.json()["result"]
+        [item] = result["structuredContent"]["items"]
+        assert item["price_minor"] == 3500 and "checkout_url" not in item
+        assert result["_meta"]["photos"][item["sku"]].startswith("data:image/")
+        assert "დემო კატალოგია" in result["structuredContent"]["note"]
