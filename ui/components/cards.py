@@ -316,6 +316,19 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         address_card(agent, p)
     elif p["kind"] == "checkout_details":
         checkout_details(agent, p)
+    elif p["kind"] == "solana_quote":
+        with st.container(border=True):
+            title("wallet", "საცდელი Solana გადახდის დასტური")
+            st.text(f"{p['title']} · {p['quantity']} ცალი")
+            st.markdown(f"მიტანა: {gel(p['shipping'])} · **ჯამი: {gel(p['total'])}**")
+            st.caption("გადარიცხვა სატესტო ქსელზეა (Devnet).")
+            yes, no = st.columns(2)
+            with yes:
+                if st.button("კი, გადავიხადო", key=f"solana_yes_{p['quote_id']}", type="primary"):
+                    act(agent.confirm_devnet_quote, True, p["quote_id"])
+            with no:
+                if st.button("არა", key=f"solana_no_{p['quote_id']}"):
+                    act(agent.confirm_devnet_quote, False, p["quote_id"])
     elif p["kind"] == "solana_verify":
         payment = p["payment"]
         proof = (payment.get("provider") or {}).get("chain") or {}
@@ -337,5 +350,5 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         bundle_card(agent, p)
     elif p["kind"] == "card":
         card_form(agent, p)
-    if p["kind"] not in {"budget_confirm", "repeat_confirm"} and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
+    if p["kind"] not in {"budget_confirm", "repeat_confirm", "solana_quote"} and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
         change_panel(agent, s)

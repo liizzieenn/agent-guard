@@ -74,11 +74,9 @@ def welcome() -> None:
     chat_id = st.session_state.chat_id
     if solana_store_demo_enabled():
         with st.container(border=True):
-            from agent.cli import has_credentials
-            st.markdown("**Solana Devnet · კალმის დემო**")
-            if not has_credentials():
-                st.caption("ამ გაშვებაში მოდელი არ არის მიბმული: კალმის სცენარი წინასწარ შერჩეულია; გადარიცხვა და მაღაზიის გადამოწმება ცოცხალია.")
-            st.caption("კალამი 3 ₾ + მიტანა 5 ₾. 3 ₾-იანი ლიმიტი დაბლოკავს შეკვეთას; 8 ₾-ზე გადარიცხვას მაღაზია თავად გადაამოწმებს.")
+            st.markdown("**Solana Devnet · საცდელი შეკვეთა**")
+            st.caption("მოძებნეთ ნებისმიერი ნივთი მაღაზიის კატალოგში. კალამი მხოლოდ ერთი მაგალითია.")
+            st.caption("შეკვეთის ჯამს მიტანიანად გაჩვენებთ. გადარიცხვა მხოლოდ სატესტო ქსელზეა.")
             st.button("მაჩვენე კალამი", key="solana_pen_demo", type="primary",
                       on_click=_enqueue_welcome_action, args=("send", "მაჩვენე კალამი", chat_id))
         return

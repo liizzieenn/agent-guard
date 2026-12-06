@@ -6,7 +6,7 @@ from common.solana import SolanaRpc, build_tx, load_keypair, minor_to_lamports
 
 from .store_checkout import CheckoutError, StoreOrder
 
-MAX_DEMO_LAMPORTS = 1_000_000
+MAX_DEMO_LAMPORTS = 100_000_000  # 0.1 SOL, isolated Devnet only
 
 
 def checked_terms(order: StoreOrder, signed_minor: int) -> tuple[str, int, str]:
@@ -29,6 +29,19 @@ def sign_devnet(wallet: str, lamports: int, memo: str):
     if payer is None or str(payer.pubkey()) == wallet:
         raise CheckoutError("DEVNET_PAYER_MISSING", "საცდელი გადამხდელის საფულე არ არის გამართული.")
     tx = build_tx(payer, rpc.blockhash(), to=wallet, lamports=lamports, memo=memo)
+    encoded_message = base64.b64encode(tx.message_data()).decode("ascii")
+    fee = rpc.call("getFeeForMessage", encoded_message, {"commitment": "confirmed"})["value"]
+    if type(fee) is not int or fee < 0:
+        raise CheckoutError("DEVNET_FEE_UNKNOWN", "Devnet-ის საკომისიო ვერ დადასტურდა.")
+    balance = rpc.balance(str(payer.pubkey()))
+    required = lamports + fee
+    if balance < required:
+        def sol(amount: int) -> str:
+            whole, fraction = divmod(amount, 1_000_000_000)
+            return f"{whole}.{fraction:09d}".rstrip("0").rstrip(".")
+        raise CheckoutError("DEVNET_INSUFFICIENT_FUNDS",
+                            f"საცდელ Solana საფულეში თანხა არ კმარა. გაქვთ {sol(balance)} SOL; "
+                            f"საკომისიოს ჩათვლით საჭიროა {sol(required)} SOL. გადახდა არ გაგზავნილა.")
     return rpc, str(tx.signatures[0]), base64.b64encode(bytes(tx)).decode("ascii")
 
 

@@ -391,11 +391,12 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             order = checkout.place_order(account, p["_cart"], intent["ship_to"], "solana")
             wallet, lamports, memo = checked_terms(order, pm["amount"]["amount_minor"])
             rpc, signature, raw = sign_devnet(wallet, lamports, memo)
-        except (CheckoutError, SolanaError, KeyError, TypeError, ValueError, OSError):
+        except (CheckoutError, SolanaError, KeyError, TypeError, ValueError, OSError) as exc:
             if order is not None:
                 checkout.cancel(account, order)  # no broadcast has happened
-            p.update(status="declined", decline={"code": "DEVNET_PRECHECK",
-                                                 "message_ka": "Devnet-ის გადახდის პირობები ვერ დადასტურდა."})
+            code, message = (exc.code, exc.message_ka) if isinstance(exc, CheckoutError) else (
+                "DEVNET_PRECHECK", "Devnet-ის გადახდის პირობები ვერ დადასტურდა.")
+            p.update(status="declined", decline={"code": code, "message_ka": message})
             outcome(p, "failed")
             audit_event(bg, "payment.declined", p, "Devnet: ტრანზაქცია არ გამოგზავნილა.")
             return public(p)

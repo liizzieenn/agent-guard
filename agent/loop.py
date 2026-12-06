@@ -42,6 +42,7 @@ from common.merchants import (
     needs_account,
     payment_methods,
     site_url,
+    solana_store_demo_enabled,
 )
 from common.redact import redact_cards
 from mandate.models import ShipTo
@@ -539,6 +540,40 @@ class ShoppingAgent:
                 return self._budget_question(s, offer)
             s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
             return reply
+        if not had_card and solana_store_demo_enabled() and self.checkout_forms:
+            from .solana_demo_planner import checkout_quantity, fallback_query, pen_demo_planner, refers_to_selection
+            if (s.pending or {}).get("kind") == "solana_quote":
+                yes = {"კი", "დიახ", "კი გადავიხადო", "ვადასტურებ", "მაწყობს", "კი მაწყობს", "გადაიხადე"}
+                no = {"არა", "არ მაწყობს", "გააუქმე", "აღარ მინდა", "არა მადლობა"}
+                if "?" not in text and normalized in yes | no:
+                    reply = await self.confirm_devnet_quote(s, normalized in yes, s.pending["quote_id"])
+                    s.messages.extend([{"role": "user", "content": text},
+                                       {"role": "assistant", "content": reply}])
+                    return reply
+                return "ნაჩვენები შეკვეთისთვის აირჩიეთ „კი, გადავიხადო“ ან „არა“."
+            if self.llm is pen_demo_planner and not s.pending:
+                quantity = checkout_quantity(text)
+                query = fallback_query(text)
+                if (quantity is not None and query is None and s.selected_offer
+                        and refers_to_selection(text)
+                        and s.intent_status not in {"active", "awaiting_funds"}):
+                    mid, sku = s.selected_offer
+                    product = await self._get_product(s, mid, sku)
+                    if self._catalog_candidate(s, mid, product):
+                        if needs_account(mid) and mid not in s.store_accounts:
+                            self._store_connection(s, mid, sku)
+                            s.pending["demo_quantity"] = quantity
+                            kind = "store_connection"
+                        else:
+                            self._checkout_details(s, mid, sku, {"quantity": quantity})
+                            kind = "checkout_details"
+                        reply = PENDING_TEXT[kind]
+                        s.messages.extend([{"role": "user", "content": text},
+                                           {"role": "assistant", "content": reply}])
+                        return reply
+                if query and s.intent_status not in {"active", "awaiting_funds"}:
+                    s.selected_offer, s.ui_note = None, None
+                    return await self._named_catalog_preview(s, text, query)
         if self.checkout_forms and not had_card:
             repeat_pending = s.pending and s.pending["kind"] == "repeat_confirm"
             if repeat_pending:
@@ -1426,7 +1461,8 @@ class ShoppingAgent:
         if not self._catalog_candidate(s, mid, product):
             return "ანგარიში დაკავშირებულია, მაგრამ შერჩეული ნივთი აღარ არის ხელმისაწვდომი."
         if self.checkout_forms:
-            self._checkout_details(s, mid, sku)
+            defaults = {"quantity": pending["demo_quantity"]} if "demo_quantity" in pending else None
+            self._checkout_details(s, mid, sku, defaults)
             return PENDING_TEXT["checkout_details"]
         s.ui_note = (f"[UI] მომხმარებელმა აირჩია ნივთი (merchant_id={mid}, sku={sku}) და მაღაზიის ანგარიში დააკავშირა. "
                      "ჯერ მხოლოდ საჭირო შეკვეთის დეტალები ჰკითხე; არაფერი შეუკვეთო დასტურამდე.")
@@ -1456,6 +1492,8 @@ class ShoppingAgent:
         hint = " გააგრძელე ძებნა."
         constraints = s.intent.get("constraints") or {}
         selected = constraints.get("item_hints") or {}
+        if constraints.get("payment_method") == "solana_devnet":
+            return await self._prepare_devnet_quote(s, selected)
         if selected.get("requested_quantity") and selected.get("product_sku"):
             hint = (f" ფორმით არჩევანი დადასტურდა: merchant_id=store_main, sku={selected['product_sku']}, "
                     f"quantity={selected['requested_quantity']}, size={selected.get('size') or 'უცვლელი'}, "
@@ -1496,6 +1534,78 @@ class ShoppingAgent:
         s.pending = None
         return await self.send(s, f"[UI] ბარათი ვერ დადასტურდა (სტატუსი: {s.intent_status}). აუხსენი მომხმარებელს.")
 
+    def _close_devnet_intent(self, s: Session) -> None:
+        self.guard.revoke(s.require_intent()["id"])
+        s.intent = None
+
+    async def _prepare_devnet_quote(self, s: Session, hints: dict) -> str:
+        if not solana_store_demo_enabled() or s.intent_status != "active":
+            return "საცდელი Solana გადახდა ახლა მიუწვდომელია."
+        try:
+            quote = await self._create_quote(s, {"merchant_id": "store_main", "sku": hints["product_sku"],
+                                                "quantity": int(hints["requested_quantity"]), "size": hints.get("size")})
+            total = quote["total"]["amount_minor"]
+            limit = s.require_intent()["constraints"]["max_total"]["amount_minor"]
+            if total > limit:
+                self._close_devnet_intent(s)
+                return (f"მიტანის ჩათვლით ჯამი {total / 100:g} ₾-ია, თქვენი ლიმიტი კი {limit / 100:g} ₾. "
+                        "გადახდა არ გაგზავნილა.")
+            signed = self._request_cart(s, quote["quote_id"])
+            if signed.get("status") != "signed":
+                self._close_devnet_intent(s)
+                return "შეკვეთის პირობები ვერ დადასტურდა. გადახდა არ გაგზავნილა."
+            cart = s.carts[signed["cart_id"]]
+            if cart["total"] != quote["total"]:
+                self._close_devnet_intent(s)
+                return "შეკვეთის ჯამი შეიცვალა. გადაამოწმეთ პირობები; გადახდა არ გაგზავნილა."
+        except (ToolError, httpx.HTTPError, KeyError, TypeError, ValueError):
+            if s.intent:
+                self._close_devnet_intent(s)
+            return "შეკვეთის პირობები ვერ გადავამოწმე. გადახდა არ გაგზავნილა."
+        s.pending = {"kind": "solana_quote", "quote_id": quote["quote_id"], "cart_id": signed["cart_id"],
+                     "intent_id": s.intent["id"], "total": total, "shipping": quote["shipping"]["amount"],
+                     "sku": hints["product_sku"], "quantity": int(hints["requested_quantity"]),
+                     "title": s.products[("store_main", hints["product_sku"])].get("title_ka", hints["product_sku"])}
+        return f"შეკვეთის ჯამი მიტანის ჩათვლით {total / 100:g} ₾-ია. გადავიხადო საცდელი Solana-თი?"
+
+    async def confirm_devnet_quote(self, s: Session, approve: bool, quote_id: str) -> str:
+        pending = s.pending or {}
+        if (not solana_store_demo_enabled() or pending.get("kind") != "solana_quote"
+                or quote_id != pending.get("quote_id") or s.intent_status != "active"
+                or (s.intent or {}).get("id") != pending.get("intent_id")):
+            raise ToolError("ეს შეთავაზება აღარ არის აქტიური. მოითხოვეთ ახალი ფასი.")
+        cid = pending["cart_id"]
+        cart = s.carts.get(cid) or {}
+        if ((cart.get("total") or {}).get("amount_minor") != pending["total"]
+                or cart.get("intent_id") != pending["intent_id"]
+                or (cart.get("quote") or {}).get("quote_id") != quote_id):
+            raise ToolError("კალათა ნაჩვენებ შეკვეთას არ ემთხვევა.")
+        s.pending = None  # one consent can attempt at most one payment
+        if not approve:
+            self._close_devnet_intent(s)
+            return "ამ შეკვეთას აღარ გავაგრძელებ. გადახდა არ გაგზავნილა."
+        result = self._request_payment(s, cid, devnet_confirmed=True)
+        s.log("devnet_payment_result", status=result["status"], decline=result.get("decline"),
+              payment_id=result.get("payment_id"))
+        return self._devnet_payment_reply(s, result)
+
+    def _devnet_payment_reply(self, s: Session, result: dict) -> str:
+        status = result.get("status")
+        if status == "captured":
+            return f"მაღაზიამ Devnet გადახდა დაადასტურა. შეკვეთა {result.get('order_id')}."
+        if status == "pending_devnet_verification":
+            return PENDING_TEXT["solana_verify"]
+        if status == "requires_human":
+            return "გადახდას უსაფრთხოების დამატებითი დასტური სჭირდება."
+        decline = result.get("decline") or {}
+        if decline.get("code") == "DEVNET_INSUFFICIENT_FUNDS":
+            self._close_devnet_intent(s)
+            return decline["message_ka"]
+        if status in {"blocked", "declined", "rejected_by_human"}:
+            self._close_devnet_intent(s)
+            return "საცდელი გადახდა არ შესრულდა."
+        return "გადახდა ჯერ ვერ დადასტურდა. ავტომატურად აღარ გავიმეორებ."
+
     async def verify_devnet_payment(self, s: Session) -> str:
         pending = s.pending or {}
         if pending.get("kind") != "solana_verify":
@@ -1517,6 +1627,13 @@ class ShoppingAgent:
         decision = self.guard.human_choice(p["decision"]["decision_id"], "approve" if approve else "reject")
         s.log("payment_human", decision_id=decision["decision_id"], approve=approve)
         s.payment = self.guard.resume_payment(p["payment_id"], decision["decision_id"])
+        if s.require_intent()["constraints"].get("payment_method") == "solana_devnet":
+            result = s.payment
+            if result["status"] not in ORDER_DONE:
+                s.payment = None
+            self._set_devnet_pending(s, result)
+            self._refresh_intent(s)
+            return self._devnet_payment_reply(s, result)
         if self._set_devnet_pending(s, s.payment):
             s.payment = None
             return PENDING_TEXT["solana_verify"]
@@ -2331,9 +2448,12 @@ class ShoppingAgent:
         s.pending = {"kind": "solana_verify", "payment": result}
         return True
 
-    def _request_payment(self, s: Session, cart_id: str) -> dict:
+    def _request_payment(self, s: Session, cart_id: str, *, devnet_confirmed: bool = False) -> dict:
         if cart_id not in s.carts:
             raise ToolError("კალათა ხელმოწერილი არ არის.")
+        if ((s.intent or {}).get("constraints", {}).get("payment_method") == "solana_devnet"
+                and not devnet_confirmed):
+            raise ToolError("Devnet-ზე გადახდამდე ნაჩვენები ჯამის დასტურია საჭირო.")
         checkout = None
         mid = s.carts[cart_id]["merchant"]["id"]
         if not checkout_allowed(mid):

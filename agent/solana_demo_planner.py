@@ -1,39 +1,46 @@
-"""Explicit single-pen rehearsal used only for the isolated demo without LLM credentials."""
-import json
+"""The isolated sandbox has a conservative catalog fallback without LLM credentials."""
 import re
 from types import SimpleNamespace
-from uuid import uuid4
+
+_ORDER_VERB = r"(?:მინდა\s+შეკვეთა|შეკვეთა\s+მინდა|მინდა\s+ყიდვა|ყიდვა\s+მინდა|შეუკვეთე|შეიძინე|მიყიდე|იყიდე|მინდა\s+ვიყიდო|ვიყიდო)"
+_REFERENT = r"(?:ეს(?:\s+ნივთი)?|არჩეული(?:\s+ნივთი)?|იგივე|ზუსტად\s+იგივე)"
+_QUANTITY = re.compile(r"\b([1-9]\d?)\s*ცალ(?:ი)?\b")
+
+
+def checkout_quantity(text: str) -> int | None:
+    clean = " ".join(text.casefold().strip(" .!…").split())
+    if "?" in clean or re.search(r"\b(?:არ|აღარ)\b", clean) or not re.search(_ORDER_VERB, clean):
+        return None
+    numbers = _QUANTITY.findall(clean)
+    return int(numbers[0]) if len(numbers) == 1 else 1 if not numbers else None
+
+
+def refers_to_selection(text: str) -> bool:
+    clean = " ".join(text.casefold().strip(" .!…").split())
+    rest = " ".join(re.sub(_ORDER_VERB, "", _QUANTITY.sub("", clean)).split())
+    return not rest or re.fullmatch(_REFERENT, rest) is not None
+
+
+def fallback_query(text: str) -> str | None:
+    from .loop import _photo_browse_query
+
+    if query := _photo_browse_query(text):
+        return query
+    clean = " ".join(text.casefold().strip(" .!?…").split())
+    if re.search(r"\b(?:არ|აღარ)\b", clean):
+        return None
+    clean = re.sub(_QUANTITY, "", clean)
+    query = re.sub(_ORDER_VERB, "", clean).strip()
+    if query == clean.strip():
+        match = re.fullmatch(r"მინდა (.+)|(.+) მინდა", query)
+        query = (match[1] or match[2]).strip() if match else ""
+    if not query or re.fullmatch(_REFERENT, query):
+        return None
+    return _photo_browse_query("მაჩვენე " + query)
 
 
 def pen_demo_planner(_prompt, messages, _tools):
-    def call(name, **inputs):
-        return SimpleNamespace(stop_reason="tool_use", content=[
-            SimpleNamespace(type="tool_use", name=name, id=f"pen_{uuid4().hex[:12]}", input=inputs)
-        ])
-
-    def answer(text):
-        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=text)])
-
-    last = messages[-1]["content"]
-    if isinstance(last, str):
-        if last.startswith("[UI] მომხმარებელმა მიზანი დაადასტურა"):
-            return call("create_quote", merchant_id="store_main", sku="MS-6", quantity=1)
-        if re.search(r"შეკვეთ|ვიყიდო|მიყიდე|ყიდვა|გავაგრძელოთ", last):
-            return call("get_product", merchant_id="store_main", sku="MS-6")
-        return answer("ეს კალმის Devnet სცენარია. აირჩიეთ „მაჩვენე კალამი“ და შემდეგ დაწერეთ „მინდა შეკვეთა“.")
-    if not last:
-        return answer("სცენარი ვერ გაგრძელდა.")
-    result = json.loads(last[0]["content"])
-    if "quote_id" in result:
-        return call("request_cart_mandate", quote_id=result["quote_id"])
-    if result.get("status") == "signed":
-        return call("request_payment", cart_id=result["cart_id"])
-    if result.get("sku") == "MS-6":
-        return call("request_checkout_details", merchant_id="store_main", sku="MS-6", quantity=1)
-    if result.get("status") == "captured":
-        return answer(f"მაღაზიამ Solana Devnet-ის გადარიცხვა დაადასტურა. შეკვეთა {result.get('order_id')}.")
-    if result.get("status") == "blocked":
-        note = ("8 ₾-იანი ჯამი აჭარბებს თქვენს ლიმიტს." if "OVER_BUDGET" in result.get("reason_codes", [])
-                else "გადახდა უსაფრთხოების შემოწმებამ შეაჩერა.")
-        return answer(f"{note} Devnet ტრანზაქცია არ გაგზავნილა.")
-    return answer("შეკვეთა ამჯერად ვერ დადასტურდა. გადახდას ავტომატურად აღარ გავიმეორებ.")
+    """Legacy constructor name; the fallback never runs a checkout or picks a SKU."""
+    text = ("ნივთის საპოვნელად დაწერეთ, მაგალითად, „მაჩვენე თერმოსი“. "
+            "შემდეგ მონიშნეთ სასურველი ვარიანტი და შეკვეთის მოსამზადებლად დაწერეთ „მინდა შეკვეთა“.")
+    return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=text)])

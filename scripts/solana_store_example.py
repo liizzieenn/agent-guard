@@ -39,10 +39,11 @@ async def run_case(token, agent, *, limit: int, address: dict) -> tuple[str, dic
     await agent.submit_checkout_details(s, {"form_id": s.pending["form_id"], "new_address": address,
                                             "quantity": 1, "max_total_gel": limit, "payment_method": "solana_devnet"})
     transcript = await agent.approve_intent(s, True)
-    receipt = s.payment or (s.pending or {}).get("payment") or {}
-    if not receipt:
-        tool = next(e for e in reversed(s.events) if e.get("name") == "request_payment")
-        receipt = tool["output"]
+    pending = s.pending or {}
+    if pending.get("kind") == "solana_quote":
+        transcript = await agent.confirm_devnet_quote(s, True, pending["quote_id"])
+    receipt = s.payment or (s.pending or {}).get("payment") or next(
+        (e for e in reversed(s.events) if e.get("kind") == "devnet_payment_result"), {})
     return transcript, receipt
 
 
@@ -85,8 +86,8 @@ async def main() -> None:
         return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="გადახდის შედეგი")])
 
     agent.llm = planner
-    _, blocked = await run_case(token, agent, limit=3, address=address)
-    assert blocked["status"] == "blocked" and "OVER_BUDGET" in blocked["reason_codes"], blocked
+    transcript, blocked = await run_case(token, agent, limit=3, address=address)
+    assert not blocked and "8 ₾" in transcript and "გადახდა არ გაგზავნილა" in transcript, transcript
     print(json.dumps({"blocked": True, "limit_gel": 3, "quoted_gel": 8, "sent_transaction": False}))
     if not args.execute_test:
         return
