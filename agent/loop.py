@@ -60,7 +60,7 @@ class UserData(Protocol):
 
 # LLM ზოგჯერ მხოლოდ tool-ს იძახებს ტექსტის გარეშე: ჩატი ცარიელი რომ არ დარჩეს
 PENDING_TEXT = {
-    "intent": "მიზანი და მისამართი შევადგინე. გადაამოწმეთ ბარათზე და დაადასტურეთ, მერე დავიწყებ ძებნას.",
+    "intent": "გადაამოწმეთ ნივთი და შეკვეთის პირობები. თუ ყველაფერი სწორია, დაადასტურეთ, რომ შეკვეთა მოვამზადო.",
     "funding": "დაადასტურეთ ბარათი ბანკის გვერდზე, მერე გავაგრძელებ.",
     "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
@@ -70,7 +70,7 @@ PENDING_TEXT = {
 }
 ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
 DETAIL_FIELDS = ("sku", "title_ka", "category", "description_ka", "sizes", "size", "attributes",
-                 "return_policy_ka", "available", "is_active", "variants", "required_options")
+                 "return_policy_ka", "available", "is_active", "variants", "required_options", "color")
 
 
 def _detail_hash(product: dict) -> str:
@@ -93,6 +93,8 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
              "product_sku": {"type": "string", "description": "ჟიურის რეჟიმში: get_product-ით შემოწმებული ზუსტი SKU „ყველაფრიდან“"},
              "verified_details_ka": {"type": "string", "maxLength": 600,
                                      "description": "მომხმარებლისთვის მნიშვნელოვანი, ამ SKU-ზე მაღაზიიდან შემოწმებული მახასიათებლები"},
+             "color_preference_ka": {"type": "string", "maxLength": 80,
+                                     "description": "ტანსაცმელზე მომხმარებლის ფერის არჩევანი სიტყვასიტყვით, მათ შორის თუ ფერს მნიშვნელობა არ აქვს"},
              "size": {"type": "string"},
              "max_total_gel": {"type": "number", "description": "ბიუჯეტი ლარში, მიწოდების ჩათვლით"},
              "max_items": {"type": "integer", "minimum": 1},
@@ -508,7 +510,7 @@ class ShoppingAgent:
                 prompt += ("\nშიდა შეკვეთის წესი (მომხმარებელს არ გაუმეორო): ყიდვა შეიძლება მხოლოდ „ყველაფერში“. "
                              "მხოლოდ ფასების შედარებისთვის შეგიძლია search_products და get_product მიზნის დადასტურებამდეც; "
                              "საყიდლად „ყველაფერში“ ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
-                             "შემდეგ დააზუსტე ნაკლული არჩევანი და მხოლოდ მერე propose_intent-ში ჩაწერე "
+                             "მომხმარებლის არჩევანს დაელოდე, შემდეგ დააზუსტე საქონლის ნაკლული დეტალები და მხოლოდ მერე propose_intent-ში ჩაწერე "
                              "product_sku და verified_details_ka. "
                              "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
                              "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
@@ -784,6 +786,25 @@ class ShoppingAgent:
                 raise ToolError("ჯერ „ყველაფრში“ გამოიძახე get_product ზუსტ ნივთზე, გადაამოწმე დეტალები და შემდეგ წარადგინე პროდუქტის SKU.")
             if product.get("available") is False or product.get("is_active") is False:
                 raise ToolError("არჩეული ნივთი აღარ არის ხელმისაწვდომი.")
+            category = str(product.get("category") or a["category"]).casefold()
+            if category in {"clothing", "apparel", "ტანსაცმელი"} or _requires_size(category, a["query_ka"]):
+                preference = str(a.get("color_preference_ka") or "").strip()
+                user_texts = [m["content"].casefold() for m in s.messages if m.get("role") == "user"
+                              and isinstance(m.get("content"), str) and not m["content"].startswith("[UI]")]
+                if not (2 <= len(preference) <= 80 and any(preference.casefold() in text for text in user_texts)):
+                    raise ToolError("ჯერ ჰკითხე მომხმარებელს, რომელი ფერი ურჩევნია ან ფერს მნიშვნელობა არ აქვს.")
+                any_color = any(word in preference.casefold() for word in (
+                    "ნებისმიერ", "მნიშვნელობა არ", "არ აქვს მნიშვნელობა", "სულერთია", "სულ ერთია",
+                    "არ მადარდებს", "არ მაინტერესებს", "რა მნიშვნელობა", "რომელიც იქნება"))
+                if not any_color:
+                    attrs = product.get("attributes")
+                    attrs = attrs if isinstance(attrs, dict) else {}
+                    confirmed_color = " ".join(str(value or "") for value in (
+                        product.get("title_ka"), product.get("color"), attrs.get("color"), attrs.get("ფერი"))).casefold()
+                    terms = [t.removesuffix("ი") for t in re.findall(r"\w+", preference.casefold()) if len(t) >= 2]
+                    if not terms or not all(term in confirmed_color for term in terms):
+                        raise ToolError("არჩეულ ნივთზე სასურველი ფერი არ დასტურდება. სხვა ვარიანტი მოძებნე.")
+                hints["color_preference_ka"] = preference
             hints["product_sku"] = sku
             hints["product_name_ka"] = str(product.get("title_ka") or sku)
             if a.get("verified_details_ka"):

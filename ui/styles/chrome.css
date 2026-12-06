@@ -22,8 +22,13 @@
 }
 .st-key-account_settings [data-testid="stPageLink"] a:hover { background: var(--ag-soft); }
 
-/* უსაფრთხოების საჯარო გვერდი ანგარიშის სამუშაო სივრცეს არ იყენებს. */
-.stApp:has(.st-key-public_security) [data-testid="stHeader"] { display: none; }
+/* საჯარო ინფორმაციული გვერდები ანგარიშის სამუშაო სივრცეს არ იყენებს. */
+.stApp:has(:is(.st-key-public_security, .st-key-public_about)) [data-testid="stHeader"] { display: none; }
+.st-key-public_about [data-testid="stPageLink"] a {
+  display: inline-flex; min-height: 2.35rem; padding: .3rem .65rem; border-radius: var(--ag-radius-sm);
+  color: var(--ag-ink); border: 1px solid var(--ag-border); background: var(--ag-card); cursor: pointer;
+}
+.st-key-public_about [data-testid="stPageLink"] a:hover { background: var(--ag-soft); }
 
 /* ---- ღილაკები: shadcn Button (default = შავი, secondary/outline = თეთრი ჩარჩოთი) ---- */
 .stApp button { transition: background .15s ease, box-shadow .15s ease, color .15s ease; }
@@ -84,6 +89,10 @@
 [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) p,
 [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) li { color: var(--ag-primary-fg); }
 [data-testid="stChatMessageAvatarCustom"], [data-testid^="stChatMessageAvatar"] { border-radius: 8px; }
+
+.st-key-agent_chat_body { width: 100%; max-width: 60rem; margin-inline: auto; }
+.st-key-agent_audit_button { display: flex; align-items: flex-end; }
+.st-key-agent_audit_button button { font-size: .82rem; color: var(--ag-muted); cursor: pointer; }
 
 /* ---- მაგალითის ჩიპი: ინტერაქტიული ბარათი ---- */
 .st-key-example button { width: 100%; justify-content: flex-start; text-align: left; padding: .9rem 1rem .9rem 2.6rem;

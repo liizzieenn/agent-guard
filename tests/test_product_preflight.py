@@ -78,3 +78,27 @@ def test_unrelated_quote_cannot_create_cart(shop):
     with pytest.raises(ToolError, match="დადასტურებული ნივთი"):
         agent._request_cart(s, "wrong")
     guard.create_cart.assert_not_called()
+
+
+@pytest.mark.parametrize("user_reply, preference, success", [
+    ("128 ზომის ქურთუკი მინდა", "", False),
+    ("128 ზომის ქურთუკი მინდა", "შავი", False),
+    ("ლურჯი მინდა", "ლურჯი", False),
+    ("შავი მინდა", "შავი", True),
+    ("ფერს მნიშვნელობა არ აქვს", "ფერს მნიშვნელობა არ აქვს", True),
+])
+def test_jacket_color_is_asked_and_verified_before_proposal(shop, user_reply, preference, success):
+    agent, guard, merchant, s = shop
+    merchant.return_value = {**DETAILS, "title_ka": "ბავშვის შავი ქურთუკი", "category": "clothing"}
+    asyncio.run(agent._get_product(s, "store_main", "MS-42"))
+    s.messages.append({"role": "user", "content": user_reply})
+    proposal = {**PROPOSAL, "category": "clothing", "query_ka": "ბავშვის ქურთუკი", "size": "128",
+                "color_preference_ka": preference}
+    if success:
+        agent._propose_intent(s, proposal)
+        hints = guard.propose_intent.call_args.args[0]["constraints"]["item_hints"]
+        assert hints["color_preference_ka"] == preference
+    else:
+        with pytest.raises(ToolError, match="ფერ"):
+            agent._propose_intent(s, proposal)
+        guard.propose_intent.assert_not_called()

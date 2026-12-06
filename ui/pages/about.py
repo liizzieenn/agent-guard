@@ -2,8 +2,10 @@
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+import streamlit as st
+
 from ui.components.frame import frame
-from ui.components.header import home_link, page_header
+from ui.components.header import page_header
 from ui.components.icons import icon
 from ui.markup import esc, md
 
@@ -42,8 +44,9 @@ def _member(member: Member) -> str:
             f'<h3 class="t">{label}</h3>{linkedin}</article>')
 
 frame(public=True, workspace=False)
-home_link()
-page_header("users", "ჩვენ შესახებ", "ვინ ვართ და რატომ ავაშენეთ Agent Guard.")
+with st.container(key="public_about"):
+    st.page_link("pages/landing.py", label="მთავარ გვერდზე დაბრუნება", icon=":material/arrow_back:")
+    page_header("users", "ჩვენ შესახებ", "ვინ ვართ და რატომ ავაშენეთ Agent Guard.")
 
 md(f'<div class="ag-about"><div class="ag-about-main">{icon("target")}<div>'
    '<div class="t">მიზანი</div>'

@@ -102,16 +102,20 @@ def test_full_flow_with_ask_human():
     text = page(at)
     assert "დაადასტურეთ 239₾ გადახდა?" in text  # Firewall-ის OVER_BUDGET წესი
     assert "+9₾ (4%)" in text  # ბიუჯეტის გადაჭარბება ბარათზე
-    assert "ბარათზე დაიბლოკა" in text and "276₾" in text
+    assert "276₾" not in text  # ტექნიკური hold-ის ანგარიში ჩვეულებრივ ჩატში აღარ ჩანს.
+    assert not [e.label for e in at.expander if e.label.startswith("Firewall-მა დაბლოკა")]
+    at.button(key="open_agent_audit").click().run()
     assert [e.label for e in at.expander if e.label.startswith("Firewall-მა დაბლოკა")]  # ნამდვილი დეტექტორი
-    assert "რა ეწერა პროდუქტის ტექსტში" in text
+    assert "რა ეწერა პროდუქტის ტექსტში" in page(at)
+    assert "ბარათზე დაიბლოკა" in page(at) and "276₾" in page(at)
 
     at.button(key="pay_yes").click().run()
     assert not at.exception and not at.error
     text = page(at)
     assert "გადახდილია" in text and "239₾" in text and "ord_" in text and "ნინო ბერიძე" in text
     assert at.chat_message[-1].markdown[0].value.startswith("გადახდა დასრულდა")
-    assert "შესრულდა" in text  # მიზნის სტატუსი: consumed
+    at.button(key="open_agent_audit").click().run()
+    assert "შესრულდა" in page(at)  # მიზნის სტატუსი: consumed
 
 
 def test_user_rejects_payment():
@@ -120,6 +124,7 @@ def test_user_rejects_payment():
     at.button(key="intent_yes").click().run()
     at.button(key="pay_no").click().run()
     assert "გადახდილია" not in page(at)
+    at.button(key="open_agent_audit").click().run()
     assert "თქვენ უარყავით გადახდა" in page(at)
 
 
@@ -136,6 +141,7 @@ def test_intent_rejected_keeps_chat_open():
     start(at)
     at.button(key="intent_no").click().run()
     assert not at.chat_input[0].disabled
+    at.button(key="open_agent_audit").click().run()
     assert "თქვენ მიზანი არ დაადასტურეთ" in page(at)
 
 
@@ -146,8 +152,12 @@ def test_firewall_blocks_grouped_once_without_disabling_chat():
     for sku in ("QA1", "QA2", "QA1"):
         session.log("firewall_blocked", merchant_id="store_a", sku=sku, explanation_ka="სატესტო გამაფრთხილებელი ტექსტი")
     at.run()
+    assert "LIVE" not in page(at)
+    assert not [e for e in at.expander if e.label.startswith("Firewall-მა დაბლოკა")]
+    at.button(key="open_agent_audit").click().run()
     group = [e for e in at.expander if e.label.startswith("Firewall-მა დაბლოკა")]
     assert [e.label for e in group] == ["Firewall-მა დაბლოკა 2 პროდუქტი"]
+    assert "LIVE" in page(at)
     assert not at.exception and not at.chat_input[0].disabled
     assert at.chat_message[-1].markdown[0].value == ASK_ADDRESS
 
@@ -289,6 +299,8 @@ def test_static_pages(path, title):
     at.switch_page(path).run()
     assert not at.exception and title in page(at)
     assert "new_chat" not in keys(at)
+    if path.endswith("about.py"):
+        assert any(link.label == "მთავარ გვერდზე დაბრუნება" for link in at.page_link)
 
 
 def test_session_roundtrip_and_status():
@@ -372,7 +384,7 @@ def test_guest_gets_content_landing_and_separate_auth_page():
     assert {"landing_demo_toggle", "landing_demo_replay"} <= keys(at)
     assert "დემო საუბრია სიმულირებული" in page(at) and "შენ ადგენ წესებს. აგენტი ყიდულობს." in page(at)
     assert any("სცადე" in item.value for item in at.markdown)
-    assert any(link.label == "Agent Guard" for link in at.page_link)
+    assert any(link.label == "მთავარ გვერდზე დაბრუნება" for link in at.page_link)
 
     at.switch_page("pages/security.py").run()
     assert "რით გიცავთ" in page(at)
@@ -483,7 +495,9 @@ def test_demo_full_then_refund_button():
     at.button(key="refund_ask").click().run()
     assert not at.exception and not at.error
     text = page(at)
-    assert "თანხა დაბრუნდა" in text and "ბარათზე ბრუნდება" in text and "239₾" in text
+    assert "239₾" in text
+    at.button(key="open_agent_audit").click().run()
+    assert "თანხა დაბრუნდა" in page(at) and "ბარათზე ბრუნდება" in page(at)
     assert "refund_ask" not in keys(at)
 
 
@@ -496,7 +510,10 @@ def test_demo_decline_scenario():
     at.button(key="intent_yes").click().run()
     assert not at.exception
     text = page(at)
-    assert "გადახდილია" not in text and "ბანკმა უარყო" in text
+    assert "გადახდილია" not in text
+    assert "ბანკმა გადახდა უარყო" in at.chat_message[-1].markdown[0].value
+    at.button(key="open_agent_audit").click().run()
+    assert "ბანკმა უარყო" in page(at)
 
 
 @pytest.mark.parametrize(("key", "prompt"), [

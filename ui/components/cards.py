@@ -95,6 +95,8 @@ def intent_card(agent, intent: dict) -> None:
             ("გადახდა", esc(payment_method(c.get("payment_method"))))]
     if hints.get("product_sku"):
         rows.insert(1, ("არჩეული ნივთი", f"{esc(hints.get('product_name_ka', ''))} · {esc(hints['product_sku'])}"))
+    if hints.get("color_preference_ka"):
+        rows.insert(2, ("ფერის არჩევანი", esc(hints["color_preference_ka"])))
     if hints.get("verified_details_ka"):
         rows.insert(2, ("შემოწმებული დეტალები", esc(hints["verified_details_ka"])))
     if c.get("payment_method") == "card_prepaid":
@@ -272,8 +274,7 @@ def firewall_alerts(s: Session) -> None:
 
 
 def action_cards(agent, s: Session) -> None:
-    """ჩატის ქვეშ: Firewall-ის ბლოკები, გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
-    firewall_alerts(s)
+    """ჩატის ქვეშ მხოლოდ გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
     if paid(s):
         done_card(agent, s)
     p = s.pending

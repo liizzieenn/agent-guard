@@ -10,7 +10,7 @@ import streamlit as st
 from agent.loop import Session
 from common.redact import redact_cards
 from ui import history
-from ui.components.cards import action_cards
+from ui.components.cards import action_cards, firewall_alerts
 from ui.components.demo import welcome
 from ui.components.feed import firewall_feed
 from ui.components.frame import frame
@@ -23,19 +23,28 @@ from ui.state import act, continue_chat, require_user
 AVATARS = {"user": ":material/person:", "assistant": ":material/shield:"}
 
 
+@st.dialog("რა ხდება შიგნით", width="small")
+def audit_dialog(s: Session) -> None:
+    with st.container(height=430, border=False):
+        voucher(s)
+        firewall_alerts(s)
+        firewall_feed(s)
+
+
 def conversation(messages: list[tuple[str, str]], s: Session, agent):
-    """ნაბიჯები, ჩატი და ბარათები მარცხნივ, მანდატი და ფიდი მარჯვნივ. აბრუნებს მარცხენა სვეტს."""
-    steps_bar(s)
-    left, right = st.columns([3, 2], gap="large")
-    with left:
+    """ჩატს მთავარი სივრცე ეკუთვნის; ტექნიკური ჟურნალი მხოლოდ ღილაკიდან იხსნება."""
+    body = st.container(key="agent_chat_body")
+    with body:
+        with st.container(key="agent_audit_button"):
+            if st.button("რა ხდება შიგნით", key="open_agent_audit", type="tertiary",
+                         icon=":material/receipt_long:"):
+                audit_dialog(s)
+        steps_bar(s)
         for role, text in messages:
             with st.chat_message(role, avatar=AVATARS.get(role)):
                 st.markdown(text)
         action_cards(agent, s)
-    with right:
-        voucher(s)
-        firewall_feed(s)
-    return left
+    return body
 
 
 def live() -> None:
@@ -46,8 +55,8 @@ def live() -> None:
         if ss.error:
             st.error(ss.error)
     else:
-        left = conversation(ss.chat, ss.session, agent)
-        with left:
+        body = conversation(ss.chat, ss.session, agent)
+        with body:
             if ss.error:
                 st.error(ss.error)
     text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(ss.session.pending))
