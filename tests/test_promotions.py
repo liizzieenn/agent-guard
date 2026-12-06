@@ -254,7 +254,7 @@ def test_ui_bundle_card_then_new_intent_and_paid(db):
     at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
     at.run()
     at.switch_page("pages/agent.py").run()
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     at.chat_input[0].set_value(ADDRESS).run()
     at.button(key="intent_yes").click().run()
     assert not at.exception and "bundle_yes" in keys(at)

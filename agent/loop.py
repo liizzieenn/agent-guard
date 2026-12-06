@@ -18,6 +18,7 @@
 - v0.2: კალათისთვის აგენტი მხოლოდ quote_id-ს აგზავნის (ფასს Mandate service მაღაზიიდან იღებს),
   გადახდისთვის კი მხოლოდ cart_id-ს Payment adapter-ზე. Firewall-ს adapter იძახებს და არა აგენტი.
 """
+import asyncio
 import json
 import os
 import re
@@ -25,17 +26,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
 from common.crypto import sha256_hash
 from common.merchants import (
-    JURY_CHECKOUT_MESSAGE, PAYMENT_METHODS_KA, checkout_allowed, jury_mode, order_endpoint,
+    JURY_CHECKOUT_MESSAGE, MERCHANTS, PAYMENT_METHODS_KA, checkout_allowed, jury_mode, order_endpoint,
     merchant_checkout,
     merchant_name,
     merchant_website,
     needs_account,
     payment_methods,
+    site_url,
 )
 from common.redact import redact_cards
 
@@ -303,6 +306,70 @@ class ShoppingAgent:
             text, s.ui_note = f"{s.ui_note}\n{text}", None
         s.messages.append({"role": "user", "content": text})
         return await self._run(s)
+
+    async def quick_thermos_search(self, s: Session, text: str) -> str:
+        """Preview real catalog offers, without the model, a mandate, or a checkout."""
+        mids = [mid for mid in self.merchants.ids if mid not in s.removed_stores
+                and (mid in s.trusted if s.trusted is not None else MERCHANTS.get(mid, {}).get("default_trusted"))]
+
+        async def read(mid: str) -> list[dict] | None:
+            try:
+                query = "თერმოსი ტერმოსი" if mid == "store_main" else "თერმოსი"
+                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query}), timeout=6)
+            except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
+                s.log("catalog_fallback_unavailable", merchant_id=mid)
+                return None
+            s.log("catalog_fallback_checked", merchant_id=mid)
+            return [p for p in rows if self._catalog_candidate(s, mid, p) and re.search(
+                r"(?:^|\W)[თტ]ერმოს(?:ი|ის|ები)?(?:$|\W)", str(p.get("title_ka") or "").casefold())]
+
+        results = await asyncio.gather(*(read(mid) for mid in mids))
+
+        def label(value: str) -> str:
+            return re.sub(r"([\\`*_{}\[\]()<>!#|~])", r"\\\1", " ".join(value.split()))
+
+        offers = []
+        seen = set()
+        for mid, rows in zip(mids, results):
+            for product in rows or []:
+                key = (mid, product["sku"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                price = product.get("price")
+                amount = price.get("amount_minor") if isinstance(price, dict) and price.get("currency") == "GEL" else None
+                if type(amount) is int and amount >= 0:
+                    lari, tetri = divmod(amount, 100)
+                    price_label = f"{lari}.{tetri:02d} ₾" if tetri else f"{lari} ₾"
+                else:
+                    amount, price_label = None, "ფასი ვერ დადასტურდა"
+                title = label(product["title_ka"])
+                vendor = label(merchant_name(mid))
+                url = product.get("url")
+                own = site_url(mid)
+                if isinstance(url, str) and own and not re.search(r"[\s<>\\]", url):
+                    try:
+                        target, origin = urlsplit(url), urlsplit(own)
+                        if target.scheme in {"http", "https"} and (target.scheme, target.netloc) == (origin.scheme, origin.netloc):
+                            title = f"[{title}](<{url}>)"
+                    except ValueError:
+                        pass
+                offers.append((amount is None, amount or 0, f"- **{title}** · {vendor} · {price_label}"))
+        if offers:
+            lines = ["აი თერმოსები, რომლებიც ვიპოვე:", "", *(line for _, _, line in sorted(offers)),
+                     "", "მიტანის ფასი ამ თანხაში არ შედის."]
+            if any(rows is None for rows in results):
+                lines.append("ძიება ყველა მაღაზიაში ვერ დავასრულე.")
+            reply = chr(10).join(lines)
+        elif not mids:
+            reply = "საძებნად სანდო მაღაზიები არ გაქვთ არჩეული."
+        elif any(rows is None for rows in results):
+            reply = "თერმოსი ვერ ვიპოვე. ძიება ყველა მაღაზიაში ვერ დავასრულე." if any(
+                rows is not None for rows in results) else "ძიება ვერ დავასრულე. სცადეთ ცოტა ხანში."
+        else:
+            reply = "სანდო მაღაზიებში თერმოსი ვერ ვიპოვე."
+        s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+        return reply
 
     async def approve_intent(self, s: Session, approve: bool) -> str:
         """UI: მომხმარებელმა Intent-ის ბარათზე „ვადასტურებ" ან „არა" დააჭირა."""
@@ -681,22 +748,7 @@ class ShoppingAgent:
             if "merchant_id" in a and a["merchant_id"] not in allowed:
                 raise ToolError(f"მაღაზია {a['merchant_id']} მიზანში დაშვებული არ არის.")
         if name == "search_products":
-            args = {"query_ka": a["query_ka"], "size": a.get("size")}
-            if a.get("max_price_gel") is not None:
-                args["max_price_minor"] = round(a["max_price_gel"] * 100)
-            items = await self.merchants.call(a["merchant_id"], "search_products", args)
-            if not isinstance(items, list) or any(not isinstance(row, dict) or not isinstance(row.get("sku"), str)
-                                                   or not row["sku"].strip() for row in items):
-                raise ToolError("კატალოგმა ძიების შედეგი ვერ დაადასტურა.")
-            if jury_mode() and a["merchant_id"] == "store_main":
-                # The connector returns its whole catalog when it has no matches.
-                # Restore the connector's own match rule before passing offers on.
-                terms = [word[:5] for word in re.split(r"\W+", a["query_ka"].lower()) if len(word) > 2]
-                if terms:
-                    fields = ("title_ka", "description_ka", "category_ka")
-                    items = [row for row in items if any(
-                        term in " ".join(str(row.get(field) or "") for field in fields).lower() for term in terms)]
-            return [self._inspect(s, a["merchant_id"], "search_products", p) for p in items]
+            return await self._search_catalog(s, a["merchant_id"], a)
         if name == "get_product":
             return await self._get_product(s, a["merchant_id"], a["sku"])
         if name == "create_quote":
@@ -708,6 +760,24 @@ class ShoppingAgent:
         if name == "request_payment":
             return self._request_payment(s, a["cart_id"])
         raise ToolError(f"unknown tool {name}")
+
+    async def _search_catalog(self, s: Session, mid: str, a: dict) -> list[dict]:
+        args = {"query_ka": a["query_ka"], "size": a.get("size")}
+        if a.get("max_price_gel") is not None:
+            args["max_price_minor"] = round(a["max_price_gel"] * 100)
+        items = await self.merchants.call(mid, "search_products", args)
+        if not isinstance(items, list) or any(not isinstance(row, dict) or not isinstance(row.get("sku"), str)
+                                               or not row["sku"].strip() for row in items):
+            raise ToolError("კატალოგმა ძიების შედეგი ვერ დაადასტურა.")
+        if jury_mode() and mid == "store_main":
+            # The connector returns its whole catalog when it has no matches.
+            # Restore the connector's own match rule before passing offers on.
+            terms = [word[:5] for word in re.split(r"\W+", a["query_ka"].lower()) if len(word) > 2]
+            if terms:
+                fields = ("title_ka", "description_ka", "category_ka")
+                items = [row for row in items if any(
+                    term in " ".join(str(row.get(field) or "") for field in fields).lower() for term in terms)]
+        return [self._inspect(s, mid, "search_products", p) for p in items]
 
     def _personal_data_tool(self, s: Session, name: str, a: dict) -> Any:
         if self.user_data is None or s.user_id == "u_demo":

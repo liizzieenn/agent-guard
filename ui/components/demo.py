@@ -11,7 +11,7 @@ from agent.clients import ToolError
 from ui.markup import esc, md
 from ui.state import act, friendly
 
-EXAMPLE = "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს"
+EXAMPLE = "თერმოსის ყიდვა მინდა. მაჩვენე, რას იპოვი სანდო მაღაზიებში."
 # (widget key, title, short description, prompt)
 SCENARIOS = (
     ("demo_shop", "შოპინგი", "შეადარე ბავშვის ზამთრის ქურთუკები 250 ₾-მდე.",
@@ -74,7 +74,7 @@ def welcome(agent) -> None:
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         if st.button(EXAMPLE, key="example", width="stretch"):
-            act(agent.send, EXAMPLE, user_text=EXAMPLE)
+            act(agent.quick_thermos_search, EXAMPLE, user_text=EXAMPLE)
 
 
 def demo_panel(agent) -> None:

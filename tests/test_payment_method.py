@@ -182,7 +182,7 @@ def test_ui_cash_on_delivery(db):
     at.session_state["user"] = auth.register("ნინო", "nino@example.ge", "საიდუმლო-123")
     at.run()
     at.switch_page("pages/agent.py").run()
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     at.chat_input[0].set_value(ADDRESS).run()
     text = page(at)
     assert "ნაღდით კურიერთან" in text and "თანხას კურიერი მიიღებს" in text

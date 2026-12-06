@@ -59,7 +59,7 @@ def uid(at: AppTest) -> str:
 
 def start(at: AppTest) -> AppTest:
     """მაგალითი → აგენტის შეკითხვა → მისამართი ჩატში → მიზნის ბარათი."""
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     at.chat_input[0].set_value(ADDRESS).run()
     return at
 
@@ -85,9 +85,37 @@ def test_start_page():
                for key in ("demo_shop", "demo_food", "demo_subscription"))
 
 
+def test_quick_thermos_search_uses_real_catalog_read_path_only(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+    checked = []
+
+    async def catalog(mid, tool, args):
+        checked.append(mid)
+        assert tool == "search_products"
+        assert args["query_ka"] == ("თერმოსი ტერმოსი" if mid == "store_main" else "თერმოსი")
+        if mid != "store_main":
+            return []
+        return [{"sku": "MS-1", "title_ka": "ფოლადის ტერმოსი", "price": {"currency": "GEL", "amount_minor": 3500}}]
+
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    model = Mock(side_effect=AssertionError("Quick preview must not call the model"))
+    at.session_state["agent"] = ShoppingAgent(
+        guard, SimpleNamespace(ids=["store_main", "store_a", "store_b", "store_c"], call=catalog), llm=model)
+    at.button(key="example").click().run()
+    assert not at.exception
+    assert "ფოლადის ტერმოსი" in at.chat_message[-1].markdown[0].value
+    assert "35 ₾" in at.chat_message[-1].markdown[0].value
+    assert set(checked) == {"store_main", "store_a", "store_b"}
+    assert at.session_state["session"].intent is None and not at.chat_input[0].disabled
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+
+
 def test_full_flow_with_ask_human():
     at = app_with("გადახდა დასრულდა, ქურთუკი 9 დეკემბერს მოვა.", INTENT_TIGHT)
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     # მისამართის გარეშე ყიდვა არ იწყება: აგენტი კითხულობს, ჩატი ღიაა, ბარათი ჯერ არ არის
     assert at.chat_message[-1].markdown[0].value == ASK_ADDRESS
     assert not at.chat_input[0].disabled and "intent_yes" not in keys(at)
@@ -150,7 +178,7 @@ def test_intent_rejected_keeps_chat_open():
 
 def test_firewall_blocks_grouped_once_without_disabling_chat():
     at = app_with("unused")
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     session = at.session_state["session"]
     for sku in ("QA1", "QA2", "QA1"):
         session.log("firewall_blocked", merchant_id="store_a", sku=sku, explanation_ka="სატესტო გამაფრთხილებელი ტექსტი")
@@ -167,7 +195,7 @@ def test_firewall_blocks_grouped_once_without_disabling_chat():
 
 def test_new_conversation_resets():
     at = app_with("ნაყიდია.")
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     at.button(key="new_chat").click().run()
     assert "example" in keys(at) and not at.chat_message
 
@@ -176,7 +204,7 @@ def test_new_conversation_survives_reload_and_does_not_create_history_row(monkey
     from ui import state
 
     at = app_with("ნაყიდია.")
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     uid_ = uid(at)
     old_chat = at.session_state["chat_id"]
     at.button(key="new_chat").click().run()
@@ -246,7 +274,7 @@ def test_history_saves_and_reopens_chat():
 
 def test_sidebar_deletes_only_selected_chat_after_confirmation():
     at = app_with("unused")
-    at.button(key="example").click().run()
+    at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()
     active = at.session_state["chat_id"]
     old = history.new_id()
     history.save(uid(at), old, [("user", "სხვა საუბარი")], Session(user_id=uid(at)))
