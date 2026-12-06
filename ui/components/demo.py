@@ -65,11 +65,11 @@ def welcome(agent) -> None:
     md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2>'
        '<p>დაწერეთ ჩვეულებრივ ქართულად ან აირჩიეთ სცენარი. აგენტი არაფერს გადაიხდის თქვენი დასტურის გარეშე.</p></div>')
     cols = st.columns(len(SCENARIOS), gap="medium")
-    for i, (col, (key, label, note, text)) in enumerate(zip(cols, SCENARIOS), 1):
+    for col, (key, label, note, text) in zip(cols, SCENARIOS):
         with col, st.container(key=f"sc_{key}"):
-            md(f'<div class="ag-sc-n">{i}</div><div class="ag-sc-t">{esc(label)}</div>'
+            md(f'<div class="ag-sc-t">{esc(label)}</div>'
                f'<div class="ag-sc-d">{esc(note)}</div>')
-            if st.button("დაწყება →", key=key, width="stretch", type="primary" if i == 1 else "secondary"):
+            if st.button("დაწყება →", key=key, width="stretch", type="primary" if key == "demo_shop" else "secondary"):
                 act(agent.send, text, user_text=text)
     md('<div class="ag-or">ან სცადეთ სწრაფი მაგალითი</div>')
     _, mid, _ = st.columns([1, 3, 1])

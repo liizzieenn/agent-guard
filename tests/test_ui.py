@@ -3,6 +3,8 @@
 „ვადასტურებ" → „გადახდა 239₾"."""
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -76,6 +78,7 @@ def test_start_page():
     at = app_with("x")
     assert not at.exception
     assert "example" in keys(at)
+    assert "ag-sc-n" not in page(at)
     assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
 
 
@@ -141,6 +144,48 @@ def test_new_conversation_resets():
     at.button(key="example").click().run()
     at.button(key="new_chat").click().run()
     assert "example" in keys(at) and not at.chat_message
+
+
+def test_new_conversation_survives_reload_and_does_not_create_history_row(monkeypatch):
+    from ui import state
+
+    at = app_with("ნაყიდია.")
+    at.button(key="example").click().run()
+    uid_ = uid(at)
+    old_chat = at.session_state["chat_id"]
+    at.button(key="new_chat").click().run()
+    new_chat = at.session_state["chat_id"]
+    assert new_chat != old_chat
+    assert [r.id for r in history.list_chats(uid_)] == [old_chat]
+
+    token = auth.start_session(uid_)
+    monkeypatch.setattr(state, "_cookie_token", lambda: token)
+    refreshed = AppTest.from_file(APP, default_timeout=60)
+    refreshed.session_state["agent"] = at.session_state["agent"]
+    refreshed.run()
+    refreshed.switch_page("pages/agent.py").run()
+    assert not refreshed.exception
+    assert refreshed.session_state["chat_id"] == new_chat
+    assert not refreshed.chat_message and "example" in keys(refreshed)
+    assert f"chat_{old_chat}" in keys(refreshed)
+
+
+def test_empty_catalog_answer_is_visible_in_chat(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+
+    async def no_products(*args):
+        return []
+
+    args = {"merchant_id": "store_main", "query_ka": "კაპუჩინო"}
+    at.session_state["agent"] = ShoppingAgent(
+        Mock(), SimpleNamespace(ids=["store_main"], call=no_products),
+        llm=FakeLLM([[("search_products", args)], " "]),
+    )
+    at.chat_input[0].set_value("კაპუჩინო მინდა").run()
+    assert not at.exception
+    assert "ვერ ვიპოვე" in at.chat_message[-1].markdown[0].value
+    assert len(at.chat_message) == 2
 
 
 # ---------- ისტორია და მანდატები (SQLite) ----------

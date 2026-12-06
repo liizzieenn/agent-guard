@@ -18,7 +18,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 6
+VERSION = 7
 
 TABLES = {
     "users": """(
@@ -43,6 +43,10 @@ TABLES = {
     updated_at TEXT NOT NULL,
     messages   TEXT NOT NULL,             -- JSON [[role, text], ...]: ის, რაც ჩატში ჩანს
     session    TEXT NOT NULL              -- JSON: Session-ის ასლი LLM-ის შეტყობინებებით (გაგრძელებისთვის)
+)""",
+    "active_chats": """(
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    chat_id TEXT NOT NULL
 )""",
     "mandates": """(
     id         TEXT PRIMARY KEY,
@@ -166,7 +170,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
             if "mandates" in existing:
                 _rebuild(conn, "mandates")
         # 1 → 2: addresses; 2 → 3: store_accounts; 3 → 4: demo_payment_methods; 4 → 5: preferences/subscriptions.
-        # 5 → 6: removed_stores. ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
+        # 5 → 6: removed_stores; 6 → 7: active_chats. ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
         for name, ddl in TABLES.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
         for sql in INDEXES:

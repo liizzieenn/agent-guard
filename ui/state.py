@@ -129,12 +129,17 @@ def init_state() -> None:
             ss.agent, ss.error = None, friendly(exc)
 
 
-def reset() -> None:
+def reset(*, select: bool = False) -> None:
     """„ახალი საუბარი": სესია და ჩატი თავიდან, აგენტი და მომხმარებელი რჩება."""
     ss = st.session_state
     user = current_user()
     ss.session, ss.chat, ss.error = Session(user_id=user.id if user else "u_demo"), [], None
     ss.chat_id, ss.view = history.new_id(), None
+    if select and user:
+        try:
+            history.select_chat(user.id, ss.chat_id)
+        except (sqlite3.Error, OSError):
+            ss.error = "ახალი საუბარი დაიწყო, მაგრამ განახლებისთვის მისი არჩევანი ვერ შევინახე."
 
 
 def open_chat(chat_id: str) -> None:
@@ -143,13 +148,15 @@ def open_chat(chat_id: str) -> None:
     ss.view = None if chat_id == ss.chat_id else chat_id
 
 
-def continue_chat(chat_id: str) -> bool:
+def continue_chat(chat_id: str, *, select: bool = True) -> bool:
     """შენახული საუბარი ხდება მიმდინარე: ჩატი, ბარათები და აგენტის მეხსიერება ბაზიდან."""
     ss = st.session_state
     user = current_user()
     saved = history.get_chat(user.id, chat_id) if user else None
     if user is None or saved is None:
         return False
+    if select:
+        history.select_chat(user.id, saved.id)
     saved.session.user_id = user.id
     ss.session, ss.chat, ss.error = saved.session, list(saved.messages), None
     ss.chat_id, ss.view = saved.id, None
@@ -157,10 +164,18 @@ def continue_chat(chat_id: str) -> bool:
 
 
 def _resume_latest() -> None:
-    """გადატვირთვისას ბოლო დაუსრულებელი საუბარი (ჯერ საუბარია ან დასტურს ელოდება) ისევ მიმდინარეა."""
-    latest = history.latest_chat(st.session_state.user.id)
+    """გადატვირთვისას აქტიური არჩევანი რჩება, თუნდაც საუბარი ცარიელი იყოს."""
+    ss = st.session_state
+    active = history.active_chat_id(ss.user.id)
+    if active:
+        if not continue_chat(active, select=False):
+            reset()
+            ss.chat_id = active
+        return
+    # მონაცემები, რომელიც აქტიური არჩევანის დამატებამდე იყო შენახული.
+    latest = history.latest_chat(ss.user.id)
     if latest and latest.status in ("open", "waiting"):
-        continue_chat(latest.id)
+        continue_chat(latest.id, select=False)
 
 
 def persist() -> None:

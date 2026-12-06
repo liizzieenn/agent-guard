@@ -9,10 +9,6 @@
   background: var(--ag-card); transition: box-shadow .2s, transform .2s; height: 100%;
 }
 [class*="st-key-sc_"]:hover { box-shadow: var(--ag-shadow-hover); }
-.ag-sc-n {
-  display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%;
-  border-radius: var(--ag-radius-sm); background: var(--ag-primary); color: var(--ag-primary-fg); font: 500 .8rem/1 var(--ag-mono); margin-bottom: .7rem;
-}
 .ag-sc-t { font-weight: 600; font-size: 1.05rem; letter-spacing: -.02em; color: var(--ag-ink); }
 .ag-sc-d { color: var(--ag-muted); font-size: .88rem; line-height: 1.45; min-height: 2.6rem; margin-top: .15rem; }
 .ag-or { text-align: center; margin: 1.3rem 0 .4rem; color: var(--ag-muted); font-size: .9rem; }

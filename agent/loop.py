@@ -480,7 +480,33 @@ class ShoppingAgent:
         text = ""
         searches: dict[tuple[str, str, str], set[str]] = {}
         last_search: dict[str, dict] = {}
-        no_safe_result: str | None = None
+        blocked_searches: set[tuple[str, str, str]] = set()
+        search_outcomes: dict[tuple[str, str, str], dict[str, tuple[str, ...] | None]] = {}
+        last_key: tuple[str, str, str] | None = None
+
+        def finish(reply: str) -> str:
+            outcomes = search_outcomes.get(last_key, {}) if last_key is not None else {}
+            found = any((mid, sku) not in s.blocked for mid, skus in outcomes.items() for sku in (skus or ()))
+            if outcomes and not found:
+                eligible = set(self.merchants.ids) - s.removed_stores
+                complete = jury_mode() and eligible <= outcomes.keys()
+                if complete or not reply.strip():
+                    checked = any(skus is not None for skus in outcomes.values())
+                    result = ("შემოწმებულ მაღაზიებში თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
+                              if checked else "ძიება ვერ დავასრულე, ამიტომ ვერ გეტყვით, არის თუ არა შესაბამისი ვარიანტი.")
+                    if checked and None in outcomes.values():
+                        result += " ზოგი მაღაზია ვერ შევამოწმე."
+                    elif checked and not complete:
+                        result += " ყველა კატალოგი არ შემიმოწმებია."
+                    if checked and last_key in blocked_searches:
+                        result = "საეჭვო ვარიანტი გამოვრიცხე. " + result
+                    if checked:
+                        result += " თუ გსურთ, მითხარით რომელი პირობის შეცვლა შეგიძლიათ და თავიდან მოვძებნი."
+                    return result
+            if outcomes and not reply.strip():
+                return "ძიებაში გამოჩნდა ვარიანტები, მაგრამ მათი შეჯამება ვერ მოვამზადე. გთხოვთ, ძიება გაიმეოროთ."
+            return reply.strip() or "ამჯერად პასუხი ვერ მოვამზადე. გთხოვთ, სცადოთ ხელახლა."
+
         for _ in range(MAX_STEPS):
             prompt = system_prompt(self.today())
             if jury_mode():
@@ -500,47 +526,61 @@ class ShoppingAgent:
                 continue
             calls = [b for b in resp.content if b.type == "tool_use"]
             if resp.stop_reason != "tool_use" or not calls:
-                return no_safe_result or text
+                return finish(text)
             results = []
             for b in calls:
                 args = dict(b.input)
                 if b.name == "search_products":
                     last_search[args.get("merchant_id", "")] = args
-                    searches.setdefault(self._search_key(args), set()).add(args.get("merchant_id", ""))
+                    last_key = self._search_key(args)
+                    searches.setdefault(last_key, set()).add(args.get("merchant_id", ""))
                 blocked_before = set(s.blocked)
                 try:
                     out, is_err = await self._exec(s, b.name, args), False
                 except ToolError as e:
                     out, is_err = {"error": str(e)}, True
+                except (httpx.HTTPError, ExceptionGroup):
+                    if b.name != "search_products":
+                        raise
+                    out, is_err = {"error": "კატალოგი ვერ შემოწმდა."}, True
                 s.log("tool", name=b.name, input=args, output=out, error=is_err)
-                if b.name == "search_products" and isinstance(out, list) and any(
-                    (args.get("merchant_id"), row.get("sku")) not in s.blocked for row in out
-                ):
-                    no_safe_result = None
+                if b.name == "search_products":
+                    mid = args.get("merchant_id", "")
+                    search_outcomes.setdefault(self._search_key(args), {})[mid] = (
+                        tuple(row["sku"] for row in out if self._catalog_candidate(s, mid, row))
+                        if isinstance(out, list) and not is_err else None)
+
                 if jury_mode() and not s.pending:
                     fallback = await self._after_catalog_block(s, b.name, args, out, searches,
-                                                               last_search, blocked_before)
+                                                               last_search, blocked_before, search_outcomes)
                     if fallback is not None:
-                        if fallback.get("empty_confirmed"):
-                            no_safe_result = "საეჭვო ვარიანტი გამოვრიცხე. ხელმისაწვდომ კატალოგებში შესაფერისი უსაფრთხო ვარიანტი ვერ ვიპოვე."
-                        elif fallback.get("candidates"):
-                            no_safe_result = None
+                        fallback_key = fallback.pop("_search_key", None)
+                        if fallback_key is not None:
+                            last_key = fallback_key
+                            blocked_searches.add(last_key)
                         out = {"result": out, "fallback_search": fallback}
                         is_err = False  # ინსტრუმენტი ვერ ყიდულობს, მაგრამ წაკითხული ალტერნატივები ვალიდურია
                 results.append({"type": "tool_result", "tool_use_id": b.id, "is_error": is_err,
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
-                return text or PENDING_TEXT.get(s.pending["kind"], "")
-        return no_safe_result or text or "ნაბიჯების ლიმიტი ამოიწურა."
+                return text.strip() or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
+        return finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
 
     @staticmethod
     def _search_key(args: dict) -> tuple[str, str, str]:
         return (str(args.get("query_ka") or "").strip().casefold(), str(args.get("size") or "").strip(),
                 str(args.get("max_price_gel", "")))
 
+    @staticmethod
+    def _catalog_candidate(s: Session, merchant: str, row: Any) -> bool:
+        return (isinstance(row, dict) and bool(row.get("sku")) and (merchant, row["sku"]) not in s.blocked
+                and (row.get("firewall") or {}).get("verdict") != "blocked"
+                and row.get("available") is not False and row.get("is_active") is not False)
+
     async def _after_catalog_block(self, s: Session, tool: str, args: dict, result: Any,
-                                   searches: dict, last_search: dict, blocked_before: set) -> dict | None:
+                                   searches: dict, last_search: dict, blocked_before: set,
+                                   outcomes_by_key: dict) -> dict | None:
         """ბლოკი მხოლოდ კონკრეტულ ვარიანტს ეხება; ალტერნატივას მხოლოდ წაკითხვით ვეძებთ."""
         def is_blocked(row: Any) -> bool:
             return isinstance(row, dict) and (row.get("firewall") or {}).get("verdict") == "blocked"
@@ -561,9 +601,9 @@ class ShoppingAgent:
         if not isinstance(seed.get("query_ka"), str) or not seed["query_ka"].strip():
             return {"note": "დაბლოკილი ნივთი გამორიცხე. თუ ძებნის კრიტერიუმი არ გაქვს, მხოლოდ ეს დააზუსტე."}
         filters = {k: seed[k] for k in ("query_ka", "size", "max_price_gel") if seed.get(k) is not None}
-        seen = searches.setdefault(self._search_key(filters), set())
-        only_this_search = tool == "search_products" and seen == {merchant}
-        original_clean = any(isinstance(p, dict) and (merchant, p.get("sku")) not in s.blocked for p in rows)
+        key = self._search_key(filters)
+        seen = searches.setdefault(key, set())
+        outcomes = outcomes_by_key.setdefault(key, {})
         alternatives, unavailable, checked = [], [], []
         for mid in self.merchants.ids:
             if mid in seen or mid in s.removed_stores:
@@ -573,17 +613,16 @@ class ShoppingAgent:
             try:
                 found = await self._exec(s, "search_products", read_args)
             except (ToolError, httpx.HTTPError, ValueError, TypeError, KeyError, ExceptionGroup):
+                outcomes[mid] = None
                 unavailable.append(merchant_name(mid))
                 s.log("catalog_fallback_unavailable", merchant_id=mid)
                 continue
             checked.append(merchant_name(mid))
-            for product in found:
-                if ((mid, product.get("sku")) not in s.blocked and not is_blocked(product)
-                        and product.get("available") is not False and product.get("is_active") is not False):
-                    alternatives.append(product)
+            clean = [product for product in found if self._catalog_candidate(s, mid, product)]
+            outcomes[mid] = tuple(product["sku"] for product in clean)
+            alternatives.extend(clean)
             s.log("catalog_fallback_checked", merchant_id=mid)
-        return {"checked": checked, "unavailable": unavailable, "candidates": alternatives,
-                "empty_confirmed": only_this_search and not (original_clean or alternatives or unavailable),
+        return {"checked": checked, "unavailable": unavailable, "candidates": alternatives, "_search_key": key,
                 "note": "ბლოკი მარტო საეჭვო ნივთზეა. გადახედე ამ მასალას და უკვე წაკითხულ შედეგებს. გამოიყენე მხოლოდ "
                         "მომხმარებლის მოთხოვნასთან შესაბამისი სუფთა ვარიანტები. სხვა მაღაზიაში ყიდვა არ შეიძლება; "
                         "ასეთი შეთავაზება მხოლოდ შედარებისთვის აჩვენე. თუ შესაფერისი ვარიანტი არ გამოჩნდა, "
@@ -627,6 +666,9 @@ class ShoppingAgent:
             if a.get("max_price_gel") is not None:
                 args["max_price_minor"] = round(a["max_price_gel"] * 100)
             items = await self.merchants.call(a["merchant_id"], "search_products", args)
+            if not isinstance(items, list) or any(not isinstance(row, dict) or not isinstance(row.get("sku"), str)
+                                                   or not row["sku"].strip() for row in items):
+                raise ToolError("კატალოგმა ძიების შედეგი ვერ დაადასტურა.")
             return [self._inspect(s, a["merchant_id"], "search_products", p) for p in items]
         if name == "get_product":
             return await self._get_product(s, a["merchant_id"], a["sku"])

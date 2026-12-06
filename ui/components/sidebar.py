@@ -47,6 +47,6 @@ def sidebar() -> None:
             st.page_link("pages/landing.py", label="მთავარ გვერდზე", icon=":material/arrow_back:", width="stretch")
         _user()
         if st.button("ახალი საუბარი", key="new_chat", icon=":material/add:", width="stretch"):
-            reset()
+            reset(select=True)
             st.switch_page(AGENT_PAGE)
         _history()

@@ -75,3 +75,24 @@ def test_all_blocked_or_empty_reports_no_safe_alternative():
                       "Firewall-მა დაბლოკა."])
     agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_main", "store_b"], call=call), llm=llm)
     assert "ვერ ვიპოვე" in asyncio.run(agent.send(Session(), "ქურთუკი მინდა"))
+
+
+@pytest.mark.parametrize("second_unavailable", [False, True])
+def test_empty_after_firewall_block_is_visible_even_when_model_returns_blank(second_unavailable):
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "blocked"}
+
+    async def call(mid, tool, args):
+        if mid == "store_main":
+            return [{"sku": "x", "title_ka": "ქურთუკი"}]
+        if mid == "store_c" and second_unavailable:
+            raise ToolError("catalog offline")
+        return []
+
+    script = [[("search_products", {"merchant_id": "store_main", "query_ka": "ქურთუკი"})], "  "]
+    agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_main", "store_b", "store_c"], call=call), llm=FakeLLM(script))
+    reply = asyncio.run(agent.send(Session(), "ქურთუკი მინდა"))
+    assert "საეჭვო ვარიანტი გამოვრიცხე" in reply
+    assert "ვერ ვიპოვე" in reply
+    assert ("ზოგი მაღაზია ვერ შევამოწმე" in reply) == second_unavailable
+    guard.pay.assert_not_called()
