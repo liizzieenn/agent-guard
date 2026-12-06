@@ -78,12 +78,35 @@ async function loadDistricts() {
   const opts = districts.map((d) => `<option>${esc(d)}</option>`).join("");
   ["#district", "#fromDistrict", "#toDistrict"].forEach((s) => $(s).innerHTML = opts);
   $("#district").value = state.district; $("#fromDistrict").value = state.district; $("#toDistrict").value = "ძველი თბილისი";
-  $("#district").onchange = (e) => {
-    state.district = e.target.value; localStorage.setItem("district", state.district);
-    $("#fromDistrict").value = state.district;
-    state.venue ? openVenue(state.venue.id) : loadVenues(); renderCart();
-  };
+  $("#district").onchange = (e) => setDistrict(e.target.value);
+  renderLocLabel();
 }
+
+// ზედა ზოლის მისამართი: არჩევა რუკაზე (როგორც შეკვეთისას); უბანი ფასისა და დროისთვის თავისით ირჩევა
+function setDistrict(d) {
+  state.district = d; localStorage.setItem("district", d);
+  $("#district").value = d; $("#fromDistrict").value = d;
+  state.venue ? openVenue(state.venue.id) : loadVenues(); renderCart();
+}
+function renderLocLabel() {
+  const a = lastAddress();
+  byId("locLabel").textContent = a.street ? formatAddressLine(a) : `${state.district} · აირჩიე რუკაზე`;
+}
+byId("locBtn").onclick = () => {
+  if (typeof L === "undefined") { toast("რუკა ვერ ჩაიტვირთა. შეამოწმე ინტერნეტი."); return; }
+  const a = lastAddress();
+  MapPicker.open({ point: a.lat != null ? { lat: a.lat, lng: a.lng } : null, query: "" }, (r) => {
+    const addr = r.address || {};
+    const keep = lastAddress();
+    localStorage.setItem("lastAddress", JSON.stringify({ ...keep,
+      city: addr.city || keep.city || "თბილისი", street: addr.street || "", house_number: addr.house_number || "",
+      lat: Math.round(r.lat * 1e6) / 1e6, lng: Math.round(r.lng * 1e6) / 1e6 }));
+    const d = nearestDistrict(r.lat, r.lng);
+    renderLocLabel();
+    if (d) setDistrict(d);
+    toast(addr.street ? `მისამართი: ${formatAddressLine(addr)}` : "წერტილი შენახულია; ქუჩას შეკვეთისას ჩაწერ.");
+  });
+};
 
 // ---------- მიტანა ----------
 async function loadVenues() {
@@ -238,7 +261,7 @@ async function checkoutModal() {
           <input id="doorCode" maxlength="20" autocomplete="off" placeholder="მაგ. 1234#"></div>
         <div class="field"><label>კომენტარი კურიერს <span class="muted">(არასავალდებულო)</span></label>
           <input id="courierNote" maxlength="300" placeholder="მაგ. დამირეკეთ მისვლისას"></div>
-        <div class="muted">უბანი მიტანის დროისთვის: <b>${esc(state.district)}</b> (შეცვლა ზედა ზოლში)</div>
+        <div class="muted">უბანი მიტანის დროისთვის: <b>${esc(state.district)}</b> (რუკიდან თავისით ირჩევა)</div>
       </fieldset>
       <fieldset><legend>გადახდა</legend>
         <div class="pay-choice"><button type="button" data-m="card" class="sel">💳 ბარათით</button><button type="button" data-m="cash">💵 ნაღდით კურიერთან</button></div>
@@ -261,6 +284,8 @@ async function checkoutModal() {
   const locMsg = (t, kind = "") => { const m = byId("locMsg"); m.textContent = t; m.className = `location-message ${kind}`; };
   const apply = (r) => {
     picked = { lat: Math.round(r.lat * 1e6) / 1e6, lng: Math.round(r.lng * 1e6) / 1e6 };
+    const near = nearestDistrict(r.lat, r.lng);
+    if (near && near !== state.district) setDistrict(near);
     const a = r.address;
     if (!a) { locMsg("📍 წერტილი შენახულია, მაგრამ მისამართი ვერ ამოვიცანი. შეავსე ველები ხელით.", "warn"); return; }
     if (a.city) byId("city").value = a.city;
@@ -308,7 +333,7 @@ async function checkoutModal() {
       localStorage.setItem("lastAddress", JSON.stringify({ name: contact.name, phone: byId("phoneNumber").value.trim(),
         city: address.city, street: address.street, house_number: address.house_number, details: address.details,
         lat: address.lat, lng: address.lng }));
-      closeModal();
+      closeModal(); renderLocLabel();
       state.cart = []; renderCart(); toast(`შეკვეთა ${order.number} მიღებულია!`); showTab("orders");
     } catch (err) { $("#coErr").textContent = err.message; }
   };
