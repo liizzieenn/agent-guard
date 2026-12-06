@@ -261,6 +261,16 @@ def test_validate_existing_store_login_and_unlink_without_logging_user_out(store
     assert customer.get("/api/auth/me").json()["user"] is not None
 
 
+def test_browser_session_on_cloudflare_public_host(store, nino, monkeypatch):
+    token = store_user(store).cookies["store_session"]
+    monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
+    monkeypatch.setenv("PUBLIC_HOST", "agent-guard.example.workers.dev")
+    with pytest.raises(store_accounts.StoreAccountError):
+        store_accounts.connect_browser_session(nino.id, "store_main", "evil.example", token)
+    store_accounts.connect_browser_session(nino.id, "store_main", "agent-guard.example.workers.dev", token)
+    assert store_accounts.tokens(nino.id)["store_main"] == token
+
+
 # ---------- თანხის დაბრუნება (მაღაზიის წესებით) ----------
 
 def bought(store, extra: list):

@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import { APP_COOKIE, route } from "./routing.js";
 
 const PASS_ENV = ["ANTHROPIC_API_KEY", "MANDATE_HMAC_KEY", "FIREWALL_HMAC_KEY", "ADAPTER_HMAC_KEY",
-  "SERVICE_TOKEN", "UI_TOKEN", "STORE_ADMIN_EMAIL", "STORE_ADMIN_PASSWORD", "CHQARA_ADMIN", "AGENT_MODEL"];
+  "SERVICE_TOKEN", "UI_TOKEN", "STORE_ADMIN_EMAIL", "STORE_ADMIN_PASSWORD", "CHQARA_ADMIN", "AGENT_MODEL", "STORE_SOLANA_KEY"];
 const BOOT_TIMEOUT_MS = 120_000;
 
 export class AgentGuardContainer extends DurableObject {

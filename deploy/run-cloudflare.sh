@@ -24,6 +24,31 @@ export STORE_UPLOADS_DIR="$state/uploads"
 export STORE_PUBLIC_URL="https://$PUBLIC_HOST/yvelaferi" MY_STORE_URL="http://127.0.0.1:8000"
 export AGENT_GUARD_JURY_MODE=1 PAYMENT_MODE=mock TBC_MODE=mock STORE_PAYMENT_MODE=mock
 export PREAUTH_MODE=cart STORE_SOLANA_CHECKOUT=0 STORE_SOLANA_PRIMARY=0 AUDIT_ANCHOR=0
+# Solana Devnet: secret STORE_SOLANA_KEY = მაღაზიის store_wallet.json-ის შიგთავსი (64 ბაიტიანი JSON მასივი).
+# არ არის მითითებული → Solana გამორთულია. გასაღები ლოგში არ იბეჭდება.
+if [[ -n "${STORE_SOLANA_KEY:-}" ]]; then
+    mkdir -p "$state/store/solana"
+    (umask 077; printf '%s' "$STORE_SOLANA_KEY" > "$state/store/solana/store_wallet.json")
+    unset STORE_SOLANA_KEY
+    if wallet=$(python - "$state/store/solana/store_wallet.json" <<'PY'
+import json, sys
+from solders.keypair import Keypair
+print(Keypair.from_bytes(bytes(json.load(open(sys.argv[1])))).pubkey())
+PY
+    ); then
+        export SOLANA_WALLET_STORE_MAIN="$wallet" STORE_SOLANA_CHECKOUT=1 STORE_SOLANA_PRIMARY=1
+        python - "$STORE_DATABASE_PATH" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as c:
+    c.execute("CREATE TABLE IF NOT EXISTS store_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    c.execute("INSERT OR REPLACE INTO store_settings (key, value) VALUES ('solana_enabled', '1')")
+PY
+        printf 'Solana Devnet checkout on (store wallet %s)\n' "$wallet" >&2
+    else
+        rm -f "$state/store/solana/store_wallet.json"
+        printf 'STORE_SOLANA_KEY is not a valid keypair; Solana stays off\n' >&2
+    fi
+fi
 export STORE_ADMIN_EMAIL="${STORE_ADMIN_EMAIL:-}" STORE_ADMIN_PASSWORD="${STORE_ADMIN_PASSWORD:-}"
 export CHQARA_DB="$state/delivery/chqara.sqlite3" CHQARA_ADMIN="${CHQARA_ADMIN:-}" CRYPTO_DATA_DIR="$state/crypto"
 export MANDATE_URL=http://127.0.0.1:8001 FIREWALL_URL=http://127.0.0.1:8002

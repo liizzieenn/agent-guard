@@ -116,7 +116,10 @@ def connect_browser_session(user_id: str, merchant_id: str, host: str, token: st
         browser_host = urlsplit("//" + host).hostname
     except ValueError:
         browser_host = None
-    if target.hostname not in {"127.0.0.1", "localhost"} or browser_host != target.hostname:
+    # Cloudflare: Agent Guard და მაღაზია ერთ საჯარო ჰოსტზეა (/ და /yvelaferi), PUBLIC_HOST-ს Worker აწვდის
+    public_host = os.environ.get("PUBLIC_HOST", "").strip().lower()
+    same_public = bool(public_host) and browser_host == urlsplit("//" + public_host).hostname
+    if target.hostname not in {"127.0.0.1", "localhost"} or not (browser_host == target.hostname or same_public):
         raise StoreAccountError("მაღაზია და Agent Guard ერთი ადგილობრივი მისამართიდან გახსენით.")
     if not token or not re.fullmatch(r"[A-Za-z0-9_-]{20,256}", token):
         raise StoreAccountError("ჯერ შედით მაღაზიის საიტზე. შემდეგ დაბრუნდით და განაახლეთ ეს გვერდი.")
