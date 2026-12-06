@@ -4,6 +4,7 @@ import streamlit as st
 from ui import addresses
 from ui.components.frame import frame
 from ui.components.header import page_header
+from ui.components.location_pin import location_pin
 from ui.format import address
 from ui.markup import esc, md
 from ui.state import require_user
@@ -54,10 +55,17 @@ if st.session_state.pop("address_added", False):
 
 saved = addresses.for_user(me.id)
 with st.expander("მისამართის დამატება", expanded=not saved, icon=":material/add_location_alt:"):
+    st.caption("სურვილის შემთხვევაში მიუთითეთ თქვენი ზუსტი წერტილიც. მდებარეობის ჩართვა სავალდებულო არ არის.")
+    point = location_pin()
     with st.form("add_delivery_address", border=False, clear_on_submit=False):
         fields = _fields("new")
         if st.form_submit_button("მისამართის შენახვა", key="asave_new", type="primary"):
             try:
+                if point:
+                    note = " · ".join(filter(None, (fields["note_ka"].strip(), point)))
+                    if len(note) > 200:
+                        raise addresses.AddressError("რუკის წერტილის დასამატებლად კურიერის შენიშვნა შეამოკლეთ.")
+                    fields["note_ka"] = note
                 addresses.remember(me.id, fields)
             except addresses.AddressError as exc:
                 st.error(str(exc))

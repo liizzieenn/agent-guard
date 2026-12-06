@@ -67,6 +67,7 @@ PENDING_TEXT = {
     "intent": "გადაამოწმეთ ნივთი და შეკვეთის პირობები. თუ ყველაფერი სწორია, დაადასტურეთ, რომ შეკვეთა მოვამზადო.",
     "funding": "დაადასტურეთ ბარათი ბანკის გვერდზე, მერე გავაგრძელებ.",
     "payment": "საუკეთესო ვარიანტი ვიპოვე. გადახდამდე თქვენი დასტური მჭირდება.",
+    "store_connection": "ამ ნივთისთვის მაღაზიის ანგარიშის დაკავშირება შეგიძლიათ ქვემოთ.",
     "store": "კიდევ ერთი მაღაზია ვიპოვე. გადაწყვიტეთ, დავამატო თუ არა თქვენს სანდო მაღაზიებში.",
     "bundle": "ამ ნივთზე აქციაა ნაკრებით. გადაწყვიტეთ, გინდათ თუ არა მეორე ნივთიც.",
     "address": "წინა ყიდვიდან შენახული მისამართი გაქვთ. გამოვიყენო, თუ სხვაზე მოგიტანოთ?",
@@ -162,6 +163,10 @@ def _tools(merchant_ids: list[str]) -> list[dict]:
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "query_ka": {"type": "string"}, "size": {"type": "string"},
              "max_price_gel": {"type": "number"}}, "required": ["merchant_id", "query_ka"]}},
+        {"name": "request_store_connection",
+         "description": "მაღაზიის ანგარიშის ბარათი: მხოლოდ უსაფრთხო კონკრეტული ნივთის ჩვენებისა და მომხმარებლის მიერ მისი არჩევის შემდეგ. არა ძებნის ეტაპზე.",
+         "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+             "merchant_id": mid, "sku": {"type": "string"}}, "required": ["merchant_id", "sku"]}},
         {"name": "get_product", "description": "პროდუქტის დეტალები.",
          "input_schema": {"type": "object", "additionalProperties": False, "properties": {
              "merchant_id": mid, "sku": {"type": "string"}}, "required": ["merchant_id", "sku"]}},
@@ -258,6 +263,7 @@ class Session:
     trusted: list[str] | None = None  # მომხმარებლის სანდო მაღაზიები (UI ბაზიდან); None: ყველა, რაც აგენტს აქვს
     removed_stores: set[str] = field(default_factory=set)
     bundle: dict | None = None       # ნაკრებზე თანხმობის შემდეგ: {quote_id, previous_intent} ახალი მიზნის დასტურამდე
+    quick_offer_keys: list[tuple[str, str]] = field(default_factory=list)
     saved_addresses: list[dict] = field(default_factory=list)  # UI ბაზიდან: [{address_id, recipient_ka, …}]
     chosen_address: dict | None = None  # მომხმარებელმა UI-ში აირჩია; propose_intent(use_saved_address) იყენებს
     ui_note: str | None = None          # UI-ში მომხდარი (მაგ. მისამართის შეცვლა): LLM შემდეგ შეტყობინებაში ნახავს
@@ -342,6 +348,7 @@ class ShoppingAgent:
             return re.sub(r"([\\`*_{}\[\]()<>!#|~])", r"\\\1", " ".join(value.split()))
 
         offers = []
+        s.quick_offer_keys = []
         seen = set()
         for mid, rows in zip(mids, results):
             for product in rows or []:
@@ -349,6 +356,8 @@ class ShoppingAgent:
                 if key in seen:
                     continue
                 seen.add(key)
+                if checkout_allowed(mid) and needs_account(mid):
+                    s.quick_offer_keys.append(key)
                 price = product.get("price")
                 amount = price.get("amount_minor") if isinstance(price, dict) and price.get("currency") == "GEL" else None
                 if type(amount) is int and amount >= 0:
@@ -383,6 +392,52 @@ class ShoppingAgent:
             reply = "სანდო მაღაზიებში თერმოსი ვერ ვიპოვე."
         s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
         return reply
+
+    async def select_quick_offer(self, s: Session, mid: str, sku: str) -> str:
+        if (mid, sku) not in s.quick_offer_keys:
+            raise ToolError("ეს შეთავაზება მიმდინარე ძიებაში არ არის.")
+        product = await self._get_product(s, mid, sku)
+        if not self._catalog_candidate(s, mid, product):
+            raise ToolError("ეს შეთავაზება აღარ არის ხელმისაწვდომი.")
+        s.quick_offer_keys.clear()
+        if mid not in s.store_accounts:
+            self._store_connection(s, mid, sku)
+            return PENDING_TEXT["store_connection"]
+        s.ui_note = f"[UI] მომხმარებელმა აირჩია ნივთი (merchant_id={mid}, sku={sku})."
+        return "ვარიანტი მონიშნულია. თუ გსურთ, შეკვეთის პირობები დავაზუსტოთ."
+
+    def _store_connection(self, s: Session, mid: str, sku: str) -> dict:
+        key = (mid, sku)
+        product = s.products.get(key)
+        if (mid not in self.merchants.ids or mid in s.removed_stores or not checkout_allowed(mid)
+                or not needs_account(mid) or not self._catalog_candidate(s, mid, product)
+                or s.inspected_details.get(key) != _detail_hash(product)):
+            raise ToolError("დაკავშირებამდე გადაამოწმე მომხმარებლის მიერ არჩეული ზუსტი ნივთი.")
+        if mid in s.store_accounts:
+            return {"status": "already_connected"}
+        if s.pending:
+            raise ToolError("ჯერ დაასრულე მიმდინარე დასტური.")
+        s.pending = {"kind": "store_connection", "merchant_id": mid, "sku": sku,
+                     "title": str(product.get("title_ka") or sku)}
+        s.quick_offer_keys.clear()
+        return {"status": "pending_user"}
+
+    async def finish_store_connection(self, s: Session, approved: bool) -> str:
+        pending = s.pending
+        if not pending or pending["kind"] != "store_connection":
+            raise ToolError("დაკავშირების მოთხოვნა აღარ არის აქტიური.")
+        mid, sku = pending["merchant_id"], pending["sku"]
+        if approved and mid not in s.store_accounts:
+            raise ToolError("მაღაზიის ანგარიში ჯერ არ დაკავშირებულა.")
+        s.pending = None
+        if not approved:
+            return "კარგი, შეკვეთას არ ვაგრძელებ. თუ გსურთ, სხვა ვარიანტსაც მოვძებნი."
+        product = await self._get_product(s, mid, sku)
+        if not self._catalog_candidate(s, mid, product):
+            return "ანგარიში დაკავშირებულია, მაგრამ შერჩეული ნივთი აღარ არის ხელმისაწვდომი."
+        s.ui_note = (f"[UI] მომხმარებელმა აირჩია ნივთი (merchant_id={mid}, sku={sku}) და მაღაზიის ანგარიში დააკავშირა. "
+                     "ჯერ მხოლოდ საჭირო შეკვეთის დეტალები ჰკითხე; არაფერი შეუკვეთო დასტურამდე.")
+        return await self.send(s, "გავაგრძელოთ ამ ნივთით.")
 
     async def approve_intent(self, s: Session, approve: bool) -> str:
         """UI: მომხმარებელმა Intent-ის ბარათზე „ვადასტურებ" ან „არა" დააჭირა."""
@@ -668,6 +723,8 @@ class ShoppingAgent:
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
+                if s.pending["kind"] == "store_connection":
+                    return PENDING_TEXT["store_connection"]
                 public = _customer_reply(text) if jury_mode() else text.strip()
                 return public or PENDING_TEXT.get(s.pending["kind"]) or "გაგრძელებისთვის თქვენი დასტური მჭირდება."
         return finish(text if search_outcomes else text or "ნაბიჯების ლიმიტი ამოიწურა.")
@@ -748,6 +805,12 @@ class ShoppingAgent:
             return await self._get_order_options(s)
         if name == "get_invoice":
             return await self._get_invoice(s)
+        if name == "request_store_connection":
+            user_turns = sum(m.get("role") == "user" and isinstance(m.get("content"), str)
+                             and not m["content"].startswith("[UI]") for m in s.messages)
+            if user_turns < 2:
+                raise ToolError("ჯერ აჩვენე ნივთი და მომხმარებლის არჩევანს დაელოდე; ანგარიშს წინასწარ ნუ მოითხოვ.")
+            return self._store_connection(s, a["merchant_id"], a["sku"])
         if name == "discover_stores":
             return self._discover(s)
         if name == "offer_saved_address":
@@ -940,7 +1003,7 @@ class ShoppingAgent:
             "allowed_merchants": [m for m in trusted if method in payment_methods(m)],
         }
         if not trusted and jury_mode():
-            raise ToolError("ყიდვისთვის „ყველაფრის“ ანგარიში უნდა იყოს დაკავშირებული. შედარება ანგარიშის გარეშეც შეიძლება.")
+            raise ToolError("მომხმარებლის მიერ არჩეულ და შემოწმებულ ნივთზე გამოიყენე request_store_connection. წინასწარ ნუ მოითხოვ ანგარიშს.")
         if not trusted:
             raise ToolError("მომხმარებელს სანდო მაღაზია არ აქვს. შესთავაზე suggest_store-ით ან სთხოვე, დაამატოს.")
         if not constraints["allowed_merchants"]:
@@ -991,7 +1054,7 @@ class ShoppingAgent:
         if login:
             out["needs_login"] = [ref(m) for m in login]
             out["note"] += (" needs_login: სანდოა, მაგრამ ყიდვას მომხმარებლის ანგარიში სჭირდება ამ მაღაზიაში. "
-                            "უთხარი, რომ დარეგისტრირდეს მაღაზიის საიტზე და „ანგარიშის“ გვერდზე დააკავშიროს.")
+                            "მხოლოდ ნივთის ჩვენებისა და მომხმარებლის არჩევის შემდეგ გამოიყენე request_store_connection.")
         return out
 
     def _suggest_store(self, s: Session, a: dict) -> dict:

@@ -231,7 +231,7 @@ def test_link_stores_only_encrypted_token(store, nino, monkeypatch, tmp_path):
     assert TestClient(store).get("/api/auth/me", headers={"Cookie": f"store_session={token}"}).json()["user"] is None
 
 
-def test_account_page_links_store(store, nino, monkeypatch):
+def test_account_page_only_manages_existing_links(store, nino, monkeypatch):
     store_user(store)
     monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
     at = AppTest.from_file(APP, default_timeout=60)
@@ -239,12 +239,26 @@ def test_account_page_links_store(store, nino, monkeypatch):
     at.run()
     at.switch_page("pages/account.py").run()
     assert not at.exception
-    at.text_input(key="sid_store_main").input("nino@shop.ge")
-    at.text_input(key="spw_store_main").input(STORE_PASSWORD)
-    at.button(key="slink_submit_store_main").click().run()
-    assert not at.exception and "sunlink_store_main" in {b.key for b in at.button}
+    assert "slink_submit_store_main" not in {b.key for b in at.button}
+    store_accounts.link(nino.id, "store_main", "nino@shop.ge", STORE_PASSWORD)
+    at.run()
     at.button(key="sunlink_store_main").click().run()
     assert store_accounts.for_user(nino.id) == []
+
+
+def test_validate_existing_store_login_and_unlink_without_logging_user_out(store, nino, monkeypatch):
+    customer = store_user(store)
+    token = customer.cookies["store_session"]
+    monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
+    with pytest.raises(store_accounts.StoreAccountError):
+        store_accounts.connect_browser_session(nino.id, "store_main", "example.invalid:8501", token)
+    with pytest.raises(store_accounts.StoreAccountError):
+        store_accounts.connect_browser_session(nino.id, "store_main", "127.0.0.1:8501", "invalid")
+    assert store_accounts.for_user(nino.id) == []
+    store_accounts.connect_browser_session(nino.id, "store_main", "127.0.0.1:8501", token)
+    assert store_accounts.tokens(nino.id)["store_main"] == token
+    assert store_accounts.unlink(nino.id, "store_main")
+    assert customer.get("/api/auth/me").json()["user"] is not None
 
 
 # ---------- თანხის დაბრუნება (მაღაზიის წესებით) ----------

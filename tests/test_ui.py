@@ -139,6 +139,32 @@ def test_quick_thermos_search_uses_real_catalog_read_path_only(monkeypatch):
     guard.pay.assert_not_called()
 
 
+def test_quick_offer_opens_store_login_only_after_selection(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    row = {"sku": "MS-3", "title_ka": "თერმოსი", "price": {"currency": "GEL", "amount_minor": 3500}}
+
+    async def catalog(mid, tool, args):
+        return row if tool == "get_product" else [row]
+
+    at.session_state["agent"] = ShoppingAgent(
+        guard, SimpleNamespace(ids=["store_main"], call=catalog), llm=Mock())
+    at.button(key="example").click().run()
+    assert "store_connect_current" not in keys(at)
+    at.button(key="choose_offer_store_main_MS-3").click().run()
+    assert not at.exception and "store_connect_current" in keys(at)
+    assert at.session_state["session"].pending["kind"] == "store_connection"
+    assert not any("პაროლი" in field.label for field in at.text_input)
+    s = history.load_session(history.dump_session(at.session_state["session"]))
+    assert s.pending["sku"] == "MS-3"
+    at.button(key="store_connect_cancel").click().run()
+    assert not at.exception and at.session_state["session"].pending is None
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+
+
 def test_full_flow_with_ask_human():
     at = app_with("გადახდა დასრულდა, ქურთუკი 9 დეკემბერს მოვა.", INTENT_TIGHT)
     at.chat_input[0].set_value("შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250 ₾-მდე").run()

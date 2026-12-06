@@ -8,8 +8,10 @@
 ცხრილი: store_accounts (ui/db.py).
 """
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -87,13 +89,48 @@ def link(user_id: str, merchant_id: str, identifier: str, password: str) -> Link
         raise StoreAccountError("მაღაზიაში შესვლა ვერ მოხერხდა.")
     name = (r.json().get("user") or {}).get("name") or ""
     label = f"{name} · {_mask(identifier)}" if name else _mask(identifier)
+    return _save(user_id, merchant_id, token, label, browser_link=False)
+
+
+def _save(user_id: str, merchant_id: str, token: str, label: str, *, browser_link: bool) -> Linked:
     now = db.now()
     with db.connect() as conn:
-        conn.execute("INSERT INTO store_accounts (user_id, merchant_id, token_enc, label, linked_at) "
-                     "VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, merchant_id) DO UPDATE SET "
-                     "token_enc = excluded.token_enc, label = excluded.label, linked_at = excluded.linked_at",
-                     (user_id, merchant_id, _fernet().encrypt(token.encode()).decode(), label, now))
+        conn.execute("INSERT INTO store_accounts (user_id, merchant_id, token_enc, label, linked_at, browser_link) "
+                     "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, merchant_id) DO UPDATE SET "
+                     "token_enc = excluded.token_enc, label = excluded.label, linked_at = excluded.linked_at, "
+                     "browser_link = excluded.browser_link",
+                     (user_id, merchant_id, _fernet().encrypt(token.encode()).decode(), label, now, int(browser_link)))
     return Linked(merchant_id, merchant_name(merchant_id), label, now)
+
+
+def merchant_login_url(merchant_id: str) -> str:
+    return site_url(merchant_id).rstrip("/") + "/account.html"
+
+
+def connect_browser_session(user_id: str, merchant_id: str, host: str, token: str | None) -> Linked:
+    """After explicit consent, verify the merchant's existing same-host local login."""
+    if merchant_id not in account_stores():
+        raise StoreAccountError("ამ მაღაზიასთან ანგარიშის დაკავშირება არ არის საჭირო.")
+    target = urlsplit(site_url(merchant_id))
+    try:
+        browser_host = urlsplit("//" + host).hostname
+    except ValueError:
+        browser_host = None
+    if target.hostname not in {"127.0.0.1", "localhost"} or browser_host != target.hostname:
+        raise StoreAccountError("მაღაზია და Agent Guard ერთი ადგილობრივი მისამართიდან გახსენით.")
+    if not token or not re.fullmatch(r"[A-Za-z0-9_-]{20,256}", token):
+        raise StoreAccountError("ჯერ შედით მაღაზიის საიტზე. შემდეგ დაბრუნდით და განაახლეთ ეს გვერდი.")
+    try:
+        with site_client(merchant_id) as client:
+            response = client.get("/api/auth/me", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
+            response.raise_for_status()
+            account = response.json().get("user")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        raise StoreAccountError("მაღაზიამ შესვლა ვერ დაადასტურა. სცადეთ ცოტა ხანში.") from None
+    if not isinstance(account, dict):
+        raise StoreAccountError("მაღაზიაში შესვლა ვერ დადასტურდა. შედით ხელახლა და განაახლეთ ეს გვერდი.")
+    # Do not persist the merchant's other profile data or last delivery address.
+    return _save(user_id, merchant_id, token, str(account.get("name") or "მაღაზიის ანგარიში"), browser_link=True)
 
 
 def for_user(user_id: str) -> list[Linked]:
@@ -120,7 +157,10 @@ def tokens(user_id: str) -> dict[str, str]:
 
 def unlink(user_id: str, merchant_id: str) -> bool:
     """კავშირის გაწყვეტა: მაღაზიის სესიაც იხურება (თუ მაღაზია პასუხობს) და ტოკენი იშლება."""
-    token = tokens(user_id).get(merchant_id)
+    with db.connect() as conn:
+        row = conn.execute("SELECT browser_link FROM store_accounts WHERE user_id = ? AND merchant_id = ?",
+                           (user_id, merchant_id)).fetchone()
+    token = tokens(user_id).get(merchant_id) if row is not None and not row["browser_link"] else None
     if token:
         try:
             with site_client(merchant_id) as c:

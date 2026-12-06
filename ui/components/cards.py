@@ -12,6 +12,7 @@ from ui import payment_methods, stores
 from ui.components.address import address_card, can_change, change_panel
 from ui.components.card_form import card_form
 from ui.components.icons import icon
+from ui.components.store_link import connection_card
 from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
 from ui.state import act, last_cart, paid, require_user
@@ -278,11 +279,19 @@ def action_cards(agent, s: Session) -> None:
     if paid(s):
         done_card(agent, s)
     p = s.pending
+    if agent is not None and not p:
+        for mid, sku in s.quick_offer_keys:
+            product = s.products.get((mid, sku), {})
+            if st.button(f"არჩევა: {product.get('title_ka', sku)}", key=f"choose_offer_{mid}_{sku}",
+                         icon=":material/arrow_forward:"):
+                act(agent.select_quick_offer, mid, sku)
     if not p or agent is None:
         if agent is not None and can_change(s):
             change_panel(agent, s)
         return
-    if p["kind"] == "store":
+    if p["kind"] == "store_connection":
+        connection_card(agent, p)
+    elif p["kind"] == "store":
         store_card(agent, p)
     elif p["kind"] == "address":
         address_card(agent, p)

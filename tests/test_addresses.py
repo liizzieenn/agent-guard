@@ -263,3 +263,12 @@ def test_store_question_blocks_address_change():
     s = Session(intent={"id": "im_x", "state": {"status": "pending_user"}}, pending={"kind": "store"})
     with pytest.raises(ToolError, match="ღია შეკითხვას"):
         run(agent([]).change_address(s, WORK))
+
+
+def test_optional_pin_link_is_bounded_and_only_contains_coordinates():
+    from ui.components.location_pin import pin_url
+
+    assert pin_url({"lat": 41.7151, "lng": 44.8271}).endswith("#map=18/41.71510/44.82710")
+    assert not pin_url({"lat": 91, "lng": 44})
+    assert not pin_url({"lat": 41, "lng": float("nan")})
+    assert not pin_url({"lat": "41", "lng": 44})
