@@ -26,4 +26,8 @@ input:focus, select:focus, button:focus-visible { outline:2px solid var(--accent
 .market th { color:var(--mute); font-weight:500; font-size:.85rem; }
 .market tr { cursor:pointer; } .market tbody tr:hover { background:#1a2340; }
 .up { color:var(--up); } .down { color:var(--down); }
+.orders { list-style:none; padding:0; margin:0; display:grid; gap:8px; font-size:.9rem; }
+.orders li { border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+.orders a { color:var(--accent); }
+.hold { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); color:var(--ink); }
 .foot { text-align:center; padding:10px 20px 30px; }

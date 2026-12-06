@@ -185,3 +185,12 @@ def test_demo_payer_is_opt_in_and_requires_exact_configured_signer(demo, monkeyp
     assert err.value.code == "DEVNET_PAYER_MISSING"
     monkeypatch.setenv("PAYMENT_MODE", "sandbox")
     assert ready_demo_payer() is None
+
+
+
+def test_localhost_alias_normalizes_without_enabling_another_port(monkeypatch):
+    from common.merchants import site_url
+    monkeypatch.setenv("MY_STORE_URL", "http://localhost:8000/")
+    assert site_url("store_main") == "http://127.0.0.1:8000"
+    monkeypatch.setenv("MY_STORE_URL", "http://localhost:8010")
+    assert site_url("store_main") == "http://localhost:8010"

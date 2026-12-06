@@ -1,5 +1,7 @@
 # Agent Guard
 
+> **DON’T TOUCH · Demo snapshot.** Use the `dont-touch` branch for reproduction. Make further changes on a separate branch.
+
 **Delegate the shopping. Keep control of the spending.**
 
 Agent Guard is a Georgian-language shopping agent that finds products, prepares an order, and can complete a test purchase **only within the terms its user has approved**. Claude interprets the request. A separate service, the Agent Firewall, decides whether the actual checkout is permitted. The model cannot raise the spending limit or mark an order paid by saying so.
@@ -124,12 +126,12 @@ flowchart LR
 ### Standard local checkout (card on the Flitt sandbox)
 
 ```bash
-git clone https://github.com/liizzieenn/agent-guard.git
+git clone --branch dont-touch --single-branch https://github.com/liizzieenn/agent-guard.git
 cd agent-guard
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-cp .env.example .env
+python scripts/prepare_demo.py --devnet  # omit --devnet for a card-only demo
 
 export AGENT_GUARD_JURY_MODE=1 MY_STORE_URL=http://127.0.0.1:8000
 export PAYMENT_MODE=mock STORE_PAYMENT_MODE=flitt   # offline: STORE_PAYMENT_MODE=mock
@@ -138,9 +140,9 @@ bash scripts/run_all.sh
 
 Choose **card** at checkout and select the saved demo card, or use **4444 5555 1111 6666**, expiry **12/30**, and CVC **123**. These are test values (**4000 0000 0000 0002** is declined). With `flitt` the store charges Flitt's public test merchant: no keys needed, internet access to `pay.flitt.com` is. If the venue has no internet, start with `STORE_PAYMENT_MODE=mock`; the same cards work on the store's offline mock bank.
 
-For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignored `.env` before starting. Open **http://127.0.0.1:8501/** for Agent Guard and **http://127.0.0.1:8000/** for the Yvelaferi test store. Register test accounts as needed and link the store from checkout when prompted. Use **Ctrl+C** to stop the launcher.
+The setup creates a fresh local storefront recipient for Devnet without making a payment or requesting an airdrop. It does not share the original developer’s wallet or saved accounts. For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignored `.env` before starting. Open **http://127.0.0.1:8501/** for Agent Guard and **http://127.0.0.1:8000/** for the Yvelaferi test store. Register test accounts as needed and link the store from checkout when prompted. Use **Ctrl+C** to stop the launcher.
 
-On Windows, create the virtual environment with `py -3.11 -m venv .venv`, activate with `& .\.venv\Scripts\Activate.ps1`, install the same requirements, and copy the template with `Copy-Item .env.example .env`. Set the same variables via PowerShell’s `$env:NAME` syntax and run [`.\scripts\run_all.ps1`](scripts/run_all.ps1).
+On Windows, create the virtual environment with `py -3.11 -m venv .venv`, activate with `& .\.venv\Scripts\Activate.ps1`, install the same requirements, and run `python scripts/prepare_demo.py --devnet`. Set the same variables via PowerShell’s `$env:NAME` syntax and run [`.\scripts\run_all.ps1`](scripts/run_all.ps1).
 
 ### All three stores start with Agent Guard
 
@@ -159,7 +161,7 @@ Agent Guard already uses these defaults for catalog search. No separate terminal
 
 Open the **same Agent Guard app** and choose **Solana Devnet** in the order’s payment options on a configured setup. A fresh clone does not enable this payment path or include a funded signer.
 
-For hosts preparing the Devnet demo, keep the configuration from the command above (card on Flitt; Devnet does not depend on the card bank) and the defaults in `.env.example`. Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
+If configuring manually rather than using `prepare_demo.py --devnet`, keep the configuration from the command above (card on Flitt; Devnet does not depend on the card bank) and the defaults in `.env.example`. Enable Devnet in the storefront and set `STORE_SOLANA_CHECKOUT=1`, `STORE_SOLANA_PRIMARY=1`, and `SOLANA_WALLET_STORE_MAIN` to the storefront's public Devnet recipient. Keep both the adapter and storefront on Devnet. See [the payment integration](payment_adapter/store_devnet.py) and [recipients and payment settings](common/merchants.py).
 
 Optionally set `SOLANA_DEMO_PAYER_WALLET` to the public address of a funded test signer held privately in the host’s `SOLANA_KEYS_DIR`. Otherwise, the reviewer can link their public Devnet wallet address and sign in that wallet. Never enter a private key or seed phrase in the app.
 

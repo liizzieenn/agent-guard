@@ -119,7 +119,11 @@ def needs_account(merchant_id: str) -> bool:
 def site_url(merchant_id: str) -> str:
     """ნამდვილი მაღაზიის საიტი (checkout=merchant), მაგ. http://127.0.0.1:8000."""
     m = MERCHANTS.get(merchant_id, {})
-    return env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""
+    url = env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""
+    # Normalize just this known local alias, not arbitrary hosts, ports or URLs.
+    if merchant_id == "store_main" and url == "http://localhost:8000":
+        return "http://127.0.0.1:8000"
+    return url
 
 
 JURY_MERCHANT = "store_main"

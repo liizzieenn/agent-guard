@@ -34,7 +34,7 @@ start_store my-store 8000
 start python -m merchants.my_store
 start_store delivery-app 8012
 start_store crypto-shop 8011
-start python -m streamlit run ui/app.py --server.port 8501 --server.headless true
+start python -m streamlit run ui/app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true
 cat <<'URLS'
 
   აგენტის UI     http://127.0.0.1:8501
