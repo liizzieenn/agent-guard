@@ -11,9 +11,10 @@ from pydantic import BaseModel, Field
 
 from .db import now_iso
 from .invoice import render_order_invoice
+from .solana_pay import explorer_tx, lamports_for, memo_for
 from .deps import current_user, get_db, require_user
 from .membership import delivery_fee, get_store_settings, is_member
-from .orders import (OrderError, cancel_order, create_order, get_order, refresh_pending_payment,
+from .orders import (OrderError, confirm_solana_payment, cancel_order, create_order, get_order, refresh_pending_payment,
                      refund_amount_for_items, serialize_order, start_card_payment)
 from .pricing import PricingError, active_promotions, display_promotion, price_cart, promotion_label
 from .security import normalize_phone
@@ -29,7 +30,7 @@ def serialize_product(db: sqlite3.Connection, product: sqlite3.Row, promotions, 
     return {
         "id": product["id"], "name": product["name"], "category": product["category"],
         "price_minor": product["price_minor"], "description": product["description"],
-        "is_active": bool(product["is_active"]), "images": images,
+        "is_active": bool(product["is_active"]), "images": images, "stock": product["stock"],
         "promotion": display_promotion(promotions, product),
         # არაგამომწერს ვაჩვენებთ, რას მიიღებდა გამოწერით
         "member_promotion": display_promotion(member_promotions, product) if member_promotions else None,
@@ -42,7 +43,10 @@ def list_products(user=Depends(current_user), db: sqlite3.Connection = Depends(g
     promotions = active_promotions(db, member=member)
     teaser = () if member else active_promotions(db, members_only=True)
     products = db.execute("SELECT * FROM products WHERE is_active = 1 ORDER BY id").fetchall()
-    return {"products": [serialize_product(db, p, promotions, teaser) for p in products], "member": member}
+    store = get_store_settings(db)
+    return {"products": [serialize_product(db, p, promotions, teaser) for p in products], "member": member,
+            "delivery_days": store["delivery_days"],
+            "payment_methods": ["cash", "card"] + (["solana"] if store["solana_enabled"] else [])}
 
 
 @router.get("/promotions")
@@ -83,6 +87,7 @@ def _quote(db: sqlite3.Connection, items: List[dict], member: bool) -> dict:
         **_totals(lines, store, member),
         "member": member,
         "free_delivery_from_minor": store["free_delivery_from_minor"],
+        "delivery_days": store["delivery_days"],
         "member_savings_minor": 0,
     }
     if not member and store["subscription_enabled"]:
@@ -122,7 +127,7 @@ class OrderBody(BaseModel):
     items: List[CartItem] = Field(min_length=1, max_length=50)
     contact: Contact
     address: Address
-    payment_method: Literal["cash", "card"]
+    payment_method: Literal["cash", "card", "solana"]
 
 
 def _order_or_404(db: sqlite3.Connection, order_id: int, user: sqlite3.Row) -> sqlite3.Row:
@@ -135,7 +140,22 @@ def _order_or_404(db: sqlite3.Connection, order_id: int, user: sqlite3.Row) -> s
 
 def _order_response(request: Request, db: sqlite3.Connection, order_id: int) -> dict:
     window = request.app.state.settings.refund_window_days
-    return serialize_order(db, get_order(db, order_id), window)
+    order = get_order(db, order_id)
+    data = serialize_order(db, order, window)
+    if order["payment_method"] == "solana":
+        data["solana"] = _solana_details(request, db, order)
+    return data
+
+
+def _solana_details(request: Request, db: sqlite3.Connection, order: sqlite3.Row) -> dict:
+    """რას და სად გადაიხდის მყიდველი (devnet). გადახდის შემდეგ: ტრანზაქციის ბმული."""
+    rate = get_store_settings(db)["solana_lamports_per_gel"]
+    paid = db.execute("SELECT pay_id FROM payments WHERE order_id = ? AND provider = 'solana' ORDER BY id DESC LIMIT 1",
+                      (order["id"],)).fetchone()
+    return {"network": "devnet", "wallet": request.app.state.solana.address,
+            "lamports": lamports_for(order["total_minor"], rate), "memo": memo_for(order["number"]),
+            "signature": paid["pay_id"] if paid else None,
+            "explorer_url": explorer_tx(paid["pay_id"]) if paid else None}
 
 
 @router.post("/orders", status_code=201)
@@ -144,6 +164,8 @@ def place_order(body: OrderBody, request: Request, user=Depends(require_user), d
     if phone is None:
         raise HTTPException(422, "ტელეფონის ნომერი არასწორია. საქართველოს მობილური: 9 ციფრი, იწყება 5-ით.")
     member = is_member(db, user["id"])
+    if body.payment_method == "solana" and not get_store_settings(db)["solana_enabled"]:
+        raise HTTPException(409, "Solana-თი გადახდა ამ მაღაზიაში ჩართული არ არის.")
     try:
         lines = price_cart(db, [item.model_dump() for item in body.items], member=member)
     except PricingError as exc:
@@ -153,9 +175,12 @@ def place_order(body: OrderBody, request: Request, user=Depends(require_user), d
     address = body.address.model_dump()
     for key in ("city", "street", "house_number", "details", "door_code"):
         address[key] = address[key].strip()
-    order_id = create_order(db, user_id=user["id"], lines=lines, payment_method=body.payment_method,
-                            contact={"name": body.contact.name.strip(), "phone": phone}, address=address,
-                            delivery_fee_minor=fee, member=member)
+    try:
+        order_id = create_order(db, user_id=user["id"], lines=lines, payment_method=body.payment_method,
+                                contact={"name": body.contact.name.strip(), "phone": phone}, address=address,
+                                delivery_fee_minor=fee, member=member)
+    except OrderError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
 
     payment_url = None
     if body.payment_method == "card":
@@ -209,7 +234,36 @@ def cancel_my_order(order_id: int, request: Request, user=Depends(require_user),
     if order["user_id"] != user["id"]:
         raise HTTPException(404, "შეკვეთა ვერ მოიძებნა.")
     try:
-        cancel_order(db, request.app.state.payment_provider, order, by_admin=False)
+        cancel_order(db, request.app.state.payment_provider, order, by_admin=False, solana=request.app.state.solana)
+    except OrderError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    return {"order": _order_response(request, db, order_id)}
+
+
+@router.get("/solana")
+def solana_info(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    """Solana devnet: ჩართულია თუ არა, მაღაზიის საფულე და დემოს კურსი (lamports ერთ ლარზე)."""
+    store = get_store_settings(db)
+    if not store["solana_enabled"]:
+        return {"enabled": False}
+    return {"enabled": True, "network": "devnet", "wallet": request.app.state.solana.address,
+            "lamports_per_gel": store["solana_lamports_per_gel"]}
+
+
+class SolanaPayBody(BaseModel):
+    signature: str = Field(min_length=40, max_length=100)
+
+
+@router.post("/orders/{order_id}/solana")
+def pay_with_solana(order_id: int, body: SolanaPayBody, request: Request, user=Depends(require_user),
+                    db: sqlite3.Connection = Depends(get_db)):
+    """მყიდველმა devnet-ზე გადაიხადა: მაღაზია ტრანზაქციას ქსელში ამოწმებს და შეკვეთას გადახდილად ნიშნავს."""
+    order = _order_or_404(db, order_id, user)
+    if order["user_id"] != user["id"]:
+        raise HTTPException(404, "შეკვეთა ვერ მოიძებნა.")
+    try:
+        confirm_solana_payment(db, request.app.state.solana, order, body.signature,
+                               get_store_settings(db)["solana_lamports_per_gel"])
     except OrderError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
     return {"order": _order_response(request, db, order_id)}

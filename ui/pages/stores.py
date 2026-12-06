@@ -5,6 +5,7 @@
 """
 import streamlit as st
 
+from common.merchants import MERCHANTS, checkout_allowed, jury_mode
 from ui import stores
 from ui.components.frame import frame
 from ui.components.header import page_header
@@ -19,18 +20,26 @@ def _toggle(user_id: str, store_id: str) -> None:
 
 
 def store_row(user_id: str, s: stores.Store) -> None:
-    status = (pill("აგენტი ყიდულობს", "ok") if s.status == "active" and s.trusted
+    status = (pill("მხოლოდ შედარება", "info") if jury_mode() and not checkout_allowed(s.id)
+              else pill("შეკვეთისთვის", "ok") if jury_mode()
+              else pill("აგენტი ყიდულობს", "ok") if s.status == "active" and s.trusted
               else pill("ინტეგრაცია მოლოდინში", "warn") if s.status == "pending"
               else pill("არ არის სანდო", "info"))
     origin = "თქვენ დაამატეთ" if s.mine else "ინტეგრირებული მაღაზია"
     with st.container(key=f"srow_{s.id}"):
-        text, trust, drop = st.columns([5, 1.6, 1.2], vertical_alignment="center")
+        text, trust, drop = st.columns([5, 1.6, 1.3], vertical_alignment="center")
         text.markdown(f'<div class="ag-store"><b>{esc(s.name_ka)}</b><span><code>{esc(s.website)}</code>'
                       f'{status}<em>{origin}</em></span></div>', unsafe_allow_html=True)
-        trust.toggle("სანდოა", value=s.trusted, key=f"trust_{s.id}", on_change=_toggle, args=(user_id, s.id))
-        if s.mine and drop.button("წაშლა", key=f"drop_{s.id}", icon=":material/delete:", width="stretch"):
-            stores.remove(user_id, s.id)
-            st.rerun()
+        if not jury_mode():
+            trust.toggle("სანდოა", value=s.trusted, key=f"trust_{s.id}", on_change=_toggle, args=(user_id, s.id))
+        if stores.can_remove_from_list(s.id):
+            if drop.button("წაშლა", key=f"drop_{s.id}", icon=":material/delete:", width="stretch",
+                           help="ამოიღე შენი სიიდან. ნებისმიერ დროს შეგიძლია აღდგენა."):
+                if stores.remove_from_list(user_id, s.id):
+                    st.session_state[FLASH] = f"„{s.name_ka}“ შენი სიიდან ამოღებულია."
+                st.rerun()
+        elif jury_mode():
+            drop.caption("ძირითადი მაღაზია")
 
 
 def add_form(user_id: str) -> None:
@@ -55,11 +64,26 @@ def add_form(user_id: str) -> None:
 frame()
 me = require_user()
 page_header("store", "მაღაზიები",
-            "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
+            "აქ შეგიძლია მართო მაღაზიები, რომლებსაც ძიებისას ვამოწმებთ." if jury_mode()
+            else "აგენტი ყიდულობს მხოლოდ თქვენს სანდო მაღაზიებში. სხვა მაღაზიას თუ იპოვის, ჯერ გკითხავთ.")
 if flash := st.session_state.pop(FLASH, None):
     st.success(flash)
 md('<div class="ag-note">სანდო მაღაზიები ხელმოწერილ მიზანში იწერება. Firewall გადახდას დაბლოკავს, თუ კალათა '
    'სხვა მაღაზიიდანაა. ცვლილება შემდეგ მიზანზე მოქმედებს, უკვე დადასტურებულს არ ცვლის.</div>')
-for row in stores.for_user(me.id):
+visible = [row for row in stores.for_user(me.id) if not jury_mode() or row.id in MERCHANTS]
+if not visible:
+    st.caption("სიაში მაღაზიები აღარ არის. შეგიძლია ამოღებული მაღაზიის აღდგენა.")
+for row in visible:
     store_row(me.id, row)
-add_form(me.id)
+removed = [row for row in stores.for_user(me.id, removed=True) if not jury_mode() or row.id in MERCHANTS]
+if removed:
+    with st.expander(f"სიიდან ამოღებული ({len(removed)})"):
+        for row in removed:
+            info, action = st.columns([5, 2], vertical_alignment="center")
+            info.write(row.name_ka)
+            if action.button("აღდგენა", key=f"restore_{row.id}", icon=":material/undo:", width="stretch"):
+                stores.restore_to_list(me.id, row.id)
+                st.session_state[FLASH] = f"„{row.name_ka}“ სიაში დაბრუნდა."
+                st.rerun()
+if not jury_mode():
+    add_form(me.id)

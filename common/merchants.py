@@ -13,12 +13,15 @@ store_main („ყველაფერი", ანრის my-store/) ნა�
   needs_account=True    მომხმარებელს ამ მაღაზიაში თავისი ანგარიში უნდა ჰქონდეს დაკავშირებული (ui/store_accounts.py)
   site_env              მაღაზიის საიტის მისამართი; MCP connector (merchants/my_store.py) მის API-ს მიმართავს
 """
+from urllib.parse import urlsplit
+
 from common.config import env
 
 # გადახდის გზები: card_prepaid (ბარათით წინასწარ, TBC), card_on_delivery (ბარათით კურიერთან),
 # cash_on_delivery (ნაღდით კურიერთან). თითო მაღაზიას განსხვავებული ნაკრები აქვს, რომ ფილტრი დემოზე ჩანდეს.
 PAYMENT_METHODS_KA = {
     "card_prepaid": "ბარათით წინასწარ",
+    "solana_devnet": "Solana Devnet (საცდელი SOL)",
     "card_on_delivery": "ბარათით კურიერთან",
     "cash_on_delivery": "ნაღდით კურიერთან",
 }
@@ -37,7 +40,8 @@ MERCHANTS: dict[str, dict] = {
                    "url_env": "STORE_MAIN_MCP_URL", "default_trusted": True,
                    "payment_methods": ["card_prepaid", "cash_on_delivery"],
                    "checkout": "merchant", "needs_account": True,
-                   "site_env": "MY_STORE_URL", "site_url": "http://127.0.0.1:8000"},
+                   "site_env": "MY_STORE_URL", "site_url": "http://127.0.0.1:8000",
+                   "invoice_path": "/api/orders/{order_id}/invoice", "order_path": "/api/orders/{order_id}"},
 }
 
 
@@ -49,8 +53,17 @@ def merchant_website(merchant_id: str) -> str:
     return MERCHANTS.get(merchant_id, {}).get("website", "")
 
 
+def solana_store_demo_enabled() -> bool:
+    """Only the isolated local storefront can opt into this devnet rail."""
+    return (env("STORE_SOLANA_CHECKOUT", "0") == "1"
+            and site_url("store_main") == "http://localhost:8800"
+            and env("TBC_MODE", "") == "mock"
+            and bool(env("SOLANA_WALLET_STORE_MAIN", "").strip()))
+
+
 def payment_methods(merchant_id: str) -> list[str]:
-    return list(MERCHANTS.get(merchant_id, {}).get("payment_methods", []))
+    base = list(MERCHANTS.get(merchant_id, {}).get("payment_methods", []))
+    return base + ["solana_devnet"] if merchant_id == "store_main" and solana_store_demo_enabled() else base
 
 
 def payee_account(merchant_id: str) -> str | None:
@@ -64,7 +77,7 @@ def solana_wallet(merchant_id: str) -> str | None:
     წყარო: SOLANA_WALLET_STORE_A და ა.შ. .env-ში, ან .solana/keys/store_a.json (python -m payment_adapter.solana_setup).
     checkout="merchant" მაღაზიას (საკუთარი ბანკი) devnet საფულე არ აქვს."""
     m = MERCHANTS.get(merchant_id)
-    if not m or m.get("checkout") == "merchant":
+    if not m or (m.get("checkout") == "merchant" and not (merchant_id == "store_main" and solana_store_demo_enabled())):
         return None
     try:
         from common.solana import wallet_address
@@ -90,3 +103,32 @@ def site_url(merchant_id: str) -> str:
     """ნამდვილი მაღაზიის საიტი (checkout=merchant), მაგ. http://127.0.0.1:8000."""
     m = MERCHANTS.get(merchant_id, {})
     return env(m["site_env"], m["site_url"]).rstrip("/") if m.get("site_env") else ""
+
+
+JURY_MERCHANT = "store_main"
+JURY_CHECKOUT_MESSAGE = "ამ შეთავაზების შეკვეთა აქედან შეუძლებელია; მისი ნახვა მხოლოდ შედარებისთვის შეგიძლიათ."
+
+
+def jury_mode() -> bool:
+    return env("AGENT_GUARD_JURY_MODE", "0") != "0"
+
+
+def checkout_allowed(merchant_id: str) -> bool:
+    if not jury_mode():
+        return True
+    if merchant_id != JURY_MERCHANT:
+        return False
+    try:
+        target = urlsplit(site_url(merchant_id))
+        return (target.scheme in {"http", "https"} and target.hostname in {"127.0.0.1", "::1", "localhost"}
+                and target.username is None and target.password is None)
+    except ValueError:
+        return False
+
+
+def order_endpoint(merchant_id: str, capability: str, order_id: int) -> str | None:
+    """Explicit registered capabilities only: never guess an endpoint or use a product-supplied URL."""
+    if capability not in {"invoice_path", "order_path"} or type(order_id) is not int or order_id < 1:
+        return None
+    pattern = MERCHANTS.get(merchant_id, {}).get(capability)
+    return pattern.format(order_id=order_id) if isinstance(pattern, str) else None

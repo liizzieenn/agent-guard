@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS products (
     price_minor INTEGER NOT NULL CHECK (price_minor > 0),
     description TEXT NOT NULL DEFAULT '',
     is_active   INTEGER NOT NULL DEFAULT 1,
+    stock       INTEGER CHECK (stock IS NULL OR stock >= 0),  -- NULL = მარაგი არ აღირიცხება
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
@@ -74,7 +76,7 @@ CREATE TABLE IF NOT EXISTS orders (
     number          INTEGER NOT NULL UNIQUE,
     user_id         INTEGER NOT NULL REFERENCES users(id),
     status          TEXT NOT NULL,
-    payment_method  TEXT NOT NULL CHECK (payment_method IN ('cash', 'card')),
+    payment_method  TEXT NOT NULL CHECK (payment_method IN ('cash', 'card', 'solana')),
     payment_status  TEXT NOT NULL,
     subtotal_minor  INTEGER NOT NULL,
     discount_minor  INTEGER NOT NULL DEFAULT 0,
@@ -188,6 +190,9 @@ MIGRATIONS = [
     ("promotions", "members_only", "INTEGER NOT NULL DEFAULT 0"),
     ("orders", "delivery_fee_minor", "INTEGER NOT NULL DEFAULT 0"),
     ("orders", "member_order", "INTEGER NOT NULL DEFAULT 0"),
+    ("payments", "payer", "TEXT"),          # Solana: გადამხდელის საფულე (დაბრუნება აქ მიდის)
+    ("payments", "lamports", "INTEGER"),    # Solana: გადახდილი lamports
+    ("products", "stock", "INTEGER"),       # მარაგი ცალებში; NULL = არ აღირიცხება (შეუზღუდავი)
 ]
 
 DEFAULT_SETTINGS = {
@@ -195,6 +200,9 @@ DEFAULT_SETTINGS = {
     "free_delivery_from_minor": "0",      # 0 = ყველასთვის უფასო მიტანის ზღვარი გამორთულია
     "subscription_enabled": "1",
     "subscription_price_minor": "999",    # 9.99 ₾ / თვე
+    "delivery_days": "2",
+    "solana_enabled": "0",                # Solana devnet-ით გადახდა (სატესტო ქსელი)
+    "solana_lamports_per_gel": "100000",  # დემოს კურსი: 100 000 lamports = 0.0001 SOL ერთ ლარზე                 # მიტანის ვადა დღეებში (აგენტიც და მყიდველიც ხედავს)
     "seller_name": "ყველაფერი",           # ინვოისზე გამყიდველის სახელი (ადმინიდან იცვლება)
 }
 
@@ -205,7 +213,7 @@ SEED_PRODUCTS = [
     ("ჰაკათონის ჰუდი", "ტანსაცმელი", 8500,
      "შავი ჰუდი ლურჯ-მწვანე წარწერით I prompt therefore, I am. ახალია, ცელოფანშია შეფუთული.",
      ["images/products/hoodie-1.jpg", "images/products/hoodie-2.jpg", "images/products/hoodie-3.jpg"]),
-    ("ტერმოსი", "აქსესუარები", 3500,
+    ("თერმოსი", "აქსესუარები", 3500,
      "შავი მეტალის ბოთლი კარაბინით. აქვს UG-ის ლოგო და თბილისის ფერადი ილუსტრაცია.",
      ["images/products/thermos-1.jpg"]),
     ("ჩანთა", "აქსესუარები", 2000,
@@ -248,6 +256,32 @@ class transaction:
         self.conn.execute("ROLLBACK" if exc_type else "COMMIT")
 
 
+def _widen_payment_methods(conn: sqlite3.Connection) -> None:
+    """ძველ ბაზაში orders.payment_method მხოლოდ cash/card-ს უშვებდა. SQLite-ში CHECK-ის შეცვლა ცხრილის
+    ხელახლა აწყობით ხდება (SQLite-ის დოკუმენტაციის 12-ნაბიჯიანი წესით): მონაცემები სრულად გადადის."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").fetchone()
+    if not row or "'solana'" in row["sql"]:
+        return
+    create = re.search(r"CREATE TABLE IF NOT EXISTS orders \(.*?\n\);", SCHEMA, re.S).group(0)
+    columns = ", ".join(r["name"] for r in conn.execute("PRAGMA table_info(orders)"))
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(create.replace("IF NOT EXISTS orders", "orders_new"))
+        conn.execute(f"INSERT INTO orders_new ({columns}) SELECT {columns} FROM orders")
+        conn.execute("DROP TABLE orders")
+        conn.execute("ALTER TABLE orders_new RENAME TO orders")
+        conn.execute("CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id)")
+        if conn.execute("PRAGMA foreign_key_check").fetchall():
+            raise sqlite3.IntegrityError("foreign key check failed while widening orders.payment_method")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db(path: Path) -> None:
     conn = connect(path)
     try:
@@ -256,6 +290,8 @@ def init_db(path: Path) -> None:
             columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
             if column not in columns:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        _widen_payment_methods(conn)
+        conn.execute("UPDATE products SET name = 'თერმოსი' WHERE name = 'ტერმოსი'")  # ძველი ბაზის შეცდომა
         conn.executemany("INSERT OR IGNORE INTO store_settings (key, value) VALUES (?, ?)",
                          list(DEFAULT_SETTINGS.items()))
         if conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:

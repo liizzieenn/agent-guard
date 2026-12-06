@@ -189,7 +189,8 @@ def logged_in(nino: auth.User, script: list) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["agent"] = agent(script)
     at.session_state["user"] = nino
-    return at.run()
+    at.run()
+    return at.switch_page("pages/agent.py").run()
 
 
 def keys(at: AppTest) -> set:
@@ -223,3 +224,38 @@ def test_stores_page_toggle_and_add(nino):
     at.text_input(key="store_site").input("ცუდი მისამართი")
     at.button(key="store_add").click().run()
     assert at.error and "არასწორია" in at.error[0].value
+
+
+def test_remove_from_list_is_personal_reversible_and_separate_from_trust(nino):
+    lizi = auth.register("ლიზი", "lizi@example.ge", PASSWORD)
+    assert stores.remove_from_list(nino.id, "store_a")
+    assert "store_a" not in ids(nino) and "store_a" not in stores.trusted_ids(nino.id)
+    assert "store_a" in stores.trusted_ids(lizi.id)
+    assert stores.removed_ids(nino.id) == {"store_a"}
+    assert not stores.restore_to_list(lizi.id, "store_a")
+    assert stores.restore_to_list(nino.id, "store_a") and "store_a" in stores.trusted_ids(nino.id)
+    stores.set_trusted(nino.id, "store_a", False)
+    assert stores.remove_from_list(nino.id, "store_a") and stores.restore_to_list(nino.id, "store_a")
+    assert "store_a" in ids(nino) and "store_a" not in stores.trusted_ids(nino.id)
+
+
+def test_only_jury_checkout_store_cannot_be_removed(nino, monkeypatch):
+    assert stores.remove_from_list(nino.id, "store_main")
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    assert "store_main" in ids(nino)
+    assert not stores.remove_from_list(nino.id, "store_main")
+    assert stores.remove_from_list(nino.id, "store_b")
+    assert stores.removed_ids(nino.id) == {"store_b"}
+
+
+def test_stores_page_remove_and_restore(nino):
+    at = logged_in(nino, [])
+    at.switch_page("pages/stores.py").run()
+    at.button(key="drop_store_a").click().run()
+    assert not at.exception
+    assert "trust_store_a" not in {t.key for t in at.toggle}
+    assert "restore_store_a" in keys(at)
+    assert "store_a" not in stores.trusted_ids(nino.id)
+    at.button(key="restore_store_a").click().run()
+    assert not at.exception and at.toggle(key="trust_store_a").value
+    assert "restore_store_a" not in keys(at)

@@ -8,6 +8,7 @@ async function loadMembership() {
       api("/api/admin/settings"), api("/api/admin/subscriptions"),
     ]);
     fillSettingsForm(settings);
+    loadSolanaWallet();
     adminSubscriptions = subscriptions;
     renderSubscriptionTable();
   } catch (error) {
@@ -20,8 +21,11 @@ const minorToInput = (minor) => String(minor / 100);
 function fillSettingsForm(settings) {
   $("stDeliveryFee").value = minorToInput(settings.delivery_fee_minor);
   $("stFreeFrom").value = minorToInput(settings.free_delivery_from_minor);
+  $("stDeliveryDays").value = String(settings.delivery_days);
   $("stSubPrice").value = minorToInput(settings.subscription_price_minor);
   $("stSubEnabled").checked = settings.subscription_enabled;
+  $("stSolEnabled").checked = settings.solana_enabled;
+  $("stSolRate").value = String(settings.solana_lamports_per_gel);
   for (const [id, key] of SELLER_INPUTS) $(id).value = settings[key] || "";
 }
 
@@ -47,6 +51,20 @@ $("sellerForm").addEventListener("submit", async (event) => {
   }
 });
 
+async function loadSolanaWallet() {
+  const box = $("solanaWallet");
+  try {
+    const w = await api("/api/admin/solana");
+    const balance = w.balance_lamports == null ? "ბალანსი ვერ წავიკითხე (ქსელი მიუწვდომელია)"
+      : `ბალანსი ${(w.balance_lamports / 1e9).toFixed(4)} SOL`;
+    box.innerHTML = `მაღაზიის devnet საფულე: <code class="break">${escapeHtml(w.address)}</code> · ${balance} ·
+      <a href="${escapeHtml(w.explorer_url)}" target="_blank" rel="noopener">Explorer</a><br>
+      თანხის დასაბრუნებლად საფულეს საკომისიოსთვის ცოტა SOL სჭირდება (faucet.solana.com, Devnet).`;
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
 function readAmount(id) {
   const value = Number($(id).value.replace(",", ".").trim() || "0");
   return Number.isFinite(value) ? value : NaN;
@@ -61,8 +79,11 @@ $("settingsForm").addEventListener("submit", async (event) => {
     free_delivery_from: readAmount("stFreeFrom"),
     subscription_price: readAmount("stSubPrice"),
     subscription_enabled: $("stSubEnabled").checked,
+    delivery_days: Math.round(readAmount("stDeliveryDays")),
+    solana_enabled: $("stSolEnabled").checked,
+    solana_lamports_per_gel: Math.round(readAmount("stSolRate")) || 100000,
   };
-  if ([body.delivery_fee, body.free_delivery_from, body.subscription_price].some((n) => Number.isNaN(n) || n < 0)) {
+  if ([body.delivery_fee, body.free_delivery_from, body.subscription_price, body.delivery_days].some((n) => Number.isNaN(n) || n < 0)) {
     $("settingsError").textContent = "თანხები უნდა იყოს რიცხვები, მაგ. 5 ან 9.99.";
     return;
   }

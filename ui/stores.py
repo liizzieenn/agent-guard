@@ -14,7 +14,7 @@ import secrets
 import sqlite3
 from dataclasses import dataclass
 
-from common.merchants import MERCHANTS
+from common.merchants import JURY_MERCHANT, MERCHANTS, jury_mode
 from ui import db
 
 DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$")
@@ -69,14 +69,17 @@ def _set(conn: sqlite3.Connection, user_id: str, store_id: str, trusted: bool) -
 
 # ---------- წაკითხვა ----------
 
-def for_user(user_id: str) -> list[Store]:
+def for_user(user_id: str, *, removed: bool = False) -> list[Store]:
     """რეესტრის მაღაზიები და ამ მომხმარებლის დამატებულები: ჯერ სანდოები, მერე აქტიურები, მერე სახელით."""
     with db.connect() as conn:
         _sync(conn, user_id)
         rows = conn.execute(
             "SELECT s.*, COALESCE(us.trusted, 0) AS trusted FROM stores s "
             "LEFT JOIN user_stores us ON us.store_id = s.id AND us.user_id = ? "
-            "WHERE s.source = 'system' OR s.added_by = ?", (user_id, user_id)).fetchall()
+            "WHERE (s.source = 'system' OR s.added_by = ?) AND "
+            "(EXISTS(SELECT 1 FROM removed_stores rs WHERE rs.user_id = ? AND rs.store_id = s.id)"
+            " AND NOT (? AND s.id = ?)) = ?",
+            (user_id, user_id, user_id, int(jury_mode()), JURY_MERCHANT, int(removed))).fetchall()
     out = [Store(id=r["id"], name_ka=r["name_ka"], website=r["website"], status=r["status"], source=r["source"],
                  trusted=bool(r["trusted"]), mine=r["added_by"] == user_id) for r in rows]
     return sorted(out, key=lambda s: (not s.trusted, s.status != "active", s.name_ka))
@@ -116,7 +119,33 @@ def add(user_id: str, name_ka: str, website: str) -> Store:
             conn.execute("INSERT INTO stores (id, name_ka, website, status, source, added_by, created_at) "
                          "VALUES (?, ?, ?, 'pending', 'user', ?, ?)", (store_id, name_ka, host, user_id, db.now()))
         _set(conn, user_id, store_id, True)
+        conn.execute("DELETE FROM removed_stores WHERE user_id = ? AND store_id = ?", (user_id, store_id))
     return next(s for s in for_user(user_id) if s.id == store_id)
+
+
+def can_remove_from_list(store_id: str) -> bool:
+    return not jury_mode() or store_id != JURY_MERCHANT
+
+
+def removed_ids(user_id: str) -> set[str]:
+    return {s.id for s in for_user(user_id, removed=True)}
+
+
+def remove_from_list(user_id: str, store_id: str) -> bool:
+    """პირადი და შექცევადი ცვლილება; სხვა ანგარიშსა და უკვე დადასტურებულ მიზანს არ ეხება."""
+    if not can_remove_from_list(store_id):
+        return False
+    with db.connect() as conn:
+        _sync(conn, user_id)
+        if _visible(conn, user_id, store_id) is None:
+            return False
+        return conn.execute("INSERT OR IGNORE INTO removed_stores VALUES (?, ?)", (user_id, store_id)).rowcount > 0
+
+
+def restore_to_list(user_id: str, store_id: str) -> bool:
+    with db.connect() as conn:
+        return conn.execute("DELETE FROM removed_stores WHERE user_id = ? AND store_id = ?",
+                            (user_id, store_id)).rowcount > 0
 
 
 def remove(user_id: str, store_id: str) -> bool:

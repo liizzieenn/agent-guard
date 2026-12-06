@@ -153,10 +153,14 @@ function totalsHtml(quote) {
   return `
     <div class="subtotal"><span>პროდუქტები</span><span>${formatPrice(quote.subtotal_minor)}</span></div>
     ${discountRow}
-    <div class="subtotal"><span>მიტანა</span><span>${deliveryText}</span></div>
+    <div class="subtotal"><span>მიტანა${quote.delivery_days ? ` <small class="muted">(${deliveryDaysText(quote.delivery_days)})</small>` : ""}</span><span>${deliveryText}</span></div>
     ${thresholdHint}
     <div class="total"><span>ჯამი</span><span>${formatPrice(quote.total_minor)}</span></div>
     ${memberUpsellHtml(quote)}`;
+}
+
+function deliveryDaysText(days) {
+  return days === 1 ? "ხვალ" : `${days} დღეში`;
 }
 
 // არაგამომწერს: რამდენს დაზოგავდა ამ შეკვეთაზე

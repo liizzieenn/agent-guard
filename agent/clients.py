@@ -1,5 +1,6 @@
 """აგენტის კავშირები: მაღაზიები (MCP) და Agent Guard სერვისები (HTTP)."""
 import json
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -8,7 +9,7 @@ from mcp.client.client import Client
 from common import config
 from common.auth import human_headers
 from common.http import HttpClient
-from common.merchants import site_url
+from common.merchants import order_endpoint, site_url
 
 
 class ToolError(Exception):
@@ -53,13 +54,14 @@ class Merchants:
     async def fetch_invoice(self, merchant_id: str, account: str, order_id: int) -> str:
         """„ყველაფერი“ მაღაზიის ინვოისი წაიკითხოს მხოლოდ მისი სესიით; HTML LLM-ს არ უბრუნდება."""
         base_url = site_url(merchant_id)
-        if merchant_id != "store_main" or not base_url:
+        path = order_endpoint(merchant_id, "invoice_path", order_id)
+        if not path or not base_url:
             raise ToolError("ამ მაღაზიას ინვოისის ჩამოტვირთვის მხარდაჭერა არ აქვს.")
         try:
             async with httpx.AsyncClient(base_url=base_url, timeout=5.0,
                                          transport=self.invoice_transport) as client:
                 response = await client.get(
-                    f"/api/orders/{order_id}/invoice",
+                    path,
                     headers={"Cookie": f"store_session={account}"},
                 )
         except httpx.HTTPError as exc:
@@ -73,6 +75,37 @@ class Merchants:
         if len(response.content) > 1_000_000:
             raise ToolError("ინვოისის ფაილი ჩამოსატვირთად ზედმეტად დიდია.")
         return response.text
+
+
+    async def order_options(self, merchant_id: str, account: str, order_id: int) -> dict:
+        """Only vendor action flags; never forward their raw order or customer information to the model."""
+        path = order_endpoint(merchant_id, "order_path", order_id)
+        base = site_url(merchant_id)
+        if not path or not base:
+            raise ToolError("ამ მაღაზიის შეკვეთის სტატუსის ინტეგრაცია არ გვაქვს.")
+        try:
+            async with httpx.AsyncClient(base_url=base, timeout=5.0, transport=self.invoice_transport) as client:
+                response = await client.get(path, headers={"Cookie": f"store_session={account}"})
+                if response.status_code == 401:
+                    raise ToolError("მაღაზიის სესია ამოიწურა; დააკავშირეთ ანგარიში ხელახლა.")
+                if response.status_code == 404:
+                    raise ToolError("მაღაზიაში ამ ანგარიშის შეკვეთა ვერ მოიძებნა.")
+                response.raise_for_status()
+                data = response.json()["order"]
+                if not isinstance(data, dict) or data.get("id") != order_id:
+                    raise ValueError("order reference mismatch")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise ToolError("შეკვეთის მიმდინარე პირობები მაღაზიიდან ვერ დადასტურდა.") from None
+        valid_status = {"awaiting_payment", "new", "confirmed", "shipped", "delivering", "delivered", "cancelled"}
+        status = data.get("status")
+        deadline = data.get("refund_deadline")
+        try:
+            deadline = datetime.fromisoformat(deadline).isoformat() if isinstance(deadline, str) else None
+        except ValueError:
+            deadline = None
+        return {"status": status if isinstance(status, str) and status in valid_status else "unknown",
+                "can_cancel": data.get("can_cancel") is True,
+                "can_request_refund": data.get("can_request_refund") is True, "refund_deadline": deadline}
 
 
 def _json(r: Any) -> dict:
@@ -99,8 +132,8 @@ class Guard:
     def propose_intent(self, body: dict) -> dict:
         return _json(self.mandate.post("/mandates/intents", json=body))
 
-    def approve_intent(self, intent_id: str) -> dict:  # მხოლოდ UI
-        return _json(self.mandate.post(f"/mandates/intents/{intent_id}/approve", json={"method": "ui_click"},
+    def approve_intent(self, intent_id: str, *, method: str = "ui_click") -> dict:  # trusted UI only
+        return _json(self.mandate.post(f"/mandates/intents/{intent_id}/approve", json={"method": method},
                                        headers=self._human))
 
     def revoke(self, mandate_id: str, missing_ok: bool = False) -> dict | None:  # მხოლოდ UI (მისამართის შეცვლა)
@@ -150,6 +183,10 @@ class Guard:
 
     def resume_payment(self, payment_id: str, decision_id: str) -> dict:  # მხოლოდ UI
         return _json(self.payment.post(f"/payments/{payment_id}/resume", json={"decision_id": decision_id}))
+
+    def cancel_store_order(self, payment_id: str, account: str) -> dict:
+        return _json(self.payment.post(f"/payments/{payment_id}/cancel-order",
+                                       json={"account": account}, headers=self._human))
 
     def payment_status(self, payment_id: str) -> dict:
         return _json(self.payment.get(f"/payments/{payment_id}"))

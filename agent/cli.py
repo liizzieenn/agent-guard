@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 
 from common.config import env
-from common.merchants import MERCHANTS, merchant_urls
+from common.merchants import MERCHANTS, merchant_urls, solana_store_demo_enabled
 
 from .clients import Guard, Merchants
 from .loop import Session, ShoppingAgent, UserData
@@ -49,12 +49,21 @@ def has_credentials() -> bool:
     return any(d.is_dir() and any(d.iterdir()) for d in dirs)
 
 
-def build_agent(user_data: UserData | None = None) -> ShoppingAgent:
+def build_agent(user_data: UserData | None = None, *, merchant_ids: tuple[str, ...] | None = None) -> ShoppingAgent:
     guard = Guard(httpx.Client(base_url=env("MANDATE_URL", "http://127.0.0.1:8001")),
                   httpx.Client(base_url=env("FIREWALL_URL", "http://127.0.0.1:8002")),
-                  httpx.Client(base_url=env("PAYMENT_URL", "http://127.0.0.1:8003")))
-    merchants = Merchants(merchant_urls(), names={mid: m["name_ka"] for mid, m in MERCHANTS.items()})
-    return ShoppingAgent(guard, merchants, user_data=user_data)
+                  httpx.Client(base_url=env("PAYMENT_URL", "http://127.0.0.1:8003"),
+                               timeout=35.0 if solana_store_demo_enabled() else 5.0))
+    targets = merchant_urls()
+    if merchant_ids is not None:
+        targets = {mid: targets[mid] for mid in merchant_ids}
+    merchants = Merchants(targets, names={mid: MERCHANTS[mid]["name_ka"] for mid in targets})
+    options = {}
+    if solana_store_demo_enabled() and merchant_ids == ("store_main",) and not has_credentials():
+        from agent.solana_demo_planner import pen_demo_planner
+        options["llm"] = pen_demo_planner
+    return ShoppingAgent(guard, merchants, user_data=user_data, **options,
+                         checkout_forms=merchant_ids == ("store_main",))
 
 
 async def main() -> None:

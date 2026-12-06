@@ -18,7 +18,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 5
+VERSION = 8
 
 TABLES = {
     "users": """(
@@ -44,6 +44,10 @@ TABLES = {
     messages   TEXT NOT NULL,             -- JSON [[role, text], ...]: ის, რაც ჩატში ჩანს
     session    TEXT NOT NULL              -- JSON: Session-ის ასლი LLM-ის შეტყობინებებით (გაგრძელებისთვის)
 )""",
+    "active_chats": """(
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    chat_id TEXT NOT NULL
+)""",
     "mandates": """(
     id         TEXT PRIMARY KEY,
     chat_id    TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
@@ -68,6 +72,11 @@ TABLES = {
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, store_id)
 )""",
+    "removed_stores": """(
+    user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, store_id)
+)""",
     "addresses": """(
     id           TEXT PRIMARY KEY,
     user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -82,6 +91,7 @@ TABLES = {
     "store_accounts": """(
     user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     merchant_id TEXT NOT NULL,            -- common/merchants.py (needs_account=True), მაგ. store_main
+    browser_link INTEGER NOT NULL DEFAULT 0,
     token_enc   TEXT NOT NULL,            -- მაღაზიის სესია, დაშიფრული (Fernet). პაროლს არ ვინახავთ
     label       TEXT NOT NULL,            -- „ნინო · n***@mail.ge": UI-სთვის
     linked_at   TEXT NOT NULL,
@@ -160,8 +170,12 @@ def _upgrade(conn: sqlite3.Connection) -> None:
             _rebuild(conn, "chats")
             if "mandates" in existing:
                 _rebuild(conn, "mandates")
+        if version < 8 and "store_accounts" in existing:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(store_accounts)")}
+            if "browser_link" not in columns:
+                conn.execute("ALTER TABLE store_accounts ADD COLUMN browser_link INTEGER NOT NULL DEFAULT 0")
         # 1 → 2: addresses; 2 → 3: store_accounts; 3 → 4: demo_payment_methods; 4 → 5: preferences/subscriptions.
-        # ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
+        # 5 → 6: removed_stores; 6 → 7: active_chats. ქვემოთ CREATE … IF NOT EXISTS ქმნის ახალ ცხრილებსა და ინდექსებს.
         for name, ddl in TABLES.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {name} {ddl}")
         for sql in INDEXES:

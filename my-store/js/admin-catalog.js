@@ -30,6 +30,7 @@ function adminProductCardHtml(product) {
         <h3>${escapeHtml(product.name)}</h3>
         <small class="muted">${escapeHtml(product.category)} · ${product.images.length} ფოტო</small>
         <div class="price-group">${productPriceHtml(product)}</div>
+        ${product.stock === null || product.stock === undefined ? '<small class="muted">მარაგი: ∞</small>' : stockHtml(product)}
         ${product.is_active ? "" : '<span class="status-badge status-cancelled">დამალულია</span>'}
         <div class="order-actions">
           <button type="button" class="small-button" data-action="edit">რედაქტირება</button>
@@ -69,6 +70,7 @@ function openProductForm(product = null) {
   $("pfPrice").value = product ? String(product.price_minor / 100) : "";
   $("pfDescription").value = product ? product.description : "";
   $("pfActive").checked = product ? product.is_active : true;
+  $("pfStock").value = product && product.stock !== null && product.stock !== undefined ? String(product.stock) : "";
   $("pfFiles").value = "";
   $("productFormError").textContent = "";
   renderImageEditor();
@@ -129,6 +131,7 @@ $("productForm").addEventListener("submit", async (event) => {
   form.append("price", $("pfPrice").value.trim());
   form.append("description", $("pfDescription").value.trim());
   form.append("is_active", $("pfActive").checked ? "true" : "false");
+  form.append("stock", $("pfStock").value.trim());
   newImageFiles.forEach((file) => form.append("images", file));
   if (editingProduct) {
     form.append("remove_images", editingProduct.images.filter((p) => !keptImages.includes(p)).join("\n"));

@@ -352,3 +352,36 @@ def test_customers_list(app):
     customers = admin_client(app).get("/api/admin/customers").json()["customers"]
     luka = next(c for c in customers if c["name"] == "ლუკა")
     assert luka["orders_count"] == 1
+
+
+# ---------- მარაგი ----------
+
+def test_seed_thermos_spelling(app):
+    names = [p["name"] for p in TestClient(app).get("/api/products").json()["products"]]
+    assert "თერმოსი" in names and "ტერმოსი" not in names
+
+
+def test_stock_decrements_blocks_and_restores(app):
+    admin = admin_client(app)
+    pid = product_id(admin, "კალამი")
+    product = next(p for p in admin.get("/api/admin/products").json()["products"] if p["id"] == pid)
+    assert product["stock"] is None  # ნაგულისხმევად არ აღირიცხება
+    r = admin.patch(f"/api/admin/products/{pid}", data={
+        "name": product["name"], "category": product["category"], "price": "3", "is_active": "true", "stock": "2"})
+    assert r.status_code == 200, r.text
+
+    buyer = client_for(app, "stock@example.com")
+    assert place(buyer, [{"product_id": pid, "quantity": 3}]).status_code == 422  # მეტი, ვიდრე მარაგშია
+    order = place(buyer, [{"product_id": pid, "quantity": 2}])
+    assert order.status_code == 201, order.text
+    stock = lambda: next(p for p in buyer.get("/api/products").json()["products"] if p["id"] == pid)["stock"]
+    assert stock() == 0
+    assert place(buyer, [{"product_id": pid, "quantity": 1}]).status_code == 422
+
+    order_id = order.json()["order"]["id"]
+    assert admin.patch(f"/api/admin/orders/{order_id}", json={"status": "cancelled"}).status_code == 200
+    assert stock() == 2
+
+    bad = admin.patch(f"/api/admin/products/{pid}", data={
+        "name": product["name"], "category": product["category"], "price": "3", "stock": "-1"})
+    assert bad.status_code == 422

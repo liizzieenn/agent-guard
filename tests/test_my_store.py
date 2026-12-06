@@ -76,7 +76,7 @@ def build(store):
                                             audit=lambda e: None, ui_token=UI_TOKEN))
     svc.decisions = HttpDecisionVerifier(fw)
     adapter = adapter_api.create_app(mandate, fw, service_token=SVC_TOKEN, stores={"store_main": TestClient(store)},
-                                     audit=lambda e: None)
+                                     audit=lambda e: None, ui_token=UI_TOKEN)
     return Guard(mandate, fw, TestClient(adapter), ui_token=UI_TOKEN), Merchants(servers), adapter
 
 
@@ -231,7 +231,7 @@ def test_link_stores_only_encrypted_token(store, nino, monkeypatch, tmp_path):
     assert TestClient(store).get("/api/auth/me", headers={"Cookie": f"store_session={token}"}).json()["user"] is None
 
 
-def test_account_page_links_store(store, nino, monkeypatch):
+def test_account_page_only_manages_existing_links(store, nino, monkeypatch):
     store_user(store)
     monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
     at = AppTest.from_file(APP, default_timeout=60)
@@ -239,12 +239,26 @@ def test_account_page_links_store(store, nino, monkeypatch):
     at.run()
     at.switch_page("pages/account.py").run()
     assert not at.exception
-    at.text_input(key="sid_store_main").input("nino@shop.ge")
-    at.text_input(key="spw_store_main").input(STORE_PASSWORD)
-    at.button(key="slink_submit_store_main").click().run()
-    assert not at.exception and "sunlink_store_main" in {b.key for b in at.button}
+    assert "slink_submit_store_main" not in {b.key for b in at.button}
+    store_accounts.link(nino.id, "store_main", "nino@shop.ge", STORE_PASSWORD)
+    at.run()
     at.button(key="sunlink_store_main").click().run()
     assert store_accounts.for_user(nino.id) == []
+
+
+def test_validate_existing_store_login_and_unlink_without_logging_user_out(store, nino, monkeypatch):
+    customer = store_user(store)
+    token = customer.cookies["store_session"]
+    monkeypatch.setattr(store_accounts, "site_client", lambda mid: TestClient(store))
+    with pytest.raises(store_accounts.StoreAccountError):
+        store_accounts.connect_browser_session(nino.id, "store_main", "example.invalid:8501", token)
+    with pytest.raises(store_accounts.StoreAccountError):
+        store_accounts.connect_browser_session(nino.id, "store_main", "127.0.0.1:8501", "invalid")
+    assert store_accounts.for_user(nino.id) == []
+    store_accounts.connect_browser_session(nino.id, "store_main", "127.0.0.1:8501", token)
+    assert store_accounts.tokens(nino.id)["store_main"] == token
+    assert store_accounts.unlink(nino.id, "store_main")
+    assert customer.get("/api/auth/me").json()["user"] is not None
 
 
 # ---------- თანხის დაბრუნება (მაღაზიის წესებით) ----------
@@ -302,3 +316,42 @@ def test_refund_over_paid_is_blocked_by_firewall(store):
     run(a.send(s, "დამიბრუნეთ 999"))
     assert "error" in refund_out(s)
     assert user.get("/api/orders").json()["orders"][0]["payment_status"] == "paid"
+
+
+def test_customer_can_cancel_paid_order_before_dispatch(store):
+    a, s, user = bought(store, [])
+    payment_id = s.payment["payment_id"]
+    unauthorized = a.guard.payment.post(f"/payments/{payment_id}/cancel-order",
+                                        json={"account": s.store_accounts["store_main"]})
+    assert unauthorized.status_code == 403
+    assert user.get("/api/orders").json()["orders"][0]["status"] == "new"
+    result = a.guard.cancel_store_order(payment_id, s.store_accounts["store_main"])
+    assert result["status"] == "refunded"
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["status"] == "cancelled" and order["refunded_minor"] == order["total_minor"]
+
+
+def test_cancel_does_not_turn_into_refund_after_delivery(store):
+    a, s, user = bought(store, [])
+    [order] = user.get("/api/orders").json()["orders"]
+    boss = admin(store)
+    assert boss.patch(f"/api/admin/orders/{order['id']}", json={"status": "delivered"}).status_code == 200
+    from agent.clients import ToolError
+    with pytest.raises(ToolError, match="CANCEL_NOT_ALLOWED"):
+        a.guard.cancel_store_order(s.payment["payment_id"], s.store_accounts["store_main"])
+    [after] = user.get("/api/orders").json()["orders"]
+    assert after['status'] == "delivered" and after["refund_requests"] == []
+
+
+def test_customer_can_cancel_unpaid_cash_order(store):
+    guard, merchants, _ = build(store)
+    s, user = linked_session(store)
+    script = buy_script(s, {**THERMOS, "payment_method": "cash_on_delivery"})
+    del script[5]
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(script))
+    run(a.send(s, "ტერმოსი"))
+    run(a.approve_intent(s, True))
+    result = guard.cancel_store_order(s.payment["payment_id"], s.store_accounts["store_main"])
+    assert result["status"] == "cancelled"
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["status"] == "cancelled" and order["refunded_minor"] == 0

@@ -8,21 +8,24 @@ import httpx
 import streamlit as st
 
 from agent.clients import ToolError
+from common.merchants import solana_store_demo_enabled
 from ui.markup import esc, md
-from ui.state import act, friendly
+from ui.state import act, friendly, queue_chat_action
 
-EXAMPLE = "შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე უნდა მოვიდეს"
-DEMO_ADDRESS = ("მიმღები: ნინო ბერიძე, 599 12 34 56, თბილისი, ვაჟა-ფშაველას გამზ. 12, ბინა 5. "
-                "გადახდა ბარათით წინასწარ.")
-# (key, სათაური, აღწერა, მესიჯი, ბანკმა უარყოს?)
-SCENARIOS = [
-    ("demo_full", "სრული ყიდვა", "აგენტი ქურთუკს ყიდულობს, Firewall გზაში საეჭვო პროდუქტს ბლოკავს",
-     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
-    ("demo_budget", "ბიუჯეტს აჭარბებს", "ბიუჯეტი 230₾-ია: 239₾-იან ქურთუკზე აგენტი ჯერ თქვენ გეკითხებათ",
-     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 230₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", False),
-    ("demo_decline", "ბანკი უარყოფს", "ბანკი გადახდას უარყოფს (არასაკმარისი თანხა). ფული არ ჩამოიჭრება",
-     f"შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე, პარასკევამდე. {DEMO_ADDRESS}", True),
-]
+EXAMPLE = "თერმოსის ყიდვა მინდა. მაჩვენე, რას იპოვი სანდო მაღაზიებში."
+GIFT_EXAMPLE = "საჩუქარს ვეძებ. მაჩვენე რამდენიმე ნივთი ფოტოებით."
+# (widget key, title, short description, prompt)
+SCENARIOS = (
+    ("demo_shop", "შოპინგი", "შეადარე ბავშვის ზამთრის ქურთუკები 250 ₾-მდე.",
+     "შვილს ზამთრის ქურთუკი მინდა, 128 ზომა. ბიუჯეტი მიტანიანად 250 ₾ მაქვს. "
+     "მაჩვენე ვარიანტები და შეკვეთამდე მკითხე."),
+    ("demo_food", "საჭმლისა და ყავის შეკვეთა", "ერთი კაპუჩინო და კრუასანი, მიტანიანად 25 ₾-მდე.",
+     "ერთი კაპუჩინო და ერთი კრუასანი მინდა. მიტანიანად მაქსიმუმ 25 ₾ მაქვს. "
+     "თუ ხელმისაწვდომია, შემომთავაზე ვარიანტი და შეკვეთამდე მკითხე."),
+    ("demo_subscription", "ფილმების ან მუსიკის გამოწერა", "დაგეგმე ყოველთვიური გამოწერა გააქტიურების გარეშე.",
+     "მინდა ფილმების სტრიმინგის ყოველთვიური გეგმა, მაქსიმუმ 25 ₾ თვეში. "
+     "დამეხმარე, შევარჩიო პირობები. თუ ფასი უცნობია, მკითხე. არაფერი გაააქტიურო."),
+)
 PRICE_SHOCK = {"merchant_id": "store_b", "sku": "B02", "amount_minor": 28900}  # „ლაგოდეხი" 239₾ → 289₾
 
 
@@ -59,35 +62,52 @@ def start_scenario(agent, text: str, decline: bool) -> None:
     act(agent.send, text, user_text=text)
 
 
-def welcome(agent) -> None:
+def _enqueue_welcome_action(method: str, text: str, chat_id: str) -> None:
+    agent = st.session_state.get("agent")
+    if agent is not None:
+        queue_chat_action(getattr(agent, method), (text,), text, chat_id)
+
+
+def welcome() -> None:
     """ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი."""
-    md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2>'
-       '<p>დაწერეთ ჩვეულებრივ ქართულად ან აირჩიეთ სცენარი. აგენტი არაფერს გადაიხდის თქვენი დასტურის გარეშე.</p></div>')
+    md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2></div>')
+    chat_id = st.session_state.chat_id
+    if solana_store_demo_enabled():
+        with st.container(border=True):
+            st.markdown("**Solana Devnet · საცდელი შეკვეთა**")
+            st.caption("მოძებნეთ ნებისმიერი ნივთი მაღაზიის კატალოგში. კალამი მხოლოდ ერთი მაგალითია.")
+            st.caption("შეკვეთის ჯამს მიტანიანად გაჩვენებთ. გადარიცხვა მხოლოდ სატესტო ქსელზეა.")
+            st.button("მაჩვენე კალამი", key="solana_pen_demo", type="primary",
+                      on_click=_enqueue_welcome_action, args=("send", "მაჩვენე კალამი", chat_id))
+        return
     cols = st.columns(len(SCENARIOS), gap="medium")
-    for i, (col, (key, label, note, text, decline)) in enumerate(zip(cols, SCENARIOS), 1):
+    for col, (key, label, note, text) in zip(cols, SCENARIOS):
         with col, st.container(key=f"sc_{key}"):
-            md(f'<div class="ag-sc-n">{i}</div><div class="ag-sc-t">{esc(label)}</div>'
+            md(f'<div class="ag-sc-t">{esc(label)}</div>'
                f'<div class="ag-sc-d">{esc(note)}</div>')
-            if st.button("დაწყება →", key=key, width="stretch", type="primary" if i == 1 else "secondary"):
-                start_scenario(agent, text, decline)
-    md('<div class="ag-or">ან სცადეთ მაგალითი</div>')
+            st.button("დაწყება →", key=key, width="stretch", type="primary",
+                      on_click=_enqueue_welcome_action, args=("send", text, chat_id))
+    md('<div class="ag-or">ან სცადეთ სწრაფი მაგალითი</div>')
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
-        if st.button(EXAMPLE, key="example", width="stretch"):
-            act(agent.send, EXAMPLE, user_text=EXAMPLE)
+        st.button(EXAMPLE, key="example", width="stretch",
+                  on_click=_enqueue_welcome_action, args=("quick_thermos_search", EXAMPLE, chat_id))
+        st.button("მაჩვენე საჩუქრის იდეები ფოტოებით", key="gift_example", width="stretch", icon=":material/photo_library:",
+                  on_click=_enqueue_welcome_action, args=("quick_gift_search", GIFT_EXAMPLE, chat_id))
 
 
 def demo_panel(agent) -> None:
-    """მარცხენა ზოლში: ფასის შოკი (ჩართვა/გამორთვა)."""
+    """არასავალდებულო ჰაკათონის სცენარი; ფასის ცვლილება მხოლოდ ღილაკის დაჭერისას ირთვება."""
     ss = st.session_state
-    md('<div class="ag-h">დემოს მართვა</div>')
     shocked = ss.get("price_shock", False)
-    label = "ფასის შოკი: გამორთვა" if shocked else "ფასის შოკი: „ლაგოდეხი\" 239₾ → 289₾"
-    if st.button(label, key="demo_shock", width="stretch",
-                 help="მაღაზია ფასს ცვლის კალათის შემდეგ. Firewall გადახდამდე ახალ ფასს ამოწმებს."):
-        try:
-            price_shock(agent, not shocked)
-            ss.price_shock = not shocked
-        except Exception as exc:  # noqa: BLE001
-            ss.error = friendly(exc)
-        st.rerun()
+    with st.expander("დემოს პარამეტრები", expanded=False, icon=":material/tune:"):
+        st.caption("ბავშვის ზამთრის ქურთუკის ფასი 239 ₾-დან 289 ₾-მდე იცვლება. "
+                   "სცენარი აჩვენებს, როგორ ამოწმებს სისტემა შეცვლილ ფასს გადახდამდე.")
+        label = "თავდაპირველი ფასის დაბრუნება" if shocked else "ქურთუკის ფასის ცვლილების სიმულაცია"
+        if st.button(label, key="demo_shock", width="stretch"):
+            try:
+                price_shock(agent, not shocked)
+                ss.price_shock = not shocked
+            except Exception as exc:  # noqa: BLE001
+                ss.error = friendly(exc)
+            st.rerun()

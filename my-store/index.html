@@ -150,6 +150,10 @@
           <input type="radio" name="paymentMethod" value="card">
           <span><b>💳 ბარათით ონლაინ</b><small class="muted">უსაფრთხოდ, TBC-ის გადახდის გვერდზე</small></span>
         </label>
+        <label class="choice" id="solanaChoice" hidden>
+          <input type="radio" name="paymentMethod" value="solana">
+          <span><b>◎ Solana (devnet)</b><small class="muted">სატესტო ქსელი: SOL-ს შენი საფულიდან გადაიხდი</small></span>
+        </label>
       </fieldset>
 
       <fieldset>
@@ -198,6 +202,7 @@
 <script src="js/catalog-api.js"></script>
 <script src="js/geocoding.js"></script>
 <script src="js/map-picker.js"></script>
+<script src="js/solana-pay.js"></script>
 <script src="js/checkout.js"></script>
 <script src="js/main.js"></script>
 </body>
