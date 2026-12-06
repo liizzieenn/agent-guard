@@ -62,8 +62,7 @@ def start_scenario(agent, text: str, decline: bool) -> None:
 
 def welcome(agent) -> None:
     """ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი."""
-    md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2>'
-       '<p>დაწერეთ ჩვეულებრივ ქართულად ან აირჩიეთ სცენარი. აგენტი არაფერს გადაიხდის თქვენი დასტურის გარეშე.</p></div>')
+    md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2></div>')
     cols = st.columns(len(SCENARIOS), gap="medium")
     for col, (key, label, note, text) in zip(cols, SCENARIOS):
         with col, st.container(key=f"sc_{key}"):

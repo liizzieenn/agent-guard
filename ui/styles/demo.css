@@ -2,7 +2,6 @@
 
 .ag-hello { text-align: center; padding: 1.2rem 0 1rem; }
 .ag-hello h2 { font-size: 2.5rem; font-weight: 600; letter-spacing: -.05em; line-height: 1.15; margin: 0; padding: 0; color: var(--ag-ink); }
-.ag-hello p { color: var(--ag-muted); margin: .5rem auto 0; max-width: 34rem; }
 
 [class*="st-key-sc_"] {
   box-shadow: var(--ag-line); border-radius: var(--ag-radius); padding: 1.05rem 1.1rem .9rem;

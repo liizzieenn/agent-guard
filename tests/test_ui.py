@@ -79,6 +79,7 @@ def test_start_page():
     assert not at.exception
     assert "example" in keys(at)
     assert "ag-sc-n" not in page(at)
+    assert "დაწერეთ ჩვეულებრივ ქართულად" not in page(at)
     assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
     assert all(at.button(key=key).proto.type == "primary"
                for key in ("demo_shop", "demo_food", "demo_subscription"))
