@@ -7,7 +7,7 @@ from agent import service_shops, service_tools
 from agent.loop import Session, ShoppingAgent
 
 ITEM = {"venue_id": 9, "venue": "დილის ფინჯანი", "emoji": "☕", "item_id": 39, "name": "კაპუჩინო",
-        "price_minor": 700, "min_order_minor": 500}
+        "price_minor": 700, "min_order_minor": 500, "delivery_percent": 15}
 
 
 def agent():
@@ -58,3 +58,100 @@ def test_store_errors_reach_the_model_as_text(monkeypatch):
     s = Session(messages=[{"role": "user", "content": "x"}, {"role": "user", "content": "კი"}])
     out = asyncio.run(service_tools.run(s, "request_service_order", {"shop": "chqara", "venue_id": 1, "item_id": 2}))
     assert out == {"error": "„X“ ახლა დაკეტილია."} and s.pending is None
+
+
+def test_delivery_eta_comes_from_store_only_when_district_is_given(monkeypatch):
+    import httpx
+
+    seen = []
+
+    def respond(request):
+        seen.append((request.method, request.url.path, request.url.params.get("district")))
+        assert "cookie" not in request.headers and "authorization" not in request.headers
+        if request.url.path == "/api/venues":
+            eta = {"eta_minutes": 27} if request.url.params.get("district") else {}
+            return httpx.Response(200, json={"venues": [
+                {"id": 9, "name": "კაფე", "kind": "cafe", "is_open": True,
+                 "delivery_percent": 15, "min_order_minor": 800, **eta},
+                {"id": 10, "name": "დაკეტილია", "kind": "cafe", "is_open": False},
+            ]})
+        assert request.url.path == "/api/venues/9"
+        return httpx.Response(200, json={"menu": [
+            {"id": 39, "name": "კაპუჩინო", "price_minor": 700, "is_available": True},
+            {"id": 40, "name": "ლატე", "price_minor": 800, "is_available": False},
+        ]})
+
+    monkeypatch.setattr(service_shops, "_client", lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+    s = Session()
+    plain = asyncio.run(service_tools.run(s, "chqara_menu", {"query_ka": "კაპუჩინო"}))
+    eta = asyncio.run(service_tools.run(s, "chqara_menu", {"query_ka": "კაპუჩინო", "district_ka": "ვაკე"}))
+    assert plain["offers"][0]["estimated_minutes"] is None
+    assert eta["offers"][0]["estimated_minutes"] == 27
+    assert eta["offers"][0]["min_order_gel"] == 8
+    assert eta["delivery_percent"] == 15
+    assert ("GET", "/api/venues", "ვაკე") in seen
+    assert s.pending is None
+
+
+def test_crypto_unknown_symbol_is_not_replaced_with_other_assets(monkeypatch):
+    import httpx
+
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        assert request.method == "GET"
+        return httpx.Response(200, json={
+            "coins": [{"symbol": "SOL", "name": "Solana", "gel": 150}],
+            "live": False, "fee_percent": 1.5, "min_gel": 5, "max_gel": 5000,
+        })
+
+    monkeypatch.setattr(service_shops, "_client", lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+    s = Session()
+    unknown = asyncio.run(service_tools.run(s, "crypto_prices", {"query_ka": "NOTACOIN"}))
+    assert unknown["no_match"] and unknown["coins"] == [] and requests == []
+    found = asyncio.run(service_tools.run(s, "crypto_prices", {"query_ka": "სოლანა"}))
+    assert found["coins"][0]["symbol"] == "SOL"
+    assert found["live"] is False and found["price_is_quote"] is False
+    assert "მხოლოდ" in found["devnet_checkout"] and found["fee_percent"] == 1.5
+    assert requests == ["/api/prices"] and s.pending is None
+
+
+def test_agent_send_routes_follow_up_and_retains_prior_menu_context(monkeypatch):
+    import json
+
+    from tests.test_agent import FakeLLM
+
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    calls = []
+
+    def menu(text, limit, *, district=None):
+        calls.append((text, district))
+        return [{**ITEM, "eta_minutes": 25 if district else None}]
+
+    monkeypatch.setattr(service_shops, "chqara_offers", menu)
+
+    class CheckedModel(FakeLLM):
+        def __call__(self, system, messages, tools):
+            assert "საცალო ნივთების კატალოგი მხოლოდ" in system
+            assert "ეს არ ზღუდავს „ჩქარას“ მენიუსა და Crypto Shop-ის ფასების" in system
+            if len(self.script) == 2:
+                assert any(m.get("content") == "კაპუჩინო რამდენ ხანში მოვა?" for m in messages)
+                assert messages[-1]["content"] == "ვაკე"
+            if len(self.script) == 1:
+                result = json.loads(messages[-1]["content"][0]["content"])
+                assert result["offers"][0]["estimated_minutes"] == 25
+            return super().__call__(system, messages, tools)
+
+    llm = CheckedModel([[("chqara_menu", {"query_ka": "კაპუჩინო"})],
+                        "კაპუჩინო ₾7 ღირს. რომელ უბანში გინდა მიტანა?",
+                        [("chqara_menu", {"query_ka": "კაპუჩინო", "district_ka": "ვაკე"})],
+                        "ვაკეში დაახლოებით 25 წუთი."])
+    guard = Mock()
+    a = ShoppingAgent(guard, SimpleNamespace(ids=["store_main"]), llm=llm, checkout_forms=True)
+    s = Session()
+    assert "რომელ უბანში" in asyncio.run(a.send(s, "კაპუჩინო რამდენ ხანში მოვა?"))
+    assert "25 წუთი" in asyncio.run(a.send(s, "ვაკე"))
+    assert calls == [("კაპუჩინო", None), ("კაპუჩინო", "ვაკე")]
+    assert s.pending is None
+    guard.pay.assert_not_called()
