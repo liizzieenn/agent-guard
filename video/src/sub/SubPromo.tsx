@@ -309,13 +309,13 @@ const NODES = [
 const EDGES: [string, string][] = [["u", "a"], ["a", "c"], ["c", "f"], ["f", "m"], ["a", "m"], ["m", "p"], ["p", "s"], ["f", "l"], ["p", "l"]];
 const NW = 270, NH = 120;
 
-const Arch: React.FC = () => {
+const Arch: React.FC<{ n?: string }> = ({ n: chap = "06" }) => {
   const frame = useCurrentFrame();
   const pos = Object.fromEntries(NODES.map((n) => [n.id, n]));
   return (
     <Scene dark>
       <AbsoluteFill style={{ padding: "90px 120px 0" }}>
-        <Chapter n="06" label="არქიტექტურა" dark />
+        <Chapter n={chap} label="არქიტექტურა" dark />
         <H at={10} lines={["მოდელი ლაპარაკობს. კოდი წყვეტს."]} size={68} />
         <div style={{ position: "relative", marginTop: 40, height: 720 }}>
           <svg width={1700} height={720} style={{ position: "absolute", left: 0, top: 0 }}>
@@ -487,3 +487,5 @@ export const SubPromo: React.FC = () => (
     </TransitionSeries>
   </AbsoluteFill>
 );
+
+export { Shot, Pill, Mono, Arch };
