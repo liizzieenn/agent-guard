@@ -2,10 +2,9 @@
 <html lang="ka">
 <head>
 <meta charset="utf-8">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🛒%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 rx=%2224%22 fill=%22%23E05A00%22/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ყველაფერი – ონლაინ მაღაზია</title>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -13,10 +12,9 @@
 <header class="site-header">
   <a class="logo" href="index.html">ყველა<span>ფერი</span></a>
   <input class="search" id="searchInput" type="search" placeholder="მოძებნე პროდუქტი…" aria-label="ძებნა">
-  <a class="header-link" id="adminLink" href="admin.html" hidden>ადმინი</a>
-  <a class="header-link member-link" id="memberLink" href="account.html#subscription" hidden>⭐ გამოწერა</a>
+  <a class="header-link" id="adminLink" href="admin.html" hidden>ადმინის სივრცე</a>
   <a class="header-link" id="accountLink" href="account.html">შესვლა</a>
-  <button class="cart-button" id="openCartButton" type="button">🛒 კალათა <span class="badge" id="cartCount">0</span></button>
+  <button class="cart-button" id="openCartButton" type="button">კალათა <span class="badge" id="cartCount">0</span></button>
 </header>
 
 <section class="hero">
@@ -85,15 +83,15 @@
           <label for="phoneNumber">ტელეფონი <span class="required">*</span></label>
           <div class="phone-row">
             <select id="phoneCountry" aria-label="ქვეყნის კოდი">
-              <option value="+995" selected>🇬🇪 +995</option>
-              <option value="+374">🇦🇲 +374</option>
-              <option value="+994">🇦🇿 +994</option>
-              <option value="+90">🇹🇷 +90</option>
-              <option value="+7">🇷🇺 +7</option>
-              <option value="+380">🇺🇦 +380</option>
-              <option value="+49">🇩🇪 +49</option>
-              <option value="+44">🇬🇧 +44</option>
-              <option value="+1">🇺🇸 +1</option>
+              <option value="+995" selected>+995</option>
+              <option value="+374">+374</option>
+              <option value="+994">+994</option>
+              <option value="+90">+90</option>
+              <option value="+7">+7</option>
+              <option value="+380">+380</option>
+              <option value="+49">+49</option>
+              <option value="+44">+44</option>
+              <option value="+1">+1</option>
             </select>
             <input id="phoneNumber" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="555 12 34 56" required>
           </div>
@@ -104,8 +102,8 @@
       <fieldset>
         <legend>მიტანის მისამართი</legend>
         <div class="location-buttons">
-          <button type="button" class="secondary-button" id="pickOnMapButton">🗺️ რუკაზე არჩევა</button>
-          <button type="button" class="secondary-button" id="useMyLocationButton">🎯 ჩემი მდებარეობა</button>
+          <button type="button" class="secondary-button" id="pickOnMapButton">რუკაზე არჩევა</button>
+          <button type="button" class="secondary-button" id="useMyLocationButton">ჩემი მდებარეობა</button>
         </div>
         <p class="location-message" id="locationMessage" aria-live="polite"></p>
 
@@ -144,15 +142,15 @@
         <legend>გადახდის ხერხი</legend>
         <label class="choice">
           <input type="radio" name="paymentMethod" value="cash" checked>
-          <span><b>💵 კურიერთან გადახდა</b><small class="muted">ნაღდით, როცა შეკვეთას მიიღებ</small></span>
+          <span><b>კურიერთან გადახდა</b><small class="muted">ნაღდით, როცა შეკვეთას მიიღებ</small></span>
         </label>
         <label class="choice">
           <input type="radio" name="paymentMethod" value="card">
-          <span><b>💳 ბარათით ონლაინ</b><small class="muted">უსაფრთხოდ, TBC-ის გადახდის გვერდზე</small></span>
+          <span><b>ბარათით ონლაინ</b><small class="muted">უსაფრთხოდ, TBC-ის გადახდის გვერდზე</small></span>
         </label>
         <label class="choice" id="solanaChoice" hidden>
           <input type="radio" name="paymentMethod" value="solana">
-          <span><b>◎ Solana (devnet)</b><small class="muted">სატესტო ქსელი: SOL-ს შენი საფულიდან გადაიხდი</small></span>
+          <span><b>Solana (devnet)</b><small class="muted">სატესტო ქსელი: SOL-ს შენი საფულიდან გადაიხდი</small></span>
         </label>
       </fieldset>
 
@@ -185,7 +183,7 @@
     <div class="map-footer">
       <div class="map-address" id="mapAddressPreview" aria-live="polite"></div>
       <div class="map-actions">
-        <button type="button" class="secondary-button" id="mapLocateButton">🎯 ჩემი მდებარეობა</button>
+        <button type="button" class="secondary-button" id="mapLocateButton">ჩემი მდებარეობა</button>
         <button type="button" class="primary-button" id="confirmMapButton" disabled>ამ მისამართის არჩევა</button>
       </div>
     </div>

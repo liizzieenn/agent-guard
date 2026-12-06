@@ -23,8 +23,8 @@ function openProductModal(product) {
   $("productPromotion").hidden = !promotion;
   $("productPromotion").textContent = promotion
     ? promotion.kind === "bundle"
-      ? `🎁 ${promotion.title}: იყიდე ${promotion.buy_quantity}, მიიღე ${promotion.free_quantity} საჩუქრად`
-      : `🎁 ${promotion.title}`
+      ? `${promotion.title}: იყიდე ${promotion.buy_quantity}, მიიღე ${promotion.free_quantity} საჩუქრად`
+      : `${promotion.title}`
     : "";
 
   const thumbnails = $("productThumbnails");

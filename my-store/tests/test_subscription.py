@@ -81,7 +81,7 @@ def test_subscription_gives_free_delivery_and_member_promotions(app):
     assert quote["member"] and quote["delivery_fee_minor"] == 0 and quote["discount_minor"] == 700
     order = place(user, [{"product_id": 3, "quantity": 2}]).json()["order"]
     assert order["total_minor"] == 7000 - 700 and order["member_order"]
-    assert order["items"][0]["promotion_title"].startswith("⭐")
+    assert order["items"][0]["promotion_title"].startswith("გამომწერებს:")
     assert user.get("/api/subscription").json()["subscription"]["saved_minor"] == 700 + 500
 
     subs = admin.get("/api/admin/subscriptions").json()["subscriptions"]

@@ -46,7 +46,7 @@ function orderHtml(order) {
   const items = order.items.map((item) => `
     <li>
       <span>${item.quantity} × ${escapeHtml(item.name)}
-        ${item.promotion_title ? `<small class="discount">🎁 ${escapeHtml(item.promotion_title)}</small>` : ""}
+        ${item.promotion_title ? `<small class="discount">${escapeHtml(item.promotion_title)}</small>` : ""}
         ${item.refunded_quantity ? `<small class="muted">(${item.refunded_quantity} დაბრუნდა)</small>` : ""}
       </span>
       <span>${formatPrice(item.total_minor)}</span>
@@ -60,10 +60,10 @@ function orderHtml(order) {
     </div>`).join("");
 
   const actions = [
-    order.can_pay ? `<button type="button" class="primary-button inline" data-action="pay">💳 გადახდა</button>` : "",
+    order.can_pay ? `<button type="button" class="primary-button inline" data-action="pay">გადახდა</button>` : "",
     order.can_cancel ? `<button type="button" class="small-button danger" data-action="cancel">შეკვეთის გაუქმება</button>` : "",
     order.can_request_refund ? `<button type="button" class="small-button" data-action="refund">თანხის დაბრუნების მოთხოვნა</button>` : "",
-    `<a class="small-button" href="/api/orders/${order.id}/invoice" target="_blank" rel="noopener">🧾 ინვოისი</a>`,
+    `<a class="small-button" href="/api/orders/${order.id}/invoice" target="_blank" rel="noopener">ინვოისი</a>`,
   ].join("");
 
   return `
@@ -75,11 +75,11 @@ function orderHtml(order) {
       <div class="muted small">
         ${PAYMENT_METHOD_LABELS[order.payment_method]} · ${PAYMENT_STATUS_LABELS[order.payment_status] || order.payment_status}
       </div>
-      <div class="small">📍 ${escapeHtml(formatAddressLine(order.address))}</div>
+      <div class="small">${escapeHtml(formatAddressLine(order.address))}</div>
       <ul class="order-items">${items}</ul>
       <div class="order-totals">
         ${order.discount_minor ? `<span class="discount">ფასდაკლება −${formatPrice(order.discount_minor)}</span>` : ""}
-        <span class="muted">მიტანა ${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : `უფასო${order.member_order ? " ⭐" : ""}`}</span>
+        <span class="muted">მიტანა ${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : `უფასო${order.member_order ? " (გამომწერი)" : ""}`}</span>
         ${order.refunded_minor ? `<span>დაბრუნდა ${formatPrice(order.refunded_minor)}</span>` : ""}
         <b>${formatPrice(order.total_minor)}</b>
       </div>
@@ -190,9 +190,9 @@ async function loadSubscription() {
 function subscriptionBenefitsHtml(sub, delivery) {
   return `
     <ul class="benefits">
-      <li>🚚 <b>უფასო მიტანა</b> ყველა შეკვეთაზე${delivery.fee_minor ? ` (ნაცვლად ${formatPrice(delivery.fee_minor)}-ისა)` : ""}</li>
-      <li>⭐ <b>სპეციალური ფასდაკლებები</b>, მხოლოდ გამომწერებისთვის</li>
-      <li>↩️ გაუქმება ნებისმიერ დროს, ერთი ღილაკით</li>
+      <li><b>უფასო მიტანა</b> ყველა შეკვეთაზე${delivery.fee_minor ? ` (ნაცვლად ${formatPrice(delivery.fee_minor)}-ისა)` : ""}</li>
+      <li><b>სპეციალური ფასდაკლებები</b>, მხოლოდ გამომწერებისთვის</li>
+      <li>გაუქმება ნებისმიერ დროს, ერთი ღილაკით</li>
     </ul>`;
 }
 
@@ -212,7 +212,7 @@ function renderSubscription() {
   if (sub.is_member) {
     const until = formatDate(sub.current_period_end);
     body = `
-      <div class="subscription-head"><h2>⭐ შენ გამომწერი ხარ</h2><span class="status-badge status-delivered">აქტიური</span></div>
+      <div class="subscription-head"><h2>შენ გამომწერი ხარ</h2><span class="status-badge status-delivered">აქტიური</span></div>
       ${sub.auto_renew
         ? `<p>შემდეგი გადახდა: <b>${until}</b>, ${price}${sub.card_mask ? `, ბარათიდან ${escapeHtml(sub.card_mask.slice(-8))}` : ""}.</p>`
         : `<p>გამოწერა გაუქმებულია. უპირატესობები მოქმედებს <b>${until}</b>-მდე, ბარათიდან აღარაფერი ჩამოიჭრება.</p>`}
@@ -227,7 +227,7 @@ function renderSubscription() {
       ? `<p class="form-error">ყოველთვიური გადახდა ვერ ჩამოიჭრა${sub.last_error ? ` (${escapeHtml(sub.last_error)})` : ""}. ჩვენ რამდენიმე დღე ისევ ვცდით, ან გამოიწერე სხვა ბარათით.</p>`
       : sub.status === "pending" && sub.last_error ? `<p class="form-error">წინა მცდელობა: ${escapeHtml(sub.last_error)}.</p>` : "";
     body = `
-      <div class="subscription-head"><h2>⭐ გამოწერა</h2><span class="subscription-price">${price}</span></div>
+      <div class="subscription-head"><h2>გამოწერა</h2><span class="subscription-price">${price}</span></div>
       ${warning}
       ${subscriptionBenefitsHtml(sub, delivery)}
       <div class="order-actions">
@@ -241,7 +241,7 @@ function renderSubscription() {
   box.innerHTML = `${body}<p class="form-error" data-role="sub-error"></p>`;
 }
 
-$("subscription").addEventListener("click", async (event) => {
+async function onSubscriptionClick(event) {
   const button = event.target.closest("[data-sub]");
   if (!button) return;
   const action = button.dataset.sub;
@@ -263,7 +263,8 @@ $("subscription").addEventListener("click", async (event) => {
     error.textContent = err.message;
     button.disabled = false;
   }
-});
+}
+$("subscription").addEventListener("click", onSubscriptionClick);
 
 $("logoutButton").onclick = async () => {
   await Session.logout();

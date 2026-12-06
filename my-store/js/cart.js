@@ -124,7 +124,7 @@ function renderTotals() {
     const line = quoteLineFor(Number(row.dataset.productId));
     const promo = row.querySelector(".cart-item-promo");
     promo.textContent = line && line.discount_minor
-      ? `🎁 ${line.promotion_title}: −${formatPrice(line.discount_minor)}`
+      ? `${line.promotion_title}: −${formatPrice(line.discount_minor)}`
       : "";
   });
 
@@ -144,7 +144,7 @@ function totalsHtml(quote) {
     : "";
   const deliveryText = quote.delivery_fee_minor
     ? formatPrice(quote.delivery_fee_minor)
-    : `<span class="discount">უფასო${quote.member ? " ⭐" : ""}</span>`;
+    : `<span class="discount">უფასო${quote.member ? " (გამომწერი)" : ""}</span>`;
   // "კიდევ 12 ₾ და მიტანა უფასოა"
   const missing = quote.free_delivery_from_minor - itemsTotal;
   const thresholdHint = quote.delivery_fee_minor && quote.free_delivery_from_minor > 0 && missing > 0
@@ -168,7 +168,6 @@ function memberUpsellHtml(quote) {
   if (quote.member || !quote.member_savings_minor) return "";
   return `
     <a class="member-upsell" href="account.html#subscription">
-      <span>⭐</span>
       <span>გამოწერით ამ შეკვეთაზე დაზოგავდი <b>${formatPrice(quote.member_savings_minor)}</b>
         <small>უფასო მიტანა და სპეც. ფასდაკლებები · ${formatPrice(quote.subscription_price_minor)}/თვე</small></span>
     </a>`;

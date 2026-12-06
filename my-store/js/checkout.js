@@ -47,7 +47,7 @@ function renderOrderSummary() {
     .map(({ product, quantity }) => {
       const line = quoteLineFor(product.id);
       const total = line ? line.total_minor : product.price_minor * quantity;
-      const promo = line && line.discount_minor ? `<small class="discount">🎁 ${escapeHtml(line.promotion_title)}</small>` : "";
+      const promo = line && line.discount_minor ? `<small class="discount">${escapeHtml(line.promotion_title)}</small>` : "";
       return `
         <div class="summary-line">
           <span>${quantity} × ${escapeHtml(product.name)} ${promo}</span>
@@ -80,7 +80,7 @@ function prefillForm() {
     fill("doorCode", last.door_code);
     if (typeof last.lat === "number" && typeof last.lng === "number") {
       selectedCoordinates = { lat: last.lat, lng: last.lng };
-      setLocationMessage("📍 გამოყენებულია წინა შეკვეთის მისამართი. საჭიროებისას შეცვალე.");
+      setLocationMessage("გამოყენებულია წინა შეკვეთის მისამართი. საჭიროებისას შეცვალე.");
     }
   }
 }
@@ -113,7 +113,7 @@ function applyPickedLocation(result) {
   const address = result.address;
 
   if (!address) {
-    setLocationMessage("📍 წერტილი შენახულია, მაგრამ მისამართი ვერ ამოვიცანი. შეავსე ველები ხელით.", "warn");
+    setLocationMessage("წერტილი შენახულია, მაგრამ მისამართი ვერ ამოვიცანი. შეავსე ველები ხელით.", "warn");
     $("street").focus();
     return;
   }
@@ -126,13 +126,13 @@ function applyPickedLocation(result) {
   });
 
   if (!address.street) {
-    setLocationMessage("📍 წერტილი შენახულია. ქუჩა ვერ ამოვიცანი, ჩაწერე ხელით.", "warn");
+    setLocationMessage("წერტილი შენახულია. ქუჩა ვერ ამოვიცანი, ჩაწერე ხელით.", "warn");
     $("street").focus();
   } else if (!address.house_number) {
-    setLocationMessage("📍 მისამართი შეივსო, მაგრამ ქუჩის ნომერი ვერ მოიძებნა. ჩაწერე ხელით.", "warn");
+    setLocationMessage("მისამართი შეივსო, მაგრამ ქუჩის ნომერი ვერ მოიძებნა. ჩაწერე ხელით.", "warn");
     $("houseNumber").focus();
   } else {
-    setLocationMessage("📍 მისამართი შეივსო. შეამოწმე და საჭიროებისას დააზუსტე.", "success");
+    setLocationMessage("მისამართი შეივსო. შეამოწმე და საჭიროებისას დააზუსტე.", "success");
   }
 }
 
@@ -287,7 +287,7 @@ function renderSuccess(order, paymentError) {
     : "";
   $("successView").innerHTML = `
     <div class="success">
-      <div class="success-icon">${paymentError ? "⚠️" : "✅"}</div>
+      <div class="success-icon ${paymentError ? "warn" : "ok"}"></div>
       <h3>შეკვეთა #${order.number} მიღებულია</h3>
       <p>გმადლობთ, ${escapeHtml(order.customer.name)}! კურიერი დაგიკავშირდება ნომერზე
         <b>${escapeHtml(formatPhone(order.customer.phone))}</b>.</p>
@@ -296,7 +296,7 @@ function renderSuccess(order, paymentError) {
         <dt>მისამართი</dt><dd>${escapeHtml(formatAddressLine(order.address))}</dd>
         ${order.address.details ? `<dt>აღწერა</dt><dd>${escapeHtml(order.address.details)}</dd>` : ""}
         ${order.discount_minor ? `<dt>ფასდაკლება</dt><dd class="discount">−${formatPrice(order.discount_minor)}</dd>` : ""}
-        <dt>მიტანა</dt><dd>${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : `უფასო${order.member_order ? " ⭐" : ""}`}</dd>
+        <dt>მიტანა</dt><dd>${order.delivery_fee_minor ? formatPrice(order.delivery_fee_minor) : `უფასო${order.member_order ? " (გამომწერი)" : ""}`}</dd>
         <dt>ჯამი</dt><dd>${formatPrice(order.total_minor)} · ${PAYMENT_METHOD_LABELS[order.payment_method]}</dd>
       </dl>
       ${solanaPayHtml(order)}

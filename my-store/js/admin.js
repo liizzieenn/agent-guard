@@ -33,7 +33,6 @@ async function startAdmin() {
          <a class="primary-button inline" href="account.html?next=admin.html">შესვლა</a>`;
     return;
   }
-  $("adminUser").textContent = "👤 " + user.name;
   $("adminApp").hidden = false;
   document.querySelectorAll(".admin-tabs [data-tab]").forEach((tab) => {
     tab.onclick = () => showTab(tab.dataset.tab);
