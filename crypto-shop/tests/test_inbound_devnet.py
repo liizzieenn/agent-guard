@@ -11,6 +11,15 @@ MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
 SYSTEM_PROGRAM = "11111111111111111111111111111111"
 
 
+def paid_orders():
+    """ჩაწერილი (გადახდილი) შეკვეთები ბაზიდან: პორტფელის API აღარ არსებობს."""
+    conn = shop.db()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM orders ORDER BY id")]
+    finally:
+        conn.close()
+
+
 @pytest.fixture
 def checkout(tmp_path, monkeypatch):
     wallet = str(Keypair().pubkey())
@@ -80,7 +89,7 @@ def test_success_credits_only_once(checkout):
     assert quote["network"] == "devnet"
     assert quote["sol"] == "0.005000000"
     assert quote["lamports"] == 5_000_000
-    assert client.get("/api/portfolio").json()["orders"] == []
+    assert paid_orders() == []
     sig, _ = transaction(quote)
     paid = confirm(client, quote, sig)
     assert paid.status_code == 200, paid.text
@@ -88,10 +97,10 @@ def test_success_credits_only_once(checkout):
     assert paid.json()["explorer"].endswith("?cluster=devnet")
     assert confirm(client, quote, sig).status_code == 409
     assert confirm(client, new_quote(), sig).status_code == 409
-    portfolio = client.get("/api/portfolio").json()
-    assert len(portfolio["orders"]) == 1
-    assert portfolio["orders"][0]["delivery"] == "custodial"
-    assert portfolio["holdings"][0]["amount"] == quote["amount"]
+    orders = paid_orders()
+    assert len(orders) == 1
+    assert orders[0]["delivery"] == "custodial"
+    assert orders[0]["amount"] == quote["amount"]
 
 
 def test_wrong_order_owner_does_not_call_rpc(checkout):
@@ -115,7 +124,7 @@ def test_wrong_network_stops_before_signature_check(checkout):
     assert confirm(client, quote, sig).status_code == 503
     assert calls == ["getGenesisHash"]
     assert client.post("/api/devnet/quote", json={"symbol": "ETH", "gel": "50.00"}).status_code == 503
-    assert client.get("/api/portfolio").json()["orders"] == []
+    assert paid_orders() == []
 
 
 @pytest.mark.parametrize("corruption", ["amount", "memo", "recipient", "reverted", "outbound", "before-quote"])
@@ -138,7 +147,7 @@ def test_wrong_transaction_cannot_credit(checkout, corruption):
     elif corruption == "before-quote":
         tx["blockTime"] -= 11
     assert confirm(client, quote, sig).status_code == 422
-    assert client.get("/api/portfolio").json()["holdings"] == []
+    assert paid_orders() == []
 
 
 def test_concurrent_confirmation_credits_at_most_once(checkout):
