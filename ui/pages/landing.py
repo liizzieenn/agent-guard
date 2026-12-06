@@ -150,8 +150,48 @@ def _hero() -> None:
        + '</div></div>'
        '<div class="ag-lp-hands"><img src="/app/static/img/hero-hands.png" alt="რობოტის და ადამიანის ხელები">'
        '<span class="ag-hand ag-hand--robot" aria-hidden="true"></span>'
-       '<span class="ag-hand ag-hand--human" aria-hidden="true"></span></div>'
-       '</section>')
+       '<span class="ag-hand ag-hand--human" aria-hidden="true"></span>'
+       '<div class="ag-touch" aria-hidden="true">'
+       '<span class="ag-touch-point"></span>'
+       '<div class="ag-touch-card">'
+       '<span class="ag-touch-art"><svg viewBox="0 0 40 48" fill="none">'
+       '<path d="M10 5h20l-2 6 5 26a5 5 0 0 1-5 6H12a5 5 0 0 1-5-6l5-26z" fill="#212625"/>'
+       '<path d="M11 8h18m-18 4h18" stroke="#ece7da" opacity=".45"/>'
+       '<rect x="12" y="19" width="16" height="16" rx="3" fill="#eee9db"/>'
+       '<path d="M24 23c2 2 0 6-2 8s-6 3-7 0c-1-2 1-5 3-7s5-3 6-1Z" fill="#343a31"/>'
+       '<path d="M22 23c-1 4-1 6-6 8" stroke="#eee9db" stroke-width="1"/>'
+       '</svg></span>'
+       '<span class="ag-touch-info"><strong>არაბიკა</strong><small>ყავის მარცვალი · 250 გ</small></span>'
+       '<span class="ag-touch-check">' + icon("check") + '</span></div></div></div></section>')
+    st.html("""<script>
+(() => {
+  if (CSS.supports('animation-timeline: scroll(nearest block)') && CSS.supports('animation-range: 18px 250px')) return;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let pending = false;
+  function draw() {
+    pending = false;
+    const stage = document.querySelector('.ag-lp-hands');
+    if (!stage || motion.matches) return;
+    const main = stage.closest('[data-testid="stMain"]');
+    const viewport = main && main.scrollHeight > main.clientHeight ? main : document.scrollingElement;
+    const p = Math.max(0, Math.min(1, ((viewport?.scrollTop || 0) - 18) / 232));
+    const ease = p * p * (3 - 2 * p);
+    stage.style.setProperty('--ag-hand-x', (2.06 * ease) + '%');
+    stage.style.setProperty('--ag-hand-y', (5 * ease) + '%');
+    stage.dataset.agMotion = p >= .985 ? 'touch' : 'scroll';
+  }
+  function refresh() {
+    if (!pending) { pending = true; requestAnimationFrame(draw); }
+  }
+  if (!window.__agHeroScroll) {
+    window.__agHeroScroll = refresh;
+    document.addEventListener('scroll', refresh, {capture: true, passive: true});
+    window.addEventListener('resize', refresh, {passive: true});
+    motion.addEventListener('change', refresh);
+  }
+  window.__agHeroScroll();
+})();
+</script>""", unsafe_allow_javascript=True)
 
 
 TICKER = (("lock", "ბიუჯეტის ზღვარი"), ("shield-check", "Firewall-ის შემოწმება"),

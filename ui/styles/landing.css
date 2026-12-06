@@ -431,6 +431,62 @@
 }
 @keyframes ag-robot-meets { to { transform: translateX(2.06%); } }
 @keyframes ag-human-meets { to { transform: translate(-2.06%, 5%); } }
+
+/* Product and its approval cue share the fingertips' meeting point. */
+.ag-touch { position: absolute; z-index: 3; left: 50.42%; top: 28.6%; pointer-events: none; }
+.ag-touch-point {
+  position: absolute; inset: -4px auto auto -4px; width: 8px; height: 8px;
+  border-radius: 50%; opacity: 0; background: #b9e284; box-shadow: 0 0 0 6px rgba(153, 211, 93, .2);
+}
+.ag-touch-card {
+  position: absolute; bottom: clamp(8px, .9vw, 16px); left: 0; transform: translateX(-50%);
+  box-sizing: border-box; display: flex; align-items: center; gap: .55rem; width: max-content;
+  padding: .35rem .55rem .35rem .4rem; border: 1px solid #d7dad2; border-radius: .75rem;
+  background: #fff; color: #171d16; box-shadow: 0 5px 16px rgba(23, 26, 22, .12);
+}
+.ag-touch-art {
+  width: clamp(24px, 3vw, 36px); height: clamp(27px, 3vw, 36px); display: grid; place-items: center;
+  border-radius: .42rem; background: #f4f1e8;
+}
+.ag-touch-art svg { width: 68%; height: 90%; }
+.ag-touch-info { display: grid; gap: .04rem; text-align: left; line-height: 1.15; }
+.ag-touch-info strong { font-size: clamp(.68rem, 1.1vw, .82rem); font-weight: 650; }
+.ag-touch-info small { font-size: clamp(.57rem, .9vw, .68rem); color: #485046; white-space: nowrap; }
+.ag-touch-check { display: grid; place-items: center; width: 1rem; opacity: 0; color: #31551b; }
+.ag-touch-check svg { width: 100%; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ag-lp-hands[data-ag-motion] img { opacity: 0; }
+  .ag-lp-hands[data-ag-motion] .ag-hand {
+    display: block; position: absolute; inset: 0;
+    background: url("/app/static/img/hero-hands.png") center / contain no-repeat; animation: none;
+  }
+  .ag-lp-hands[data-ag-motion] .ag-hand--robot {
+    clip-path: inset(0 50% 0 0); transform: translateX(var(--ag-hand-x, 0%));
+  }
+  .ag-lp-hands[data-ag-motion] .ag-hand--human {
+    clip-path: inset(0 0 0 50%); transform: translate(calc(-1 * var(--ag-hand-x, 0%)), var(--ag-hand-y, 0%));
+  }
+  .ag-lp-hands[data-ag-motion="touch"] .ag-touch-card {
+    background: #e9f7db; border-color: #98b977; box-shadow: 0 5px 18px rgba(67, 107, 39, .2);
+  }
+  .ag-lp-hands[data-ag-motion="touch"] :is(.ag-touch-point, .ag-touch-check) { opacity: 1; }
+}
+@supports (animation-timeline: scroll(nearest block)) and (animation-range: 18px 250px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .ag-lp-hands:not([data-ag-motion]) :is(.ag-touch-card, .ag-touch-point, .ag-touch-check) {
+      animation-duration: 1s; animation-fill-mode: both; animation-timing-function: linear;
+      animation-timeline: scroll(nearest block); animation-range: 18px 250px;
+    }
+    .ag-lp-hands:not([data-ag-motion]) .ag-touch-card { animation-name: ag-touch-card-approve; }
+    .ag-lp-hands:not([data-ag-motion]) :is(.ag-touch-point, .ag-touch-check) { animation-name: ag-touch-confirm; }
+  }
+}
+@keyframes ag-touch-card-approve {
+  96% { background: #fff; border-color: #d7dad2; box-shadow: 0 5px 16px rgba(23, 26, 22, .12); }
+  to { background: #e9f7db; border-color: #98b977; box-shadow: 0 5px 18px rgba(67, 107, 39, .2); }
+}
+@keyframes ag-touch-confirm { 98% { opacity: 0; } to { opacity: 1; } }
+
 .ag-landing-steps article small {
   display: inline-block;
   padding: .25rem .5rem;
