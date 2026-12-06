@@ -60,6 +60,7 @@ LLM = Callable[[str, list, list], Any]  # (system, messages, tools) -> Message
 
 class UserData(Protocol):
     def repeat_demo_card(self, user_id: str, last4: str) -> dict | None: ...
+    def default_demo_card_last4(self, user_id: str) -> str | None: ...
     def context(self, user_id: str) -> dict: ...
     def remember_preference(self, user_id: str, topic: str, details_ka: str) -> dict: ...
     def forget_preference(self, user_id: str, topic: str) -> bool: ...
@@ -523,6 +524,19 @@ class ShoppingAgent:
         if had_card:
             s.log("card_in_chat_redacted")
             text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
+        budget_pending = s.pending and s.pending["kind"] == "budget_confirm"
+        budget_yes = normalized in {"მაწყობს", "კი მაწყობს", "დიახ მაწყობს", "კარგი მაწყობს", "ვადასტურებ"} and "?" not in text
+        offer = s.pending if budget_pending else self._legacy_budget_offer(s) if budget_yes and not s.pending else None
+        if offer:
+            if budget_yes:
+                reply = await self._confirm_budget(s, offer)
+            elif normalized in {"არა", "არ მაწყობს", "გააუქმე", "არა მადლობა"}:
+                s.pending = None
+                reply = "კარგი, ამ თანხით შეკვეთას არ გავაგრძელებ."
+            else:
+                return self._budget_question(s, offer)
+            s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+            return reply
         if self.checkout_forms and not s.pending and not had_card and self._same_order_command(s, text):
             reply = await self._repeat_last_order(s)
             s.recommendations.clear()
@@ -553,6 +567,150 @@ class ShoppingAgent:
                 return await self._named_catalog_preview(s, text, query)
         s.messages.append({"role": "user", "content": text})
         return await self._run(s)
+
+    def _budget_offer(self, s: Session, cart_id: str) -> dict | None:
+        """A local demo can offer a new exact ceiling; the old signed limit is never bypassed."""
+        old = s.intent or {}
+        cart = s.carts.get(cart_id) or {}
+        c = old.get("constraints") or {}
+        total, limit = cart.get("total") or {}, c.get("max_total") or {}
+        high, low = total.get("amount_minor"), limit.get("amount_minor")
+        rows = cart.get("items") or []
+        if (not self.checkout_forms or not jury_mode() or os.getenv("TBC_MODE") != "mock"
+                or os.getenv("PAYMENT_MODE", "") not in {"", "mock"} or site_url("store_main") != "http://127.0.0.1:8000"
+                or s.intent_status != "active" or old.get("user_id") != s.user_id or not old.get("approved_by")
+                or not old.get("ship_to") or cart.get("intent_id") != old.get("id")
+                or (cart.get("merchant") or {}).get("id") != "store_main" or "store_main" not in self.allowed(s)
+                or len(rows) != 1 or (s.payment or {}).get("cart_id") == cart_id
+                or total.get("currency") != "GEL" or limit.get("currency") != "GEL"
+                or type(high) is not int or type(low) is not int or not 0 < low < high <= 100000000):
+            return None
+        hints = c.get("item_hints") or {}
+        if (not hints.get("product_details_hash") or hints.get("product_sku") != rows[0].get("sku")
+                or c.get("payment_method") not in {"card_prepaid", "cash_on_delivery"}):
+            return None
+        return {"kind": "budget_confirm", "cart_id": cart_id, "intent_id": old["id"], "total": high}
+
+    @staticmethod
+    def _budget_question(s: Session, offer: dict) -> str:
+        cart = s.carts[offer["cart_id"]]
+        limit = s.require_intent()["constraints"]["max_total"]["amount_minor"]
+        delivery = cart["shipping"]["amount"]["amount_minor"]
+        return (f"შეკვეთის ჯამი **{offer['total'] / 100:g} ₾**-ია, აქედან მიწოდება {delivery / 100:g} ₾. "
+                f"თქვენი ლიმიტია {limit / 100:g} ₾. თუ ეს ჯამი გაწყობთ და გსურთ შეკვეთა, დაწერეთ „მაწყობს“.")
+
+    def _legacy_budget_offer(self, s: Session) -> dict | None:
+        """Recover only a previously disclosed amount from the latest genuine budget-only block."""
+        if not s.messages:
+            return None
+        latest = next((m.get("content") for m in reversed(s.messages) if m.get("role") == "assistant"), "")
+        if isinstance(latest, list):
+            latest = " ".join((b.get("text", "") if isinstance(b, dict) else getattr(b, "text", ""))
+                              for b in latest)
+        if not isinstance(latest, str) or not re.search("ბიუჯეტ|ლიმიტ", latest):
+            return None
+        for event in reversed(s.events):
+            if event.get("kind") != "tool" or event.get("name") != "request_payment":
+                continue
+            out = event.get("output") or {}
+            if out.get("status") != "blocked" or set(out.get("reason_codes") or []) != {"OVER_BUDGET"}:
+                return None
+            offer = self._budget_offer(s, (event.get("input") or {}).get("cart_id", ""))
+            if offer and any(round(float(m[1].replace(",", ".")) * 100) == offer["total"]
+                             for m in _BUDGET.finditer(latest)):
+                return offer
+            return None
+        return None
+
+    def _finish_approved_budget_payment(self, s: Session, cart_id: str) -> str:
+        try:
+            outcome = self._request_payment(s, cart_id)
+        except (ToolError, httpx.HTTPError, ExceptionGroup, KeyError, ValueError):
+            return "გადახდის შედეგი ვერ დავადასტურე. ხელახლა ცდამდე შეამოწმეთ შეკვეთები მაღაზიაში."
+        finally:
+            s.card = None
+        if outcome["status"] in ORDER_DONE:
+            order_id = (s.payment or {}).get("order_id")
+            s.invoice_html = s.invoice_order_id = s.order_actions = None
+            return f"შეკვეთა გაფორმდა: {order_id}."
+        if outcome["status"] == "requires_human":
+            return PENDING_TEXT["payment"]
+        if outcome["status"] == "needs_card":
+            s.pending["approved_budget"] = True
+            return "ახალი ჯამი დადასტურებულია. დარჩა მხოლოდ გადახდის ბარათის არჩევა."
+        return "შეკვეთა ვერ გაფორმდა. გადახდას ავტომატურად აღარ გავიმეორებ."
+
+    async def _confirm_budget(self, s: Session, offer: dict) -> str:
+        if self._budget_offer(s, offer["cart_id"]) != offer:
+            s.pending = None
+            return "ეს შეთავაზება აღარ არის აქტიური. არაფერი შემიკვეთავს."
+        old = s.require_intent()
+        cart = s.carts[offer["cart_id"]]
+        item = cart["items"][0]
+        size = (item.get("attributes") or {}).get("size")
+        mid, sku = "store_main", item["sku"]
+        constraints = {**old["constraints"], "max_total": cart["total"]}
+        prior_card = None
+        for event in reversed(s.events):
+            if event.get("kind") == "card_added":
+                prior_card = event.get("last4")
+                break
+            if event.get("kind") == "intent_approved":
+                if event.get("intent_id") == old["id"]:
+                    prior_card = event.get("demo_last4")
+                break
+        lookup = getattr(self.user_data, "repeat_demo_card", None)
+        card = (lookup(s.user_id, prior_card) if constraints["payment_method"] == "card_prepaid"
+                and prior_card and callable(lookup) else None)
+        draft_id = None
+        keep_new = False
+        s.pending = None
+        try:
+            live_old = self.guard.get_mandate(old["id"])
+            if (live_old.get("state", {}).get("status") != "active"
+                    or any(live_old.get(k) != old.get(k) for k in ("user_id", "ship_to", "constraints", "approved_by"))):
+                return "წინა მანდატი აღარ დასტურდება. არაფერი შემიკვეთავს."
+            s.intent = self.guard.propose_intent({"user_id": s.user_id, "ship_to": old["ship_to"],
+                                                "natural_language_ka": old["natural_language_ka"],
+                                                "constraints": constraints, "hitl_policy": old["hitl_policy"],
+                                                "trace_id": old["trace_id"]})
+            draft_id = s.intent["id"]
+            quote = await self._create_quote(s, {"merchant_id": mid, "sku": sku,
+                                                  "quantity": item["quantity"], "size": size})
+            rows = quote["items"]
+            if (quote.get("merchant_id") != mid or quote.get("total") != cart["total"]
+                    or (quote.get("shipping") or {}).get("amount") != cart["shipping"]["amount"]
+                    or len(rows) != 1 or rows[0].get("size") != size
+                    or any(rows[0].get(k) != item.get(k) for k in ("sku", "quantity", "unit_price"))):
+                return "თანხმობის შემდეგ ფასი ან შეკვეთის პირობები შეიცვალა. არაფერი შემიკვეთავს."
+            s.intent = self.guard.approve_intent(draft_id, method="test")
+            if s.intent_status != "active":
+                return "განახლებული მანდატი ვერ დადასტურდა. არაფერი შემიკვეთავს."
+            signed = self._request_cart(s, quote["quote_id"])
+            if signed["status"] != "signed":
+                return "განახლებული კალათა ვერ დადასტურდა. არაფერი შემიკვეთავს."
+            new_cart = s.carts[signed["cart_id"]]
+            if ((new_cart.get("merchant") or {}).get("id") != mid or new_cart.get("total") != cart["total"]
+                    or new_cart.get("items") != cart["items"]
+                    or any(new_cart["shipping"].get(k) != cart["shipping"].get(k) for k in ("address", "amount"))):
+                return "ხელმოწერილი კალათის პირობები შეიცვალა. არაფერი შემიკვეთავს."
+            self.guard.revoke(old["id"])
+            s.log("budget_increase_approved", old_intent_id=old["id"], intent_id=draft_id,
+                  amount_minor=offer["total"], currency="GEL")
+            keep_new = True
+            s.card = card
+            return self._finish_approved_budget_payment(s, signed["cart_id"])
+        except (ToolError, httpx.HTTPError, ExceptionGroup, KeyError, ValueError):
+            return "იმავე პირობებით შეკვეთის გაგრძელება ვერ დადასტურდა. არაფერი შემიკვეთავს."
+        finally:
+            s.card = None
+            if not keep_new:
+                s.intent = old
+                if draft_id:
+                    try:
+                        self.guard.revoke(draft_id, missing_ok=True)
+                    except (ToolError, httpx.HTTPError):
+                        pass
 
     @staticmethod
     def _same_order_command(s: Session, text: str) -> bool:
@@ -1097,7 +1255,13 @@ class ShoppingAgent:
                                           "მხოლოდ თავდაპირველი ნივთით.")
             return await self.send(s, "[UI] მომხმარებელმა მიზანი არ დაადასტურა.")
         s.intent = self.guard.approve_intent(s.require_intent()["id"])
-        s.log("intent_approved", intent_id=s.intent["id"])
+        details = {}
+        if (self.checkout_forms and jury_mode() and os.getenv("TBC_MODE") == "mock"
+                and s.intent.get("constraints", {}).get("payment_method") == "card_prepaid"):
+            lookup = getattr(self.user_data, "default_demo_card_last4", None)
+            if callable(lookup):
+                details["demo_last4"] = lookup(s.user_id)
+        s.log("intent_approved", intent_id=s.intent["id"], **details)
         hint = " გააგრძელე ძებნა."
         constraints = s.intent.get("constraints") or {}
         selected = constraints.get("item_hints") or {}
@@ -1272,7 +1436,13 @@ class ShoppingAgent:
     async def provide_card(self, s: Session, card: dict | None) -> str:
         """UI: მომხმარებელმა ბარათი შეიყვანა (None: უარი). მონაცემები LLM-ს არ გადაეცემა, მხოლოდ ბოლო 4 ციფრი."""
         assert s.pending and s.pending["kind"] == "card"
+        approved_budget = s.pending.get("approved_budget")
         cart_id, s.pending = s.pending["cart_id"], None
+        if approved_budget:
+            if card is None:
+                return "გადახდა გაუქმდა. შეკვეთა არ გაფორმებულა."
+            s.card = card
+            return self._finish_approved_budget_payment(s, cart_id)
         if card is None:
             s.log("card_declined_by_user")
             return await self.send(s, "[UI] მომხმარებელმა ბარათის შეყვანაზე უარი თქვა. გადახდა არ მოხდა.")
@@ -1423,6 +1593,10 @@ class ShoppingAgent:
                                 "content": json.dumps(out, ensure_ascii=False)})
             s.messages.append({"role": "user", "content": results})
             if s.pending:  # ადამიანის დასტური საჭიროა: ციკლს ვაჩერებთ
+                if s.pending["kind"] == "budget_confirm":
+                    reply = self._budget_question(s, s.pending)
+                    s.messages.append({"role": "assistant", "content": reply})
+                    return reply
                 if s.pending["kind"] in ("store_connection", "checkout_details"):
                     return PENDING_TEXT[s.pending["kind"]]
                 public = _customer_reply(text) if jury_mode() else text.strip()
@@ -1950,6 +2124,10 @@ class ShoppingAgent:
         mid = s.carts[cart_id]["merchant"]["id"]
         if not checkout_allowed(mid):
             raise ToolError(JURY_CHECKOUT_MESSAGE)
+        if offer := self._budget_offer(s, cart_id):
+            s.pending = offer
+            s.card = None
+            return {"status": "budget_confirmation_required", "amount": s.carts[cart_id]["total"]}
         if merchant_checkout(mid) == "merchant":  # ნამდვილი მაღაზია: მისი ანგარიშით და ბანკით
             if mid not in s.store_accounts:
                 raise ToolError("მაღაზიის ანგარიში დაკავშირებული აღარ არის. სთხოვე, „ანგარიშის“ გვერდზე დააკავშიროს.")

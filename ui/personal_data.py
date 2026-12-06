@@ -131,6 +131,12 @@ class AgentData:
         except payment_methods.PaymentMethodError:
             return None
 
+    def default_demo_card_last4(self, user_id: str) -> str | None:
+        from ui import payment_methods
+
+        card = payment_methods.default_for_user(user_id)
+        return card.last4 if card else None
+
     def context(self, user_id: str) -> dict:
         return {
             "preferences": [asdict(p) for p in preferences(user_id)],

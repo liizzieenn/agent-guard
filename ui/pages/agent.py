@@ -103,8 +103,10 @@ def live() -> None:
         with body:
             if ss.error and not queued:
                 st.error(ss.error)
-    st.chat_input("რა გინდათ იყიდოთ?", key="agent_message_input", on_submit=_submit_chat,
-                  disabled=agent is None or bool(ss.session.pending) or bool(queued))
+    budget_confirmation = (ss.session.pending or {}).get("kind") == "budget_confirm"
+    placeholder = "მაწყობს / არ მაწყობს" if budget_confirmation else "რა გინდათ იყიდოთ?"
+    st.chat_input(placeholder, key="agent_message_input", on_submit=_submit_chat,
+                  disabled=agent is None or (bool(ss.session.pending) and not budget_confirmation) or bool(queued))
     if queued:
         fn, args, visible = queued
         with body:

@@ -306,5 +306,5 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         bundle_card(agent, p)
     elif p["kind"] == "card":
         card_form(agent, p)
-    if can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
+    if p["kind"] != "budget_confirm" and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
         change_panel(agent, s)
