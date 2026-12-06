@@ -49,11 +49,14 @@ def has_credentials() -> bool:
     return any(d.is_dir() and any(d.iterdir()) for d in dirs)
 
 
-def build_agent(user_data: UserData | None = None) -> ShoppingAgent:
+def build_agent(user_data: UserData | None = None, *, merchant_ids: tuple[str, ...] | None = None) -> ShoppingAgent:
     guard = Guard(httpx.Client(base_url=env("MANDATE_URL", "http://127.0.0.1:8001")),
                   httpx.Client(base_url=env("FIREWALL_URL", "http://127.0.0.1:8002")),
                   httpx.Client(base_url=env("PAYMENT_URL", "http://127.0.0.1:8003")))
-    merchants = Merchants(merchant_urls(), names={mid: m["name_ka"] for mid, m in MERCHANTS.items()})
+    targets = merchant_urls()
+    if merchant_ids is not None:
+        targets = {mid: targets[mid] for mid in merchant_ids}
+    merchants = Merchants(targets, names={mid: MERCHANTS[mid]["name_ka"] for mid in targets})
     return ShoppingAgent(guard, merchants, user_data=user_data)
 
 

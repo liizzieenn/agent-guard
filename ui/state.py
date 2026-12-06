@@ -28,11 +28,13 @@ from ui import addresses, auth, history, personal_data, store_accounts, stores
 from ui.format import ORDER_DONE
 
 COOKIE = "ag_session"
+# Current web rollout: search access only, not a change to checkout or store registration.
+SEARCH_MERCHANT_IDS = ("store_main",)
 
 
 def build_agent():
     from agent.cli import build_agent as build
-    return build(user_data=personal_data.AgentData())
+    return build(user_data=personal_data.AgentData(), merchant_ids=SEARCH_MERCHANT_IDS)
 
 
 @st.cache_data(ttl=5, show_spinner=False)
@@ -40,7 +42,8 @@ def health() -> dict[str, bool]:
     urls = {"Mandate service": config.env("MANDATE_URL", "http://127.0.0.1:8001") + "/health",
             "Firewall": config.env("FIREWALL_URL", "http://127.0.0.1:8002") + "/health",
             "Payment adapter": config.env("PAYMENT_URL", "http://127.0.0.1:8003") + "/health"}
-    urls |= {f"მაღაზია „{MERCHANTS[mid]['name_ka']}“": url for mid, url in merchant_urls().items()}
+    urls |= {f"მაღაზია „{MERCHANTS[mid]['name_ka']}“": url for mid, url in merchant_urls().items()
+             if mid in SEARCH_MERCHANT_IDS}
     out = {}
     for name, url in urls.items():
         try:
