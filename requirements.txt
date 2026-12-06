@@ -7,6 +7,7 @@ streamlit>=1.50
 python-dotenv>=1.0
 anthropic>=0.40
 pytest>=8
+Pillow>=12      # bounded catalog thumbnails for the ChatGPT plugin
 cryptography>=42
 python-multipart>=0.0.9   # my-store (ფორმები)
 solders>=0.27            # Solana devnet (PAYMENT_MODE=solana): ტრანზაქციების აწყობა და ხელმოწერა

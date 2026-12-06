@@ -1,0 +1,39 @@
+# Run from the repository root with docker compose --env-file <private-env> -f deploy/full-demo.compose.yaml.
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile.agentguard
+    init: true
+    restart: unless-stopped
+    environment:
+      AGENT_PUBLIC_HOST: ${AGENT_PUBLIC_HOST:?Set your HTTPS agent host}
+      STORE_PUBLIC_HOST: ${STORE_PUBLIC_HOST:?Set your HTTPS store host}
+      DEMO_DATA_DIR: /state
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Use a dedicated demo API key}
+      MANDATE_HMAC_KEY: ${MANDATE_HMAC_KEY:?Generate a dedicated mandate secret}
+      FIREWALL_HMAC_KEY: ${FIREWALL_HMAC_KEY:?Generate a dedicated firewall secret}
+      ADAPTER_HMAC_KEY: ${ADAPTER_HMAC_KEY:?Generate a dedicated adapter secret}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Generate a dedicated service token}
+      UI_TOKEN: ${UI_TOKEN:?Generate a dedicated UI token}
+    volumes:
+      - demo-state:/state
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      AGENT_PUBLIC_HOST: ${AGENT_PUBLIC_HOST:?Set your HTTPS agent host}
+      STORE_PUBLIC_HOST: ${STORE_PUBLIC_HOST:?Set your HTTPS store host}
+      AGENT_DEMO_USER: ${AGENT_DEMO_USER:?Set a demo access name}
+      AGENT_DEMO_PASSWORD_HASH: ${AGENT_DEMO_PASSWORD_HASH:?Set a Caddy password hash}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.demo:/etc/caddy/Caddyfile:ro
+      - edge-state:/data
+volumes:
+  demo-state:
+  edge-state:

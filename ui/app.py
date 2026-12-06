@@ -38,6 +38,7 @@ def main() -> None:
           for path, label, icon in SETTINGS_PAGES),
         st.Page("pages/security.py", title="უსაფრთხოება", icon=":material/shield_lock:", visibility=guest),
         st.Page("pages/about.py", title="ჩვენ შესახებ", icon=":material/groups:", visibility=guest),
+        st.Page("pages/developers.py", title="დეველოპერებისთვის", icon=":material/code:", visibility="hidden"),
         st.Page("pages/account.py", title="ანგარიში", icon=":material/account_circle:", visibility=member),
         st.Page("pages/login.py", title="შესვლა", icon=":material/login:",
                 visibility=guest),

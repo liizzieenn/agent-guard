@@ -1,0 +1,10 @@
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+RUN groupadd --gid 10001 guard && useradd --uid 10001 --gid 10001 --create-home guard \
+    && install -d -o guard -g guard /state
+USER guard
+CMD ["bash", "deploy/run-web-demo.sh"]
