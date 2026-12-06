@@ -184,6 +184,10 @@ class Guard:
     def resume_payment(self, payment_id: str, decision_id: str) -> dict:  # მხოლოდ UI
         return _json(self.payment.post(f"/payments/{payment_id}/resume", json={"decision_id": decision_id}))
 
+    def cancel_store_order(self, payment_id: str, account: str) -> dict:
+        return _json(self.payment.post(f"/payments/{payment_id}/cancel-order",
+                                       json={"account": account}, headers=self._human))
+
     def payment_status(self, payment_id: str) -> dict:
         return _json(self.payment.get(f"/payments/{payment_id}"))
 

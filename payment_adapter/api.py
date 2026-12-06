@@ -32,12 +32,12 @@ import threading
 from typing import Callable
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict
 
 from common import config
-from common.auth import bearer
+from common.auth import bearer, require_token
 from common.clock import Clock, iso, utcnow
 from common.crypto import hmac_sign
 from common.errors import ServiceError, install_error_handler
@@ -50,7 +50,7 @@ from .store_checkout import CheckoutError, StoreCheckout, last4
 from .store_checkout import refund as store_refund
 
 AuditSink = Callable[[dict], None]
-FINAL = {"blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
+FINAL = {"cancelled", "blocked", "rejected_by_human", "captured", "pay_on_delivery", "declined", "expired", "refunded",
          "partially_refunded"}
 DECLINES_KA = {
     "decline_not_sufficient_funds": ("ბარათზე საკმარისი თანხა არ არის.",
@@ -120,6 +120,11 @@ class RefundRequest(BaseModel):
     checkout: dict | None = None  # ნამდვილი მაღაზია: {"account"}; Firewall-ს და ლოგს არ გადაეცემა
 
 
+class CancelOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account: str
+
+
 class CallbackBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
     PaymentId: str
@@ -128,10 +133,12 @@ class CallbackBody(BaseModel):
 def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = None, *,
                service_token: str | None = None, provider: Provider | None = None, audit: AuditSink | None = None,
                clock: Clock = utcnow, keys: tuple[str, bytes] | None = None,
-               public_url: str | None = None, stores: dict[str, HttpClient] | None = None) -> FastAPI:
+               public_url: str | None = None, stores: dict[str, HttpClient] | None = None,
+               ui_token: str | None = None) -> FastAPI:
     mandate = mandate or httpx.Client(base_url=config.env("MANDATE_URL", "http://127.0.0.1:8001"), timeout=5.0)
     firewall = firewall or httpx.Client(base_url=config.env("FIREWALL_URL", "http://127.0.0.1:8002"), timeout=5.0)
     svc_headers = bearer(service_token or config.service_token())
+    human_token = ui_token or config.ui_token()
     prov = provider or default_provider()
     emit = audit or http_audit(config.env("AUDIT_URL", "http://127.0.0.1:8004"))
     kid, key = keys or config.adapter_keys()
@@ -568,6 +575,10 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
 
     @app.post("/refunds")
     def refund(req: RefundRequest, bg: BackgroundTasks) -> dict:
+        with lock:
+            return refund_payment(req, bg)
+
+    def refund_payment(req: RefundRequest, bg: BackgroundTasks, *, cancel_only: bool = False) -> dict:
         p = payments.get(req.payment_id)
         if p is None:
             raise ServiceError("NOT_FOUND", "გადახდა ვერ მოიძებნა", f"{req.payment_id} not found", status=404)
@@ -596,7 +607,7 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
             mid = p["provider"]["merchant_id"]
             try:
                 r = store_refund(StoreCheckout(stores[mid]), account, p["provider"]["store_order_id"], amount_minor,
-                                 req.reason_code or "")
+                                 req.reason_code or "", cancel_only=cancel_only)
             except CheckoutError as exc:
                 raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
             with lock:
@@ -626,6 +637,40 @@ def create_app(mandate: HttpClient | None = None, firewall: HttpClient | None = 
                 "amount": req.amount, "decision_id": d["decision_id"],
                 "refunded_total": {"amount_minor": p["refunded"], "currency": p["amount"]["currency"]},
                 **({"chain": prov.chain_info(p["provider"]["pay_id"])} if hasattr(prov, "chain_info") else {})}
+
+    @app.post("/payments/{payment_id}/cancel-order")
+    def cancel_order(payment_id: str, req: CancelOrderRequest, request: Request, bg: BackgroundTasks) -> dict:
+        require_token(request, human_token, "ui")
+        if request.headers.get("X-Actor") != "human":
+            raise ServiceError("HUMAN_CONFIRMATION_REQUIRED", "გაუქმებას მომხმარებლის დასტური სჭირდება.",
+                               "Missing human actor header", status=403)
+        with lock:
+            p = payments.get(payment_id)
+            if not p:
+                raise ServiceError("NOT_FOUND", "შეკვეთა ვერ მოიძებნა.", "Payment not found", status=404)
+            provider = p.get("provider") or {}
+            mid, oid = provider.get("merchant_id"), provider.get("store_order_id")
+            if provider.get("mode") != "merchant" or mid not in stores or type(oid) is not int or oid < 1:
+                raise ServiceError("CANCEL_NOT_SUPPORTED", "ამ მაღაზიის გაუქმების ინტეგრაცია არ გვაქვს.",
+                                   "Store cancellation unsupported", status=409)
+            if p["status"] not in {"captured", "partially_refunded", "pay_on_delivery"}:
+                raise ServiceError("CANCEL_NOT_ALLOWED", "შეკვეთა ამ ეტაპზე ვეღარ გაუქმდება.",
+                                   "Order is not cancellable", status=409)
+            if p["status"] != "pay_on_delivery":
+                remaining = p["amount"]["amount_minor"] - p["refunded"]
+                return refund_payment(RefundRequest(payment_id=payment_id,
+                    amount={"amount_minor": remaining, "currency": p["amount"]["currency"]},
+                    reason_code="changed_mind", checkout={"account": req.account}), bg, cancel_only=True)
+            try:
+                checkout = StoreCheckout(stores[mid])
+                result = checkout._call("POST", f"/api/orders/{oid}/cancel", req.account).json()["order"]
+                if result.get("id") != oid or result.get("status") != "cancelled":
+                    raise CheckoutError("CANCEL_UNVERIFIED", "მაღაზიამ გაუქმება არ დაადასტურა.")
+            except CheckoutError as exc:
+                raise ServiceError(exc.code, exc.message_ka, exc.code, status=409) from None
+            p["status"] = "cancelled"
+            audit_event(bg, "payment.order_cancelled", p, "კურიერთან გადასახდელი შეკვეთა გაუქმდა")
+            return {"status": "cancelled", "note_ka": "შეკვეთა გაუქმდა. თანხა არ ჩამოჭრილა."}
 
     return app
 

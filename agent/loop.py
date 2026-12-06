@@ -610,6 +610,22 @@ class ShoppingAgent:
         await self._get_order_options(s)
         return ""  # შედეგი UI ბარათში გამოჩნდება
 
+    async def cancel_current_order(self, s: Session) -> str:
+        """Only called by the UI confirmation; intentionally not an LLM tool."""
+        options = await self._get_order_options(s)
+        if not options["can_cancel"]:
+            raise ToolError("ამ ეტაპზე შეკვეთის გაუქმება აღარ შეიძლება.")
+        payment = s.payment or {}
+        cart = s.carts.get(payment.get("cart_id", "")) or {}
+        mid = (cart.get("merchant") or {}).get("id")
+        result = self.guard.cancel_store_order(payment["payment_id"], s.store_accounts[mid])
+        payment["status"] = result["status"]
+        if result.get("refunded_total"):
+            payment["refunded_total"] = result["refunded_total"]
+        s.order_actions = None
+        s.log("order_cancellation", status=result["status"])
+        return result["note_ka"]
+
     def _propose_intent(self, s: Session, a: dict) -> dict:
         if s.intent_status in {"awaiting_funds", "active"}:
             raise ToolError("მიზანი უკვე დადასტურებულია.")

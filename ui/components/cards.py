@@ -7,6 +7,7 @@ agent=None: შენახული საუბარი ისტორიი
 import streamlit as st
 
 from agent.loop import Session
+from common.merchants import order_endpoint
 from ui import payment_methods, stores
 from ui.components.address import address_card, can_change, change_panel
 from ui.components.card_form import card_form
@@ -15,7 +16,7 @@ from ui.format import day, deadline, gel, payment_method, store
 from ui.markup import address_html, esc, kv, md, money
 from ui.state import act, last_cart, paid, require_user
 
-REFUND_TEXT = "ქურთუკი ზომაში არ მოერგო, თანხა დამიბრუნეთ"
+REFUND_TEXT = "მინდა ამ შეკვეთის თანხის დაბრუნების მოთხოვნა."
 
 
 def title(icon_name: str, text: str) -> None:
@@ -187,11 +188,34 @@ def done_card(agent, s: Session) -> None:
     status = p.get("status")
     with st.container(key="card_done"):
         heading = ("შეკვეთილია, გადახდა კურიერთან" if on_delivery
+                   else "შეკვეთა გაუქმდა" if status == "cancelled"
                    else "თანხა დაბრუნდა" if status == "refunded"
                    else "დაბრუნება მოთხოვნილია" if status == "refund_requested" else "გადახდილია")
         title("check", heading)
         md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>')
         kv(rows)
+        mid = ((cart or {}).get("merchant") or {}).get("id")
+        order_id = p.get("order_id")
+        if agent is not None and mid and status in {"captured", "pay_on_delivery", "partially_refunded"}:
+            if order_endpoint(mid, "invoice_path", order_id) and not (
+                    s.invoice_html and s.invoice_order_id == order_id):
+                if st.button("ინვოისის მომზადება", key="prepare_invoice"):
+                    act(agent.prepare_invoice)
+            if order_endpoint(mid, "order_path", order_id):
+                if st.button("გაუქმების და დაბრუნების პირობები", key="order_options"):
+                    act(agent.check_order_actions)
+                options = s.order_actions
+                if options and options.get("order_id") == order_id:
+                    if options.get("can_cancel"):
+                        st.caption("მაღაზია ახლა გაუქმებას უშვებს. გაუქმებამდე კიდევ ერთხელ დაადასტურეთ.")
+                        k = f"confirm_cancel_{order_id}"
+                        if st.checkbox("მინდა ამ შეკვეთის გაუქმება", key=k):
+                            if st.button("დაადასტურეთ გაუქმება", key=f"cancel_order_{order_id}"):
+                                act(agent.cancel_current_order)
+                    elif options.get("can_request_refund"):
+                        st.caption("გაუქმება აღარ შეიძლება. მაღაზია დაბრუნების მოთხოვნას იღებს.")
+                    else:
+                        st.caption("ამ ეტაპზე მაღაზია არც გაუქმებას და არც დაბრუნებას არ ადასტურებს.")
         if s.invoice_html and p.get("order_id") and s.invoice_order_id == p["order_id"]:
             st.download_button("ინვოისის ჩამოტვირთვა", data=s.invoice_html.encode("utf-8"),
                                file_name=f"agent-guard-order-{p['order_id']}-invoice.html",
@@ -204,8 +228,10 @@ def done_card(agent, s: Session) -> None:
         elif status == "captured":
             st.caption("ბარათიდან ჩამოიჭრა მხოლოდ ეს თანხა, დაბლოკილის დანარჩენი ნაწილი თავისუფლდება. "
                        "მაღაზია მიმღებს მიწოდებამდე დაუკავშირდება.")
-            if agent is not None and st.button("ზომა არ მოერგო? თანხის დაბრუნება", key="refund_ask"):
+            if agent is not None and st.button("თანხის დაბრუნების მოთხოვნა", key="refund_ask"):
                 act(agent.send, REFUND_TEXT, user_text=REFUND_TEXT)
+        elif status == "cancelled":
+            st.caption("მაღაზიამ შეკვეთის გაუქმება დაადასტურა.")
         elif status == "refund_requested":
             st.caption("Firewall-მა შეამოწმა თანხა, მოთხოვნა მაღაზიას გაეგზავნა. მაღაზია განიხილავს და, "
                        "თანხმობისას, ბარათზე დააბრუნებს. სტატუსი მაღაზიის საიტზე, „ჩემს შეკვეთებშიც“ ჩანს.")

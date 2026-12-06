@@ -134,7 +134,8 @@ class StoreRefund:
     note_ka: str
 
 
-def refund(checkout: "StoreCheckout", account: str, order_id: int, amount_minor: int, reason_code: str) -> StoreRefund:
+def refund(checkout: "StoreCheckout", account: str, order_id: int, amount_minor: int, reason_code: str,
+           *, cancel_only: bool = False) -> StoreRefund:
     """გაგზავნამდე: შეკვეთის გაუქმება (ბარათზე მაშინვე ბრუნდება). მიღების შემდეგ: დაბრუნების მოთხოვნა მაღაზიას."""
     order = checkout._call("GET", f"/api/orders/{order_id}", account).json()["order"]
     left = order["total_minor"] - order["refunded_minor"]
@@ -143,8 +144,12 @@ def refund(checkout: "StoreCheckout", account: str, order_id: int, amount_minor:
             raise CheckoutError("REFUND_PARTIAL_BEFORE_DELIVERY", "გაგზავნამდე შეკვეთა მხოლოდ მთლიანად უქმდება. "
                                 "ნაწილობრივი დაბრუნება ნივთის მიღების შემდეგ შეიძლება.")
         after = checkout._call("POST", f"/api/orders/{order_id}/cancel", account).json()["order"]
+        if after.get("id") != order_id or after.get("status") != "cancelled":
+            raise CheckoutError("CANCEL_UNVERIFIED", "მაღაზიამ გაუქმება არ დაადასტურა.")
         return StoreRefund("refunded", after["refunded_minor"] - order["refunded_minor"],
                            "შეკვეთა გაუქმდა, თანხა ბარათზე ბრუნდება ბანკის წესით.")
+    if cancel_only:
+        raise CheckoutError("CANCEL_NOT_ALLOWED", "მაღაზიაში ამ შეკვეთის გაუქმება აღარ შეიძლება. არაფერი შეცვლილა.")
     if order["status"] == "delivered":
         if not order.get("can_request_refund"):
             raise CheckoutError("REFUND_NOT_ALLOWED", "მაღაზია ამ შეკვეთაზე დაბრუნების მოთხოვნას აღარ იღებს "

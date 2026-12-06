@@ -76,7 +76,7 @@ def build(store):
                                             audit=lambda e: None, ui_token=UI_TOKEN))
     svc.decisions = HttpDecisionVerifier(fw)
     adapter = adapter_api.create_app(mandate, fw, service_token=SVC_TOKEN, stores={"store_main": TestClient(store)},
-                                     audit=lambda e: None)
+                                     audit=lambda e: None, ui_token=UI_TOKEN)
     return Guard(mandate, fw, TestClient(adapter), ui_token=UI_TOKEN), Merchants(servers), adapter
 
 
@@ -302,3 +302,42 @@ def test_refund_over_paid_is_blocked_by_firewall(store):
     run(a.send(s, "დამიბრუნეთ 999"))
     assert "error" in refund_out(s)
     assert user.get("/api/orders").json()["orders"][0]["payment_status"] == "paid"
+
+
+def test_customer_can_cancel_paid_order_before_dispatch(store):
+    a, s, user = bought(store, [])
+    payment_id = s.payment["payment_id"]
+    unauthorized = a.guard.payment.post(f"/payments/{payment_id}/cancel-order",
+                                        json={"account": s.store_accounts["store_main"]})
+    assert unauthorized.status_code == 403
+    assert user.get("/api/orders").json()["orders"][0]["status"] == "new"
+    result = a.guard.cancel_store_order(payment_id, s.store_accounts["store_main"])
+    assert result["status"] == "refunded"
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["status"] == "cancelled" and order["refunded_minor"] == order["total_minor"]
+
+
+def test_cancel_does_not_turn_into_refund_after_delivery(store):
+    a, s, user = bought(store, [])
+    [order] = user.get("/api/orders").json()["orders"]
+    boss = admin(store)
+    assert boss.patch(f"/api/admin/orders/{order['id']}", json={"status": "delivered"}).status_code == 200
+    from agent.clients import ToolError
+    with pytest.raises(ToolError, match="CANCEL_NOT_ALLOWED"):
+        a.guard.cancel_store_order(s.payment["payment_id"], s.store_accounts["store_main"])
+    [after] = user.get("/api/orders").json()["orders"]
+    assert after['status'] == "delivered" and after["refund_requests"] == []
+
+
+def test_customer_can_cancel_unpaid_cash_order(store):
+    guard, merchants, _ = build(store)
+    s, user = linked_session(store)
+    script = buy_script(s, {**THERMOS, "payment_method": "cash_on_delivery"})
+    del script[5]
+    a = ShoppingAgent(guard, merchants, llm=FakeLLM(script))
+    run(a.send(s, "ტერმოსი"))
+    run(a.approve_intent(s, True))
+    result = guard.cancel_store_order(s.payment["payment_id"], s.store_accounts["store_main"])
+    assert result["status"] == "cancelled"
+    [order] = user.get("/api/orders").json()["orders"]
+    assert order["status"] == "cancelled" and order["refunded_minor"] == 0
