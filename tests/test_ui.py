@@ -689,7 +689,7 @@ def test_demo_buttons_on_start():
     assert {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
     assert "demo_shock" not in keys(at)
     assert all(element.label != "დემოს პარამეტრები" for element in at.get("expander"))
-    assert [link.label for link in at.sidebar.get("page_link")] == ["მთავარ გვერდზე"]
+    assert [link.label for link in at.sidebar.get("page_link")] == ["მთავარ გვერდზე", "პროფილი"]
 
 
 def test_demo_full_then_refund_button():
@@ -784,3 +784,67 @@ def test_no_exact_match_hides_old_cards_and_only_shows_options_as_buttons():
     assert "ბავშვის სათხილამურო შარვალი" not in page(at)
     assert "არჩევანი:" not in page(at)
     assert at.button(key="quick_reply_2_0").label == "ჯინსი"
+
+
+@pytest.mark.parametrize("stale_session", [False, True])
+def test_buy_button_opens_checkout_without_llm_or_payment(monkeypatch, stale_session):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    row = {"sku": "MS-3", "title_ka": "თერმოსი", "images": [],
+           "price": {"currency": "GEL", "amount_minor": 3500}}
+
+    async def catalog(mid, tool, args):
+        return row if tool == "get_product" else [row]
+
+    model = Mock(side_effect=AssertionError("button must not call model"))
+    class PreviousAgent(ShoppingAgent):
+        start_selected_checkout = None
+
+    cls = PreviousAgent if stale_session else ShoppingAgent
+    at.session_state["agent"] = cls(
+        guard, SimpleNamespace(ids=["store_main"], call=catalog), llm=model, checkout_forms=True)
+    at.chat_input[0].set_value("მაჩვენე თერმოსი").run()
+    monkeypatch.setattr("ui.state.store_accounts.tokens", lambda _: {"store_main": "synthetic-token"})
+    at.button(key="buy_offer_store_main_MS-3").click().run()
+    assert not at.exception and not at.error
+    assert at.session_state["session"].pending["kind"] == "checkout_details"
+    assert at.session_state["session"].pending["sku"] == "MS-3"
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+    model.assert_not_called()
+
+
+def test_linked_demo_card_hides_manual_entry(monkeypatch):
+    from ui import payment_methods
+
+    monkeypatch.setenv("TBC_MODE", "mock")
+    at = app_with("unused")
+    at.session_state["session"].pending = {"kind": "card", "merchant_id": "store_main",
+                                           "cart_id": "test-cart", "amount": {"amount_minor": 800, "currency": "GEL"}}
+    at.run()
+    assert not at.exception
+    assert "card_number" in {field.key for field in at.text_input}
+    payment_methods.link_demo(uid(at), "visa_approved")
+    at.run()
+    assert not at.exception
+    assert "use_demo_card_visa_approved" in keys(at)
+    assert "card_number" not in {field.key for field in at.text_input}
+    assert "გადახდა · 8₾" == at.button(key="use_demo_card_visa_approved").label
+    assert "pay_other" in keys(at) and "pay_cancel_saved" in keys(at)
+    assert not at.selectbox
+    at.button(key="pay_other").click().run()
+    assert not at.exception
+    at.selectbox[0].set_value("manual").run()
+    assert "card_number" in {field.key for field in at.text_input}
+    assert "use_demo_card_visa_approved" not in keys(at)
+    at.button(key="pay_other").click().run()
+    assert "card_number" not in {field.key for field in at.text_input}
+
+
+def test_profile_shortcut_is_available_from_agent_sidebar():
+    at = app_with("unused")
+    assert any(el.proto.label == "პროფილი" for el in at.sidebar.get("page_link"))
+    at.switch_page("pages/account.py").run()
+    assert not at.exception and "შეკვეთების პარამეტრები" in page(at)

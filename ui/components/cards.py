@@ -7,7 +7,7 @@ agent=None: შენახული საუბარი ისტორიი
 import streamlit as st
 
 from agent.loop import Session
-from common.merchants import order_endpoint
+from common.merchants import order_endpoint, personal_devnet_wallet_required, ready_demo_payer
 from ui import payment_methods, stores
 from ui.components.address import address_card, can_change, change_panel
 from ui.components.card_form import card_form
@@ -84,7 +84,7 @@ def bundle_card(agent, p: dict) -> None:
             act(agent.decide_bundle, False)
 
 
-def intent_card(agent, intent: dict) -> None:
+def intent_card(agent, intent: dict, preview: dict | None = None) -> None:
     c = intent["constraints"]
     hints = c.get("item_hints", {})
     what = esc(hints.get("query_ka", "—")) + (f", ზომა {esc(hints['size'])}" if hints.get("size") else "")
@@ -95,6 +95,12 @@ def intent_card(agent, intent: dict) -> None:
             ("მიწოდების ვადა", esc(deadline(c.get("deliver_by")))),
             ("მისამართი", address_html(intent.get("ship_to"))),
             ("გადახდა", esc(payment_method(c.get("payment_method"))))]
+    if preview:
+        total, delivery = preview["total"], preview["shipping"]
+        rows[1:2] = [("ნივთები", gel(total["amount_minor"] - delivery["amount_minor"])),
+                     ("მიტანა", gel(delivery)), ("ჯამი", money(total, bold=True))]
+        if c["max_total"]["amount_minor"] < total["amount_minor"]:
+            rows.insert(4, ("თქვენი მითითებული ლიმიტი", money(c["max_total"])))
     if hints.get("product_sku"):
         rows.insert(1, ("არჩეული ნივთი", f"{esc(hints.get('product_name_ka', ''))} · {esc(hints['product_sku'])}"))
     if hints.get("color_preference_ka"):
@@ -118,7 +124,7 @@ def intent_card(agent, intent: dict) -> None:
         rows.append(("ბარათზე დაიბლოკება", ('<span class="ag-muted">არაფერი · ბარათს გადახდისას შეიყვანთ, '
                                             'თანხას მაღაზიის ბანკი ჩამოჭრის</span>')))
     with st.container(key="card_intent"):
-        title("shield-check", "დაადასტურეთ მიზანი და მისამართი")
+        title("shield-check", "გადაამოწმეთ შეკვეთა" if preview else "დაადასტურეთ მიზანი და მისამართი")
         md(f'<div class="ag-quote">„{esc(intent["natural_language_ka"])}“</div>')
         kv(rows)
         if pct:
@@ -295,9 +301,43 @@ def firewall_alerts(s: Session) -> None:
                         st.code(ev, language=None, wrap_lines=True)
 
 
+def revised_budget_card(agent, s: Session, offer: dict) -> None:
+    """Require a click on the exact disclosed amount, not a second checkout form."""
+    cart_id = offer["cart_id"]
+    cart = s.carts.get(cart_id) or {}
+    items = cart.get("items") or []
+    limit = ((s.intent or {}).get("constraints") or {}).get("max_total")
+    with st.container(key="card_budget_confirmation", border=True):
+        title("wallet", "შეკვეთის ახალი ჯამი")
+        rows = [("ნივთი", _item_text(items[0]))] if items else []
+        rows += [("მიტანა", gel((cart.get("shipping") or {}).get("amount"))),
+                 ("თქვენი ლიმიტი", gel(limit)), ("საბოლოო ჯამი", money(cart["total"], bold=True))]
+        kv(rows)
+        st.caption("ჯერ არაფერი გადახდილა.")
+        approve, decline = st.columns(2)
+        if approve.button(f"ვეთანხმები {gel(offer['total'])}", key=f"budget_yes_{cart_id}", type="primary",
+                          width="stretch"):
+            act(agent.confirm_budget_choice, offer, True, user_text=f"ვეთანხმები {gel(offer['total'])}")
+        if decline.button("არა", key=f"budget_no_{cart_id}", width="stretch"):
+            act(agent.confirm_budget_choice, offer, False, user_text="არა")
+
+
 def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
     """ჩატის ქვეშ მხოლოდ გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
     p = s.pending
+    get_methods = getattr(agent, "checkout_method_options", None)
+    change_method = getattr(agent, "change_checkout_method", None)
+    methods = get_methods(s) if callable(get_methods) and callable(change_method) else []
+    if "solana_devnet" in methods and "card_prepaid" in methods:
+        intent = s.require_intent()
+        current = intent["constraints"].get("payment_method")
+        with st.container(key="checkout_method_choices", border=True):
+            st.caption("გადახდის მეთოდი · " + payment_method(current))
+            cols = st.columns(len(methods))
+            for col, method in zip(cols, methods):
+                if col.button(payment_method(method), disabled=(current == method),
+                              key=f"switch_rail_{method}_{intent['id']}", width="stretch"):
+                    act(change_method, method, intent["id"])
     if show_catalog and agent is not None and not p and not s.recommendations:
         for mid, sku in s.quick_offer_keys:
             product = s.products.get((mid, sku), {})
@@ -321,14 +361,37 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
             title("wallet", "საცდელი Solana გადახდის დასტური")
             st.text(f"{p['title']} · {p['quantity']} ცალი")
             st.markdown(f"მიტანა: {gel(p['shipping'])} · **ჯამი: {gel(p['total'])}**")
-            st.caption("გადარიცხვა სატესტო ქსელზეა (Devnet).")
+            wallet = getattr(agent, "linked_devnet_wallet", lambda _: None)(s)
+            demo = ready_demo_payer() and not wallet
+            st.caption("გამზადებული დემოს საფულე · მხოლოდ Devnet, რეალური SOL არ იხარჯება."
+                       if demo else "გადარიცხვა სატესტო ქსელზეა (Devnet).")
             yes, no = st.columns(2)
             with yes:
-                if st.button("კი, გადავიხადო", key=f"solana_yes_{p['quote_id']}", type="primary"):
+                if personal_devnet_wallet_required() and not (wallet or demo):
+                    st.page_link("pages/payment_methods.py", label="Devnet საფულის მიბმა", icon=":material/account_balance_wallet:")
+                elif st.button("გადახდის მომზადება" if wallet else "დემოს საფულით გადახდა" if demo else "კი, გადავიხადო",
+                               key=f"solana_yes_{p['quote_id']}", type="primary"):
                     act(agent.confirm_devnet_quote, True, p["quote_id"])
             with no:
                 if st.button("არა", key=f"solana_no_{p['quote_id']}"):
                     act(agent.confirm_devnet_quote, False, p["quote_id"])
+    elif p["kind"] == "solana_wallet_proof":
+        chain = p["payment"]["provider"]["chain"]
+        whole, fraction = divmod(chain["lamports"], 1_000_000_000)
+        amount = f"{whole}.{fraction:09d}".rstrip("0").rstrip(".")
+        with st.container(border=True):
+            title("wallet", "გადახდა შენი საფულით · მხოლოდ Devnet")
+            st.caption("საფულეში აირჩიეთ Devnet. გადაიტანეთ თანხა ზუსტად და დაურთეთ შეკვეთის memo. რეალური SOL არ გამოიყენოთ.")
+            st.markdown(f"**{amount} საცდელი SOL**")
+            st.caption("მაღაზიის საჯარო მისამართი")
+            st.code(chain["wallet"])
+            st.caption("შეკვეთის memo")
+            st.code(chain["memo"])
+            st.caption(f"მიბმული გამგზავნი: {chain['payer'][:5]}…{chain['payer'][-5:]}")
+            with st.form(key=f"wallet_proof_{p['payment']['payment_id']}", clear_on_submit=False):
+                signature = st.text_input("ტრანზაქციის ხელმოწერა (signature)", max_chars=100)
+                if st.form_submit_button("გადახდის შემოწმება", type="primary"):
+                    act(agent.submit_wallet_proof, signature)
     elif p["kind"] == "solana_verify":
         payment = p["payment"]
         proof = (payment.get("provider") or {}).get("chain") or {}
@@ -338,10 +401,13 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
             st.link_button("Solana Explorer (Devnet)", proof["explorer_url"])
         if st.button("მაღაზიაში სტატუსის შემოწმება", key="solana_recheck", type="primary"):
             act(agent.verify_devnet_payment)
+    elif p["kind"] == "budget_confirm":
+        if callable(getattr(agent, "confirm_budget_choice", None)):
+            revised_budget_card(agent, s, p)
     elif p["kind"] == "repeat_confirm":
         repeat_confirmation_card(agent, p)
     elif p["kind"] == "intent":
-        intent_card(agent, p["intent"])
+        intent_card(agent, p["intent"], p.get("checkout_preview"))
     elif p["kind"] == "funding":
         funding_card(agent, p["hold"])
     elif p["kind"] == "payment":
@@ -350,5 +416,5 @@ def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
         bundle_card(agent, p)
     elif p["kind"] == "card":
         card_form(agent, p)
-    if p["kind"] not in {"budget_confirm", "repeat_confirm", "solana_quote"} and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
+    if p["kind"] not in {"budget_confirm", "repeat_confirm", "solana_quote", "solana_wallet_proof", "solana_verify"} and can_change(s):  # დასტურის ბარათის ქვეშ: „მისამართის შეცვლა"
         change_panel(agent, s)

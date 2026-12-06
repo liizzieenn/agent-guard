@@ -119,6 +119,10 @@ def export(user_id: str) -> dict:
 class AgentData:
     """აგენტისთვის user_id-ით შეზღუდული ადაპტერი; გამოწერის ჩანაწერი მაღაზიაში აქტივაციას არ ნიშნავს."""
 
+    def devnet_wallet(self, user_id: str) -> str | None:
+        from ui.devnet_wallets import address_for_user
+        return address_for_user(user_id)
+
     def repeat_demo_card(self, user_id: str, last4: str) -> dict | None:
         """Resolve only the same currently linked synthetic card, never a real card."""
         from ui import payment_methods

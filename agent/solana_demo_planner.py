@@ -7,6 +7,12 @@ _REFERENT = r"(?:ეს(?:\s+ნივთი)?|არჩეული(?:\s+ნი
 _QUANTITY = re.compile(r"\b([1-9]\d?)\s*ცალ(?:ი)?\b")
 
 
+_SOLANA_METHOD = re.compile(
+    r"(?<!\w)(?:სოლანათი|სოლანით|სოლანა[- ]?(?:თი|ით)|(?:solana(?:\s+devnet)?|devnet)[- ]?(?:ით|თი)|საცდელი\s+sol[- ]?ით)(?!\w)",
+    re.IGNORECASE,
+)
+
+
 def checkout_quantity(text: str) -> int | None:
     clean = " ".join(text.casefold().strip(" .!…").split())
     if "?" in clean or re.search(r"\b(?:არ|აღარ)\b", clean) or not re.search(_ORDER_VERB, clean):
@@ -17,7 +23,7 @@ def checkout_quantity(text: str) -> int | None:
 
 def refers_to_selection(text: str) -> bool:
     clean = " ".join(text.casefold().strip(" .!…").split())
-    rest = " ".join(re.sub(_ORDER_VERB, "", _QUANTITY.sub("", clean)).split())
+    rest = " ".join(re.sub(_ORDER_VERB, "", _QUANTITY.sub("", _SOLANA_METHOD.sub("", clean))).split())
     return not rest or re.fullmatch(_REFERENT, rest) is not None
 
 
@@ -29,7 +35,7 @@ def fallback_query(text: str) -> str | None:
     clean = " ".join(text.casefold().strip(" .!?…").split())
     if re.search(r"\b(?:არ|აღარ)\b", clean):
         return None
-    clean = re.sub(_QUANTITY, "", clean)
+    clean = re.sub(_QUANTITY, "", _SOLANA_METHOD.sub("", clean))
     query = re.sub(_ORDER_VERB, "", clean).strip()
     if query == clean.strip():
         match = re.fullmatch(r"მინდა (.+)|(.+) მინდა", query)

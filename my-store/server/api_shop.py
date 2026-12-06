@@ -128,6 +128,7 @@ class OrderBody(BaseModel):
     contact: Contact
     address: Address
     payment_method: Literal["cash", "card", "solana"]
+    expected_solana_payer: Optional[str] = Field(default=None, min_length=32, max_length=44)
 
 
 def _order_or_404(db: sqlite3.Connection, order_id: int, user: sqlite3.Row) -> sqlite3.Row:
@@ -163,6 +164,14 @@ def place_order(body: OrderBody, request: Request, user=Depends(require_user), d
     phone = normalize_phone(body.contact.phone)
     if phone is None:
         raise HTTPException(422, "ტელეფონის ნომერი არასწორია. საქართველოს მობილური: 9 ციფრი, იწყება 5-ით.")
+    if body.expected_solana_payer is not None:
+        from solders.pubkey import Pubkey
+        try:
+            if body.payment_method != "solana":
+                raise ValueError("wallet is only for Solana")
+            Pubkey.from_string(body.expected_solana_payer)
+        except ValueError as exc:
+            raise HTTPException(422, "Solana საფულის საჯარო მისამართი არასწორია.") from exc
     member = is_member(db, user["id"])
     if body.payment_method == "solana" and not get_store_settings(db)["solana_enabled"]:
         raise HTTPException(409, "Solana-თი გადახდა ამ მაღაზიაში ჩართული არ არის.")
@@ -178,7 +187,7 @@ def place_order(body: OrderBody, request: Request, user=Depends(require_user), d
     try:
         order_id = create_order(db, user_id=user["id"], lines=lines, payment_method=body.payment_method,
                                 contact={"name": body.contact.name.strip(), "phone": phone}, address=address,
-                                delivery_fee_minor=fee, member=member)
+                                delivery_fee_minor=fee, member=member, expected_solana_payer=body.expected_solana_payer)
     except OrderError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
 

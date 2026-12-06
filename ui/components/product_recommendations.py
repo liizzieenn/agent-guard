@@ -4,7 +4,7 @@ import re
 import streamlit as st
 
 from agent.loop import ShoppingAgent, Session
-from common.merchants import merchant_name
+from common.merchants import checkout_allowed, merchant_name
 from ui.state import queue_chat_action
 
 
@@ -13,10 +13,24 @@ def _markdown_literal(value: str) -> str:
 
 
 def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
+    start_checkout = getattr(agent, "start_selected_checkout", None)
+    if not callable(start_checkout) and getattr(agent, "checkout_forms", False):
+        # Streamlit can reload this module while a tab still holds the old agent.
+        implementation = getattr(ShoppingAgent, "start_selected_checkout", None)
+        if callable(implementation):
+            start_checkout = implementation.__get__(agent)
     cards = [card for card in s.recommendations
              if (card["merchant_id"], card["sku"]) != s.selected_offer
              and (agent is None or card["merchant_id"] in agent.merchants.ids)][:3]
-    if not cards or s.pending:
+    if s.pending:
+        return
+    if callable(start_checkout) and getattr(agent, "checkout_forms", False) and s.selected_offer:
+        mid, sku = s.selected_offer
+        if checkout_allowed(mid) and s.intent_status not in {"active", "awaiting_funds"}:
+            st.button("მინდა ყიდვა", key=f"buy_selected_{mid}_{sku}", type="primary",
+                      on_click=queue_chat_action, args=(start_checkout, (mid, sku),
+                                                       "მინდა ამ ნივთის ყიდვა", st.session_state.chat_id))
+    if not cards:
         return
     with st.container(key="product_recommendations"):
         st.caption("შეთავაზებები · მიტანის გარეშე")
@@ -40,6 +54,12 @@ def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
                 quick = (mid, sku) in s.quick_offer_keys
                 label = "არჩევა" if quick else "განვიხილოთ"
                 if agent is not None:
+                    if (callable(start_checkout) and getattr(agent, "checkout_forms", False) and checkout_allowed(mid)
+                            and s.intent_status not in {"active", "awaiting_funds"}):
+                        st.button("მინდა ყიდვა", key=f"buy_offer_{mid}_{sku}", type="primary", width="stretch",
+                                  on_click=queue_chat_action,
+                                  args=(start_checkout, (mid, sku),
+                                        f"მინდა ყიდვა: {title}", st.session_state.chat_id))
                     select = agent.select_quick_offer if quick else agent.select_recommendation
                     st.button(label, key=f"choose_offer_{mid}_{sku}", width="stretch",
                               on_click=queue_chat_action, args=(select, (mid, sku), f"{label}: {title}",

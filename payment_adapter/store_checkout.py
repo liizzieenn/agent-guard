@@ -83,7 +83,7 @@ class StoreCheckout:
                           payment_status=o["payment_status"], payment_url=payment_url,
                           solana=o.get("solana"))
 
-    def place_order(self, account: str, cart: dict, ship_to: dict, method: str) -> StoreOrder:
+    def place_order(self, account: str, cart: dict, ship_to: dict, method: str, *, payer: str | None = None) -> StoreOrder:
         """method: card | cash | solana (isolated devnet)."""
         street, house = split_street(ship_to.get("address_ka") or "")
         body = {"items": [{"product_id": product_id(i["sku"]), "quantity": i["quantity"]} for i in cart["items"]],
@@ -91,6 +91,8 @@ class StoreCheckout:
                 "address": {"city": CITY_PREFIX.sub("", ship_to.get("city") or ""), "street": street,
                             "house_number": house, "details": (ship_to.get("note_ka") or "")[:300]},
                 "payment_method": method}
+        if payer is not None:
+            body["expected_solana_payer"] = payer
         data = self._call("POST", "/api/orders", account, json=body).json()
         if method == "card" and not data.get("payment_url"):
             raise CheckoutError("STORE_PAYMENT_UNAVAILABLE", data.get("payment_error") or "მაღაზიის ბანკი არ პასუხობს")

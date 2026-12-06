@@ -4,6 +4,7 @@
 არც ჩატის ისტორიაში, არც LLM-თან არ ხვდება; ფორმა გაგზავნისთანავე იწმინდება. ეს სატესტო ბანკია: ნამდვილი
 ბარათი არ შეიყვანოთ. სტილი: styles/cards.css (.st-key-card_card).
 """
+import os
 import re
 
 import streamlit as st
@@ -29,38 +30,59 @@ def _check(number: str, expiry: str, cvc: str) -> str | None:
 
 
 def card_form(agent, p: dict) -> None:
+    amount = gel(p.get("amount"))
+    user_id = require_user().id
     with st.container(key="card_card"):
-        md(f'<div class="ag-title">{icon("card")}<span>ბარათით გადახდა: {esc(store(p["merchant_id"]))}</span></div>')
-        md(f'<div class="ag-amount">{gel(p.get("amount"))}</div>'
-           '<div class="ag-muted">ბარათის მონაცემებს აგენტი ვერ ხედავს და არსად ვინახავთ. გადახდის შემდეგ '
-           'ქრება. ფულს მაღაზიის ბანკი ჩამოჭრის.</div>')
-        user_id = require_user().id
-        linked_cards = payment_methods.for_user(user_id)
-        if linked_cards:
-            md('<div class="ag-section">აირჩიეთ მიბმული დემო ბარათი</div>')
-            for card in linked_cards:
-                details, action = st.columns([3, 2], vertical_alignment="center")
-                default = " · ნაგულისხმევი" if card.is_default else ""
-                details.markdown(
-                    f'<div class="ag-payment-choice"><b>{esc(card.label)}</b>'
-                    f'<span>დემო · {esc(card.outcome)}{default}</span></div>',
-                    unsafe_allow_html=True,
-                )
-                if action.button("გადახდა ამ ბარათით", key=f"use_demo_card_{card.profile_id}",
-                                 type="primary" if card.is_default else "secondary", width="stretch"):
-                    try:
-                        credentials = payment_methods.checkout_credentials(user_id, card.profile_id)
-                    except payment_methods.PaymentMethodError as exc:
-                        st.error(str(exc))
+        md('<div class="ag-pay-header">'
+           f'<span class="ag-pay-icon">{icon("card")}</span>'
+           f'<div class="ag-pay-title"><strong>ბარათით გადახდა</strong><small>{esc(store(p["merchant_id"]))}</small></div>'
+           f'<div class="ag-pay-total"><small>ჯამი</small><strong>{esc(amount)}</strong></div></div>')
+        if os.getenv("TBC_MODE", "mock") != "mock":
+            st.info("ამ გადახდისთვის სატესტო ბარათები ვერ გამოიყენება.")
+            if st.button("გაუქმება", key="card_cancel_unavailable", type="tertiary"):
+                act(agent.provide_card, None)
+            return
+        cards = payment_methods.for_user(user_id)
+        if cards:
+            pick_key = f"card_picker_{p['cart_id']}"
+            default = next((card for card in cards if card.is_default), cards[0])
+            selected = default
+            with st.container(key="pay_compact_actions"):
+                if st.session_state.get(pick_key, False):
+                    by_id = {card.profile_id: card for card in cards}
+                    options = [default.profile_id, *(key for key in by_id if key != default.profile_id), "manual"]
+                    profile = st.selectbox("სატესტო ბარათი", options, key=f"{pick_key}_option",
+                                           format_func=lambda key: by_id[key].label if key in by_id else "სხვა ბარათის შეყვანა")
+                    selected = by_id.get(profile)
+                if selected:
+                    md('<div class="ag-pay-method">'
+                       f'<span>{esc(selected.label)}</span><small>სატესტო ბარათი</small></div>')
+                    if st.button(f"გადახდა · {amount}", key=f"use_demo_card_{selected.profile_id}",
+                                 type="primary", width="stretch"):
+                        try:
+                            credentials = payment_methods.checkout_credentials(user_id, selected.profile_id)
+                        except payment_methods.PaymentMethodError as exc:
+                            st.error(str(exc))
+                            return
+                        act(agent.provide_card, credentials)
                         return
-                    act(agent.provide_card, credentials)
-                    return
+                with st.container(key="pay_compact_links"):
+                    left, right = st.columns(2)
+                    expanded = st.session_state.get(pick_key, False)
+                    if left.button("არჩევის დახურვა" if expanded else "სხვა ბარათი", key="pay_other",
+                                   type="tertiary"):
+                        st.session_state[pick_key] = not expanded
+                        st.rerun()
+                    if right.button("გაუქმება", key="pay_cancel_saved", type="tertiary"):
+                        act(agent.provide_card, None)
+                        return
+            if selected:
+                return
         else:
-            st.info("დემო ბარათი ჯერ მიბმული არ არის.")
-            if st.button("დემო ბარათის მიბმა", key="link_demo_card_from_checkout",
-                         icon=":material/add_card:"):
+            st.caption("შენახული სატესტო ბარათი არ გაქვთ.")
+            if st.button("ბარათის მიბმა", key="link_demo_card_from_checkout", type="tertiary"):
                 st.switch_page("pages/payment_methods.py")
-        st.caption("ჰაკათონის დემოა: გამოიყენება მხოლოდ წინასწარ განსაზღვრული სატესტო ბარათები.")
+        st.caption("გამოიყენეთ მხოლოდ სატესტო ბარათი.")
         with st.form("card_entry", border=False, clear_on_submit=True):
             number = st.text_input("ბარათის ნომერი", key="card_number", placeholder="4111 1111 1111 1111")
             c1, c2 = st.columns(2)

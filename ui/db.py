@@ -18,7 +18,7 @@ from pathlib import Path
 from common import config
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "agent_guard.db"
-VERSION = 8
+VERSION = 9
 
 TABLES = {
     "users": """(
@@ -27,6 +27,10 @@ TABLES = {
     email         TEXT NOT NULL UNIQUE,   -- პატარა ასოებით
     password_hash TEXT NOT NULL,          -- scrypt$n$r$p$salt$hash
     created_at    TEXT NOT NULL
+)""",
+    "devnet_wallets": """(
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    public_key TEXT NOT NULL
 )""",
     "sessions": """(
     token_hash TEXT PRIMARY KEY,          -- sha256(token); თავად token მხოლოდ ბრაუზერის cookie-შია

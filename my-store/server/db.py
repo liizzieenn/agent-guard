@@ -291,6 +291,9 @@ def init_db(path: Path) -> None:
             if column not in columns:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         _widen_payment_methods(conn)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(orders)")}
+        if "expected_solana_payer" not in columns:
+            conn.execute("ALTER TABLE orders ADD COLUMN expected_solana_payer TEXT")
         conn.execute("UPDATE products SET name = 'თერმოსი' WHERE name = 'ტერმოსი'")  # ძველი ბაზის შეცდომა
         conn.executemany("INSERT OR IGNORE INTO store_settings (key, value) VALUES (?, ?)",
                          list(DEFAULT_SETTINGS.items()))

@@ -43,6 +43,8 @@ from common.merchants import (
     payment_methods,
     site_url,
     solana_store_demo_enabled,
+    personal_devnet_wallet_required,
+    ready_demo_payer,
 )
 from common.redact import redact_cards
 from mandate.models import ShipTo
@@ -527,6 +529,34 @@ class ShoppingAgent:
         if had_card:
             s.log("card_in_chat_redacted")
             text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
+        if self.checkout_forms and not had_card and not s.pending and s.intent_status not in {"active", "awaiting_funds"}:
+            from .service_catalogs import catalog_for, lookup
+
+            catalog = catalog_for(text)
+            if catalog:
+                s.recommendations.clear()
+                s.quick_offer_keys.clear()
+                s.selected_offer = s.ui_note = None
+                reply = ("ჩქარას მენიუ ვნახო თუ Crypto Shop-ის ფასები? ერთი მიმართულება აირჩიეთ."
+                         if catalog == "both" else await lookup(catalog, text))
+                s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+                return reply
+        if not had_card and "?" not in text and self.checkout_method_options(s):
+            words = normalized.replace("-", " ")
+            methods = {
+                "სოლანათი": "solana_devnet", "სოლანით": "solana_devnet", "solana ით": "solana_devnet",
+                "solana თი": "solana_devnet", "solana devnet ით": "solana_devnet",
+                "ბარათით": "card_prepaid", "ბარათით წინასწარ": "card_prepaid",
+            }
+            for clean in (" მინდა გადახდა", " გადავიხდი", " გადამახდევინე", " გადაიხადე"):
+                if words.endswith(clean):
+                    words = words.removesuffix(clean)
+                    break
+            words = words.removeprefix("გადავიხდი ").removeprefix("გადაიხადე ")
+            if (method := methods.get(words)) and method in self.checkout_method_options(s):
+                reply = await self.change_checkout_method(s, method, s.require_intent()["id"])
+                s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+                return reply
         budget_pending = s.pending and s.pending["kind"] == "budget_confirm"
         budget_yes = normalized in {"მაწყობს", "კი მაწყობს", "დიახ მაწყობს", "კარგი მაწყობს", "ვადასტურებ"} and "?" not in text
         offer = s.pending if budget_pending else self._legacy_budget_offer(s) if budget_yes and not s.pending else None
@@ -650,7 +680,7 @@ class ShoppingAgent:
         limit = s.require_intent()["constraints"]["max_total"]["amount_minor"]
         delivery = cart["shipping"]["amount"]["amount_minor"]
         return (f"შეკვეთის ჯამი **{offer['total'] / 100:g} ₾**-ია, აქედან მიწოდება {delivery / 100:g} ₾. "
-                f"თქვენი ლიმიტია {limit / 100:g} ₾. თუ ეს ჯამი გაწყობთ და გსურთ შეკვეთა, დაწერეთ „მაწყობს“.")
+                f"თქვენი ლიმიტია {limit / 100:g} ₾. თუ ეს ჯამი გაწყობთ, დაადასტურეთ ქვემოთ.")
 
     def _legacy_budget_offer(self, s: Session) -> dict | None:
         """Recover only a previously disclosed amount from the latest genuine budget-only block."""
@@ -692,6 +722,12 @@ class ShoppingAgent:
             s.pending["approved_budget"] = True
             return "ახალი ჯამი დადასტურებულია. დარჩა მხოლოდ გადახდის ბარათის არჩევა."
         return "შეკვეთა ვერ გაფორმდა. გადახდას ავტომატურად აღარ გავიმეორებ."
+
+    async def confirm_budget_choice(self, s: Session, offer: dict, approve: bool) -> str:
+        if (s.pending != offer or offer.get("kind") != "budget_confirm"
+                or self._budget_offer(s, offer.get("cart_id", "")) != offer):
+            raise ToolError("ეს თანხა აღარ არის აქტიური. გადახდა არ გაგზავნილა.")
+        return await self.send(s, "მაწყობს" if approve else "არ მაწყობს")
 
     async def _confirm_budget(self, s: Session, offer: dict) -> str:
         if self._budget_offer(s, offer["cart_id"]) != offer:
@@ -1322,6 +1358,26 @@ class ShoppingAgent:
                            {"role": "assistant", "content": reply}])
         return reply
 
+    async def start_selected_checkout(self, s: Session, mid: str, sku: str) -> str:
+        """A deliberate UI purchase intent opens a draft, never a payment."""
+        key = (mid, sku)
+        visible = key == s.selected_offer or any(
+            (offer["merchant_id"], offer["sku"]) == key for offer in s.recommendations)
+        if (not self.checkout_forms or not visible or s.pending
+                or s.intent_status in {"active", "awaiting_funds"}
+                or not checkout_allowed(mid) or not self._trusted_recommendation_store(s, mid)):
+            raise ToolError("ეს შეთავაზება ახლა შესაძენად მიუწვდომელია.")
+        product = await self._get_product(s, mid, sku)
+        if not self._catalog_candidate(s, mid, product):
+            raise ToolError("ეს ნივთი აღარ არის ხელმისაწვდომი.")
+        s.selected_offer = key
+        if needs_account(mid) and mid not in s.store_accounts:
+            self._store_connection(s, mid, sku)
+            s.recommendations.clear()
+            return PENDING_TEXT["store_connection"]
+        self._checkout_details(s, mid, sku)
+        return PENDING_TEXT["checkout_details"]
+
     async def select_quick_offer(self, s: Session, mid: str, sku: str) -> str:
         if self.checkout_forms and any(card["merchant_id"] == mid and card["sku"] == sku
                                        for card in s.recommendations):
@@ -1370,14 +1426,15 @@ class ShoppingAgent:
         defaults = defaults or {}
         budget = defaults.get("max_total_gel")
         if budget is None:
-            recent = [msg for msg in s.messages if msg.get("role") == "user"][-4:]
-            for msg in reversed(recent):
-                text = msg.get("content")
-                if msg.get("role") != "user" or not isinstance(text, str) or text.startswith("[UI]"):
-                    continue
-                if re.search(r"ბიუჯეტ|მდე|მაქსიმუმ|ლარს\s+არ", text, re.I) and (match := _BUDGET.search(text)):
+            # Unscoped limits from previous products must not carry over to this item.
+            last_user = next((msg.get("content") for msg in reversed(s.messages)
+                              if msg.get("role") == "user"), None)
+            if (isinstance(last_user, str) and not last_user.startswith("[UI]")
+                    and (title.casefold() in last_user.casefold() or sku.casefold() in last_user.casefold())
+                    and re.search(r"ბიუჯეტ|მდე|მაქსიმუმ|ლარს\s+არ", last_user, re.I)):
+                match = _BUDGET.search(last_user)
+                if match:
                     budget = float(match[1].replace(",", "."))
-                    break
         budget = budget if type(budget) in (int, float) and math.isfinite(budget) and 0 < budget <= 1000000 else None
         qty = defaults.get("quantity")
         s.pending = {
@@ -1392,6 +1449,81 @@ class ShoppingAgent:
         s.recommendations.clear()
         s.quick_offer_keys.clear()
         return {"status": "pending_user"}
+
+    def checkout_method_options(self, s: Session) -> list[str]:
+        intent = s.intent or {}
+        constraints = intent.get("constraints") or {}
+        if (not self.checkout_forms or s.intent_status not in {"pending_user", "active"}
+                or not intent.get("ship_to") or s.payment or s.bundle
+                or (s.pending or {}).get("kind") not in {None, "intent", "card", "budget_confirm", "solana_quote"}
+                or constraints.get("allowed_merchants") != ["store_main"]
+                or not (constraints.get("item_hints") or {}).get("product_sku")
+                or "store_main" not in self.allowed(s)):
+            return []
+        return payment_methods("store_main")
+
+    async def change_checkout_method(self, s: Session, method: str, intent_id: str) -> str:
+        """Replace the signed method with a new draft, never approve or pay it."""
+        old = s.require_intent()
+        if old["id"] != intent_id or method not in self.checkout_method_options(s):
+            raise ToolError("ამ შეკვეთაზე გადახდის მეთოდის შეცვლა ახლა ვერ მოხერხდება.")
+        constraints = old["constraints"]
+        if constraints.get("payment_method") == method:
+            return "ეს გადახდის მეთოდი უკვე არჩეულია."
+        # Keep address, SKU, size, quantity, and spending ceiling unchanged.
+        draft = self.guard.propose_intent({
+            "user_id": s.user_id, "ship_to": old["ship_to"], "trace_id": s.trace_id,
+            "natural_language_ka": old["natural_language_ka"],
+            "constraints": {**constraints, "payment_method": method},
+            **({"hitl_policy": old["hitl_policy"]} if old.get("hitl_policy") else {}),
+        })
+        try:
+            self.guard.revoke(old["id"])
+        except Exception:
+            self.guard.revoke(draft["id"], missing_ok=True)
+            raise
+        preview = (s.pending or {}).get("checkout_preview")
+        s.intent = draft
+        s.pending = {"kind": "intent", "intent": draft}
+        if preview:
+            s.pending["checkout_preview"] = preview
+        s.card = None
+        s.ui_note = None
+        s.log("checkout_method_changed", previous_intent_id=old["id"], method=method)
+        return f"ავირჩიე {PAYMENT_METHODS_KA[method]}. შეკვეთის დეტალები უცვლელია. გადაამოწმეთ და დაადასტურეთ."
+
+    async def preview_checkout_details(self, s: Session, form_id: str, qty: int,
+                                       city: str, method: str, size: str | None = None) -> dict:
+        pending = s.pending or {}
+        if (pending.get("kind") != "checkout_details" or not form_id or form_id != pending.get("form_id")
+                or type(qty) is not int or not 1 <= qty <= 99 or not city.strip() or len(city) > 60):
+            raise ToolError("შეკვეთის დეტალები ვერ დადასტურდა.")
+        mid, sku = pending["merchant_id"], pending["sku"]
+        if mid not in self.allowed(s) or not checkout_allowed(mid) or method not in payment_methods(mid):
+            raise ToolError("ამ შეკვეთისთვის გადახდის მეთოდი ვერ დადასტურდა.")
+        # Preview is read-only: don't place an order or approve a mandate here.
+        account = s.store_accounts.get(mid)
+        if needs_account(mid) and not account:
+            raise ToolError("მაღაზიის ანგარიშის დაკავშირება საჭიროა.")
+        item = {"sku": sku, "quantity": qty}
+        if size:
+            item["size"] = size
+        try:
+            preview = await self.merchants.call(mid, "create_quote",
+                {"items": [item], "city": city, "account": account})
+            lines, total = preview["items"], preview["total"]
+            delivery = preview["shipping"]["amount"]
+            if (preview["merchant_id"] != mid or len(lines) != 1 or lines[0]["sku"] != sku
+                    or lines[0]["quantity"] != qty or total["currency"] != "GEL"
+                    or delivery["currency"] != "GEL" or type(total["amount_minor"]) is not int
+                    or type(delivery["amount_minor"]) is not int
+                    or not 0 < total["amount_minor"] <= 100_000_000
+                    or not 0 <= delivery["amount_minor"] <= total["amount_minor"]
+                    or (preview.get("payment_methods") is not None and method not in preview["payment_methods"])):
+                raise ValueError("unconfirmed checkout quote")
+        except (ToolError, httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError, ExceptionGroup):
+            raise ToolError("მაღაზიიდან შეკვეთის ჯამი ვერ დადასტურდა. გადახდა არ დაწყებულა.") from None
+        return {"total": total, "shipping": delivery}
 
     async def submit_checkout_details(self, s: Session, details: dict) -> str:
         """Only the UI can submit these fields. Create a draft, not an order or payment."""
@@ -1411,12 +1543,10 @@ class ShoppingAgent:
                 raise ValueError("invalid phone digits")
         except (ValidationError, ValueError):
             raise ToolError("შეამოწმეთ მიმღები, ტელეფონი, ქალაქი და მისამართი.") from None
-        qty, limit, method = details.get("quantity"), details.get("max_total_gel"), details.get("payment_method")
+        qty, method = details.get("quantity"), details.get("payment_method")
         if type(qty) is not int or not 1 <= qty <= 99:
             raise ToolError("მიუთითეთ რაოდენობა 1-დან 99-მდე.")
-        if type(limit) not in (int, float) or not math.isfinite(limit) or not 0 < limit <= 1000000:
-            raise ToolError("მიუთითეთ მაქსიმალური ჯამი მიწოდების ჩათვლით.")
-        if method not in payment_methods(pending["merchant_id"]) or method not in pending["payment_methods"]:
+        if method not in payment_methods(pending["merchant_id"]):
             raise ToolError("აირჩიეთ მაღაზიის მიერ მხარდაჭერილი გადახდის გზა.")
         size = str(details.get("size") or "").strip()[:60]
         color = str(details.get("color_preference_ka") or "").strip()[:80]
@@ -1426,6 +1556,14 @@ class ShoppingAgent:
         product = await self._get_product(s, mid, sku)
         if not self._catalog_candidate(s, mid, product):
             raise ToolError("არჩეული ნივთი აღარ არის ხელმისაწვდომი.")
+        preview = await self.preview_checkout_details(s, pending["form_id"], qty, address["city"], method, size)
+        if details.get("shown_quote") is not None and details["shown_quote"] != preview:
+            raise ToolError("ჯამი განახლდა. გადაამოწმეთ ახალი თანხა ფორმაში; გადახდა არ დაწყებულა.")
+        total, delivery = preview["total"], preview["shipping"]
+        limit = total["amount_minor"] / 100
+        explicit_limit = pending.get("max_total_gel")
+        if type(explicit_limit) in (int, float) and math.isfinite(explicit_limit) and 0 < explicit_limit < limit:
+            limit = explicit_limit
         previous_address = s.chosen_address
         s.chosen_address = address
         try:
@@ -1440,7 +1578,9 @@ class ShoppingAgent:
             s.chosen_address = previous_address
             raise
         s.remember_delivery = bool(details.get("remember", True))
-        return "შეკვეთის პირობები მოვამზადე. გადაამოწმეთ და დაადასტურეთ ქვემოთ; ჯერ არაფერი გადახდილა."
+        if s.pending and s.pending.get("kind") == "intent":
+            s.pending["checkout_preview"] = {"total": total, "shipping": delivery}
+        return "მაღაზიამ ჯამი დათვალა. გადაამოწმეთ ქვემოთ და დაადასტურეთ."
 
     async def cancel_checkout_details(self, s: Session) -> str:
         if s.pending and s.pending.get("kind") == "checkout_details":
@@ -1558,7 +1698,17 @@ class ShoppingAgent:
             if cart["total"] != quote["total"]:
                 self._close_devnet_intent(s)
                 return "შეკვეთის ჯამი შეიცვალა. გადაამოწმეთ პირობები; გადახდა არ გაგზავნილა."
-        except (ToolError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        except ToolError as exc:
+            if s.intent:
+                self._close_devnet_intent(s)
+            # Never echo merchant payloads or internal tool diagnostics into the chat.
+            error = str(exc)
+            if "ზომა" in error:
+                return "მაღაზიამ არჩეული ზომა ვერ დაადასტურა. აირჩიეთ ხელმისაწვდომი ზომა; თანხა არ გადარიცხულა."
+            if "შეიცვალა" in error or "აღარ დასტურდება" in error:
+                return "ნივთის მონაცემები შეიცვალა ან ნივთი აღარ არის ხელმისაწვდომი. თავიდან შეამოწმეთ არჩევანი; თანხა არ გადარიცხულა."
+            return "ამ ნივთის ფასი ან ხელმისაწვდომობა ვერ დადასტურდა. თანხა არ გადარიცხულა."
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
             if s.intent:
                 self._close_devnet_intent(s)
             return "შეკვეთის პირობები ვერ გადავამოწმე. გადახდა არ გაგზავნილა."
@@ -1567,6 +1717,13 @@ class ShoppingAgent:
                      "sku": hints["product_sku"], "quantity": int(hints["requested_quantity"]),
                      "title": s.products[("store_main", hints["product_sku"])].get("title_ka", hints["product_sku"])}
         return f"შეკვეთის ჯამი მიტანის ჩათვლით {total / 100:g} ₾-ია. გადავიხადო საცდელი Solana-თი?"
+
+    def linked_devnet_wallet(self, s: Session) -> str | None:
+        if not personal_devnet_wallet_required():
+            return None
+        lookup = getattr(self.user_data, "devnet_wallet", None)
+        value = lookup(s.user_id) if callable(lookup) else None
+        return value if isinstance(value, str) else None
 
     async def confirm_devnet_quote(self, s: Session, approve: bool, quote_id: str) -> str:
         pending = s.pending or {}
@@ -1580,6 +1737,8 @@ class ShoppingAgent:
                 or cart.get("intent_id") != pending["intent_id"]
                 or (cart.get("quote") or {}).get("quote_id") != quote_id):
             raise ToolError("კალათა ნაჩვენებ შეკვეთას არ ემთხვევა.")
+        if approve and personal_devnet_wallet_required() and not (self.linked_devnet_wallet(s) or ready_demo_payer()):
+            return "ჯერ მიაბით საკუთარი Devnet საფულე გადახდის მეთოდებში."
         s.pending = None  # one consent can attempt at most one payment
         if not approve:
             self._close_devnet_intent(s)
@@ -1594,6 +1753,8 @@ class ShoppingAgent:
         if status == "captured":
             return f"მაღაზიამ Devnet გადახდა დაადასტურა. შეკვეთა {result.get('order_id')}."
         if status == "pending_devnet_verification":
+            if (s.pending or {}).get("kind") == "solana_wallet_proof":
+                return "გადაიხადეთ საკუთარი საფულიდან Devnet-ზე და ჩასვით ტრანზაქციის ხელმოწერა ქვემოთ."
             return PENDING_TEXT["solana_verify"]
         if status == "requires_human":
             return "გადახდას უსაფრთხოების დამატებითი დასტური სჭირდება."
@@ -1603,8 +1764,27 @@ class ShoppingAgent:
             return decline["message_ka"]
         if status in {"blocked", "declined", "rejected_by_human"}:
             self._close_devnet_intent(s)
-            return "საცდელი გადახდა არ შესრულდა."
+            return {
+                "STORE_LOGIN_EXPIRED": "მაღაზიის სესია ამოიწურა. ხელახლა დააკავშირეთ ანგარიში; თანხა არ გადარიცხულა.",
+                "STORE_REJECTED": "მაღაზიამ შეკვეთა ვერ მიიღო. გადაამოწმეთ ნივთის მარაგი და მიტანის დეტალები; თანხა არ გადარიცხულა.",
+                "STORE_UNAVAILABLE": "მაღაზია დროებით მიუწვდომელია. თანხა არ გადარიცხულა.",
+                "DEVNET_TERMS_MISMATCH": "მაღაზიის თანხა ან მიმღები დადასტურებულ პირობებს არ ემთხვევა. თანხა არ გადარიცხულა.",
+                "DEVNET_FEE_UNKNOWN": "Devnet-ის საკომისიო ვერ შემოწმდა. თანხა არ გადარიცხულა.",
+                "DEVNET_PAYER_MISSING": "საცდელი Solana საფულე ამ დემოში მიუწვდომელია. თანხა არ გადარიცხულა.",
+            }.get(decline.get("code"), "საცდელი გადახდა არ შესრულდა.")
         return "გადახდა ჯერ ვერ დადასტურდა. ავტომატურად აღარ გავიმეორებ."
+
+    async def submit_wallet_proof(self, s: Session, signature: str) -> str:
+        payment = (s.pending or {}).get("payment") or {}
+        if (s.pending or {}).get("kind") != "solana_wallet_proof":
+            raise ToolError("ეს შეკვეთა ხელმოწერას აღარ ელოდება.")
+        result = self.guard.submit_devnet_proof(payment["payment_id"], signature)
+        if (result.get("payment_id") != payment["payment_id"] or result.get("cart_id") != payment["cart_id"]
+                or result.get("status") != "captured"):
+            raise ToolError("მაღაზიამ ამ შეკვეთის გადახდა ჯერ ვერ დაადასტურა.")
+        s.payment, s.pending = result, None
+        self._refresh_intent(s)
+        return f"მაღაზიამ გადახდა დაადასტურა. შეკვეთა {result['order_id']}."
 
     async def verify_devnet_payment(self, s: Session) -> str:
         pending = s.pending or {}
@@ -2445,7 +2625,9 @@ class ShoppingAgent:
     def _set_devnet_pending(self, s: Session, result: dict) -> bool:
         if result.get("status") != "pending_devnet_verification":
             return False
-        s.pending = {"kind": "solana_verify", "payment": result}
+        chain = (result.get("provider") or {}).get("chain") or {}
+        kind = "solana_wallet_proof" if chain.get("status") == "awaiting_wallet_signature" else "solana_verify"
+        s.pending = {"kind": kind, "payment": result}
         return True
 
     def _request_payment(self, s: Session, cart_id: str, *, devnet_confirmed: bool = False) -> dict:
@@ -2473,6 +2655,12 @@ class ShoppingAgent:
                 return {"status": "needs_card", "note": "მომხმარებელი ბარათს UI-ის ფორმაში შეიყვანს (შენ მას ვერ "
                                                        "ნახავ). შეჩერდი და დაელოდე."}
             checkout = {"account": s.store_accounts[mid], "card": s.card if card_needed else None}
+            if s.require_intent()["constraints"].get("payment_method") == "solana_devnet" and personal_devnet_wallet_required():
+                wallet = self.linked_devnet_wallet(s)
+                if wallet:
+                    checkout["payer"] = wallet
+                elif not ready_demo_payer():
+                    raise ToolError("ჯერ მიაბით საკუთარი Devnet საფულე.")
         res = self.guard.pay(cart_id, checkout)  # adapter: Firewall /decide → Payment მანდატი → გადახდა
         s.card = None  # ერთჯერადი: adapter-მა უკვე მიიღო (ask_human-ის დროს მასთან ინახება)
         decision = res.get("decision") or {}

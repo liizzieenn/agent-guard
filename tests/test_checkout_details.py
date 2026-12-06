@@ -24,7 +24,13 @@ def prepared(monkeypatch):
     }
 
     async def call(mid, tool, args):
-        assert mid == "store_main" and tool == "get_product"
+        assert mid == "store_main"
+        if tool == "create_quote":
+            qty = args["items"][0]["quantity"]
+            return {"merchant_id": mid, "items": [{"sku": "MS-3", "quantity": qty}],
+                    "shipping": {"amount": {"amount_minor": 500, "currency": "GEL"}},
+                    "total": {"amount_minor": 3500 * qty + 500, "currency": "GEL"}}
+        assert tool == "get_product"
         return {"sku": "MS-3", "title_ka": "ტერმოსი", "category": "accessories",
                 "price": {"amount_minor": 3500, "currency": "GEL"}}
 
@@ -37,7 +43,7 @@ def prepared(monkeypatch):
 
 
 def details(s, **kw):
-    return {"form_id": s.pending["form_id"], "quantity": 1, "max_total_gel": 100,
+    return {"form_id": s.pending["form_id"], "quantity": 1,
             "payment_method": "cash_on_delivery", **kw}
 
 
@@ -51,6 +57,8 @@ def test_first_checkout_form_creates_only_draft_without_pii_in_chat(monkeypatch)
     assert not load_session(dump_session(s)).remember_delivery
     assert guard.propose_intent.call_args.args[0]["ship_to"] == ADDRESS
     assert s.messages == []
+    assert s.pending["checkout_preview"]["total"]["amount_minor"] == 4000
+    assert guard.propose_intent.call_args.args[0]["constraints"]["max_total"]["amount_minor"] == 4000
     guard.approve_intent.assert_not_called()
     guard.pay.assert_not_called()
 
@@ -93,7 +101,6 @@ def test_first_order_saved_after_confirmation_then_reused_in_fresh_chat(tmp_path
     key = "checkout_details_" + s.pending["form_id"]
     for widget, field in (("recipient", "recipient_ka"), ("phone", "phone"), ("city", "city"), ("street", "address_ka")):
         at.text_input(key=f"{key}_{widget}").set_value(ADDRESS[field])
-    at.number_input(key=f"{key}_budget").set_value(100.0)
     at.radio(key=f"{key}_payment").set_value("cash_on_delivery")
     at.button(key=f"{key}_submit").click().run()
     assert not at.exception
@@ -113,13 +120,40 @@ def test_first_order_saved_after_confirmation_then_reused_in_fresh_chat(tmp_path
     at.run()
     key2 = "checkout_details_" + s2.pending["form_id"]
     address_pick = at.radio(key=f"{key2}_address_pick")
-    assert address_pick.value is None
+    assert address_pick.value == stored[0].id
     assert "კი, გამოვიყენოთ ეს მისამართი" in address_pick.options
-    address_pick.set_value(stored[0].id).run()
     assert not any(w.key == f"{key2}_phone" for w in at.text_input)
-    at.number_input(key=f"{key2}_budget").set_value(80.0)
     at.radio(key=f"{key2}_payment").set_value("cash_on_delivery")
     at.button(key=f"{key2}_submit").click().run()
     assert not at.exception and s2.pending["kind"] == "intent"
     assert guard.propose_intent.call_args.args[0]["ship_to"]["phone"] == ADDRESS["phone"]
+    guard.pay.assert_not_called()
+
+
+def test_mismatched_read_only_quote_does_not_make_a_draft(monkeypatch):
+    agent, guard, s = prepared(monkeypatch)
+    original = agent.merchants.call
+
+    async def calls(mid, tool, args):
+        result = await original(mid, tool, args)
+        if tool == "create_quote":
+            result["items"][0]["quantity"] += 1
+        return result
+
+    agent.merchants.call = calls
+    with pytest.raises(ToolError, match="ჯამი ვერ დადასტურდა"):
+        asyncio.run(agent.submit_checkout_details(s, details(s, new_address=ADDRESS)))
+    assert s.pending["kind"] == "checkout_details"
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+
+
+def test_changed_inline_price_requires_review_without_creating_draft(monkeypatch):
+    agent, guard, s = prepared(monkeypatch)
+    shown_quote = {"total": {"amount_minor": 3900, "currency": "GEL"},
+                   "shipping": {"amount_minor": 500, "currency": "GEL"}}
+    with pytest.raises(ToolError, match="ჯამი განახლდა"):
+        asyncio.run(agent.submit_checkout_details(s, details(s, new_address=ADDRESS, shown_quote=shown_quote)))
+    assert s.pending["kind"] == "checkout_details"
+    guard.propose_intent.assert_not_called()
     guard.pay.assert_not_called()
