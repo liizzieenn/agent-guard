@@ -182,20 +182,6 @@ def create_app() -> FastAPI:
         return {"live": p["live"], "fee_percent": FEE_PERCENT, "min_gel": MIN_GEL, "max_gel": MAX_GEL,
                 "coins": [{"symbol": s, "name": c[1], "decimals": c[3], **p["prices"][s]} for s, c in COINS.items()]}
 
-    @app.get("/api/portfolio")
-    def portfolio(response: Response, crypto_session: Optional[str] = Cookie(None)):
-        sid = session_of(crypto_session, response)
-        conn = db()
-        rows = conn.execute("SELECT * FROM orders WHERE session = ? ORDER BY id DESC", (sid,)).fetchall()
-        conn.close()
-        p = prices()["prices"]
-        holdings: dict = {}
-        for r in rows:
-            if r["delivery"] == "custodial":
-                holdings[r["symbol"]] = holdings.get(r["symbol"], 0) + r["amount"]
-        return {"holdings": [{"symbol": s, "amount": a, "value_gel": round(a * p[s]["gel"], 2)} for s, a in holdings.items()],
-                "orders": [{k: r[k] for k in r.keys() if k != "session"} for r in rows]}
-
     @app.get("/api/wallet")
     def wallet():
         return {"address": devnet.address(), "balance_sol": devnet.balance(), "network": "devnet"}

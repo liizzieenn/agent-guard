@@ -34,17 +34,6 @@ async function loadPrices() {
   renderQuote();
 }
 
-async function loadPortfolio() {
-  const p = await api("/api/portfolio");
-  $("holdings").innerHTML = p.holdings.length
-    ? p.holdings.map((h) => `<div class="hold"><span>${h.amount} ${h.symbol}</span><span>${gel(h.value_gel)}</span></div>`).join("")
-    : "ჯერ არაფერი გაქვს.";
-  $("orders").innerHTML = p.orders.map((o) => `<li>${esc(o.created_at.replace("T", " ").slice(0, 16))} ·
-    <b>${o.amount} ${o.symbol}</b> ${(o.gel_minor / 100).toFixed(2)} ₾-ად ·
-    ${o.delivery === "devnet" ? `<a href="https://explorer.solana.com/tx/${esc(o.tx)}?cluster=devnet" target="_blank" rel="noopener">devnet ტრანზაქცია</a>` : "შიდა ბალანსი"}
-    ${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ""}</li>`).join("");
-}
-
 $("coin").addEventListener("change", renderQuote);
 $("gel").addEventListener("input", renderQuote);
 $("market").addEventListener("click", (e) => {
@@ -61,14 +50,12 @@ $("buyForm").addEventListener("submit", async (e) => {
       card_number: $("card").value, address: $("address").value.trim() || null });
     msg.className = "msg ok";
     msg.innerHTML = `✅ იყიდე ${r.amount} ${r.symbol}. ` +
-      (r.explorer ? `<a href="${r.explorer}" target="_blank" rel="noopener">ნახე ტრანზაქცია</a>` : "ჩაირიცხა შენს ბალანსზე.") +
+      (r.explorer ? `<a href="${r.explorer}" target="_blank" rel="noopener">ნახე ტრანზაქცია</a>` : "შეკვეთა მიღებულია.") +
       (r.note ? `<br><span class="small">${esc(r.note)}</span>` : "");
-    loadPortfolio();
   } catch (err) {
     msg.className = "msg err"; msg.textContent = err.message;
   } finally { btn.disabled = false; }
 });
 
 loadPrices().catch((e) => ($("liveBadge").textContent = e.message));
-loadPortfolio();
 setInterval(() => loadPrices().catch(() => {}), 60000);
