@@ -12,14 +12,30 @@ const BOOT_TIMEOUT_MS = 120_000;
 
 export class AgentGuardContainer extends DurableObject {
   async ensureStarted(publicHost) {
+    // Startup environment is frozen for a running Container. Recycle once when
+    // the operator adds, rotates, or removes the store's Devnet secret.
+    this.starting ??= this.startWithCurrentDevnet(publicHost).finally(() => {
+      this.starting = undefined;
+    });
+    await this.starting;
+  }
+
+  async startWithCurrentDevnet(publicHost) {
     const c = this.ctx.container;
-    if (c.running) return;
+    const secret = this.env.STORE_SOLANA_KEY ?? "";
+    const hash = secret ? Array.from(new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret))
+    ), b => b.toString(16).padStart(2, "0")).join("") : "";
+    const previous = (await this.ctx.storage.get("devnet-config-fingerprint")) ?? "";
+    if (c.running && previous === hash) return;
+    if (c.running) await c.destroy("Store Devnet configuration changed");
     const env = { PUBLIC_HOST: publicHost, PYTHONUTF8: "1" };
     for (const k of PASS_ENV) if (this.env[k]) env[k] = String(this.env[k]);
     // ერთი კონტეინერი (Worker ყოველთვის idFromName("main")-ს იყენებს); standard-2: ~12 Python პროცესისთვის
     c.start({ image: c.images.base, instance: "standard-2", entrypoint: ["bash", "deploy/run-cloudflare.sh"],
       env, enableInternet: true });
     c.monitor().catch(() => {}); // კონტეინერი გაჩერდა: შემდეგი მოთხოვნა თავიდან ჩართავს
+    await this.ctx.storage.put("devnet-config-fingerprint", hash);
   }
 
   async fetch(request) {
