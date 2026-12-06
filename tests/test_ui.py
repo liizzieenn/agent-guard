@@ -689,7 +689,7 @@ def test_demo_buttons_on_start():
     assert {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
     assert "demo_shock" not in keys(at)
     assert all(element.label != "დემოს პარამეტრები" for element in at.get("expander"))
-    assert [link.label for link in at.sidebar.get("page_link")] == ["მთავარ გვერდზე"]
+    assert [link.label for link in at.sidebar.get("page_link")] == ["მთავარ გვერდზე", "პროფილი"]
 
 
 def test_demo_full_then_refund_button():
