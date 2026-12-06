@@ -26,6 +26,7 @@ SETTING_TYPES = {
     "delivery_fee_minor": int,
     "free_delivery_from_minor": int,
     "delivery_days": int,
+    "return_days": int,
     "solana_enabled": lambda v: v in ("1", "true", "True"),
     "solana_lamports_per_gel": int,
     "subscription_enabled": lambda v: v in ("1", "true", "True"),

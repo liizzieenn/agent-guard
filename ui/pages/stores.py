@@ -7,7 +7,7 @@ import streamlit as st
 
 from agent.service_catalogs import sources
 from common.merchants import MERCHANTS, checkout_allowed, jury_mode
-from ui import stores
+from ui import service_shops, stores
 from ui.components.frame import frame
 from ui.components.header import page_header
 from ui.markup import esc, md, pill
@@ -91,8 +91,9 @@ if not jury_mode():
 
 
 if catalog_sources := sources():
-    md('<div class="ag-section">დამატებითი კატალოგები</div>')
+    md('<div class="ag-section">საჭმელი, ყავა და კრიპტო</div>')
     for _kind, (name, url) in catalog_sources.items():
         label, link = st.columns([3, 1], vertical_alignment="center")
-        label.markdown(f"**{name}** · მხოლოდ ძებნა")
-        link.link_button("საიტის გახსნა", url, width="stretch")
+        label.markdown(f"**{name}** · აგენტთან ჩატში ეძებს, შეკვეთა თქვენი დასტურით")
+        link.link_button("საიტის გახსნა", service_shops.public_url("chqara" if _kind == "delivery" else _kind),
+                         width="stretch")

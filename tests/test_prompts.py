@@ -14,7 +14,9 @@ def test_subscription_plans_are_saved_records_not_active_store_subscriptions():
 
 
 def test_return_policy_and_invoice_require_verified_store_order_data():
-    assert "return_policy_ka პირდაპირ არის" in PROMPT
+    assert "თუ return_policy_ka არის, გადმოეცი ზუსტად" in PROMPT
+    assert "დაბრუნების პირობა ვერ გადავამოწმე" in PROMPT
+    assert "გადახდის მეთოდი წინასწარ" in PROMPT
     assert "ნუ გამოიტან დასკვნას ზოგადი პოლიტიკიდან" in PROMPT
     assert "მხოლოდ ამ საუბარში დასრულებულ" in PROMPT
     assert "მის შიგთავსს ნუ დააკოპირებ ჩატში" in PROMPT

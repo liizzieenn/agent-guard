@@ -55,12 +55,12 @@ def test_connector_uses_only_read_only_endpoints_and_never_calls_model(monkeypat
     session = Session(recommendations=[{"sku": "MS-1"}], selected_offer=("store_main", "MS-1"))
     reply = asyncio.run(agent.send(session, "კაპუჩინო და კრუასანი მინდა"))
     assert "7.00 ₾" in reply and "5.00 ₾" in reply and "XL" not in reply
-    assert "მიტანა არ შედის" in reply
+    assert "მიტანა (15%) ემატება" in reply and "„შეკვეთას“" in reply
     assert session.recommendations == [] and session.selected_offer is None
     reply = asyncio.run(agent.send(session, "მაჩვენე Solana-ს ფასი Crypto Shop-ში"))
     assert "SOL" in reply and "151.46 ₾" in reply and "BTC" not in reply
     assert "არა მიმდინარე საბაზრო კურსი" in reply
-    assert "მხოლოდ ძებნა" in reply
+    assert reply.startswith("**Crypto Shop**") and "„ყიდვას“" in reply
     assert {path for _, _, path in seen} == {"/api/venues", "/api/venues/8", "/api/prices"}
     assert session.pending is None
     guard.pay.assert_not_called()

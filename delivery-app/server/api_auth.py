@@ -48,7 +48,7 @@ def _start_session(resp: Response, database: Database, user_id: int, cfg: Settin
         c.execute("INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)",
                   (token_hash(token), user_id, now()))
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=cfg.secure_cookies,
-                    max_age=30 * 24 * 3600)
+                    max_age=30 * 24 * 3600, path="/")
 
 
 @router.post("/register")
@@ -87,7 +87,7 @@ def logout(request: Request, resp: Response, database: Database = Depends(db)):
     if token:
         with database.connect() as c:
             c.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(token),))
-    resp.delete_cookie(SESSION_COOKIE)
+    resp.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": True}
 
 

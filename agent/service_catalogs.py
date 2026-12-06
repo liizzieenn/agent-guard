@@ -1,4 +1,5 @@
-"""Read-only lookups for the separate local Delivery and Crypto Shop demos."""
+"""Lookups for the local Delivery (ჩქარა) and Crypto Shop sites. The agent only searches; ordering happens
+from the offer cards under the reply, after the user confirms (ui/components/service_shop.py)."""
 import asyncio
 import math
 import os
@@ -82,7 +83,7 @@ async def _get(client: httpx.AsyncClient, base: str, path: str) -> dict:
 
 async def _delivery(client: httpx.AsyncClient, base: str, text: str) -> str:
     if "ტაქს" in text:
-        return "„ჩქარა“-ში ტაქსის განყოფილებაც არის. აქ მხოლოდ კატალოგის დათვალიერებაა; მგზავრობის ფასი აპში დაითვლება."
+        return "ტაქსის გამოძახება „ჩქარას“ საიტზეა. აქედან საჭმლისა და ყავის შეკვეთა შეგიძლიათ."
     venues = (await _get(client, base, "/api/venues"))["venues"]
     if not isinstance(venues, list):
         raise ValueError("invalid venues")
@@ -127,7 +128,7 @@ async def _delivery(client: httpx.AsyncClient, base: str, text: str) -> str:
     if not selected:
         return "შესაბამისი საკვები მენიუში ვერ ვიპოვე." + (" ზოგი მენიუ მიუწვდომელია." if failures else "")
     missing = [term for term, matches in suggestions.items() if not matches]
-    output = "\n".join(selected) + "\n\nფასებში მიტანა არ შედის."
+    output = "\n".join(selected) + "\n\nფასებს მიტანა (15%) ემატება. შესაკვეთად დააჭირეთ „შეკვეთას“ ქვემოთ."
     if missing:
         output += " ყველა მოთხოვნილი ვარიანტი ვერ მოიძებნა."
     if failures:
@@ -154,18 +155,18 @@ async def _crypto(client: httpx.AsyncClient, base: str, text: str) -> str:
     if not lines:
         return "შესაბამისი აქტივი ან ფასი კატალოგში ვერ ვიპოვე."
     basis = "კატალოგში მითითებული ფასები" if data.get("live") is True else "საცდელი ფასები, არა მიმდინარე საბაზრო კურსი"
-    return "\n".join(lines[:8]) + f"\n\n{basis}. ეს მხოლოდ დათვალიერებაა, არა ყიდვის შეთავაზება."
+    return "\n".join(lines[:8]) + f"\n\n{basis}. საყიდლად დააჭირეთ „ყიდვას“ ქვემოთ."
 
 
 async def lookup(kind: str, text: str) -> str:
     where = sources()
     name, base = where.get(kind, (_SITES[kind][0], ""))
     if not base:
-        return f"**{name} · მხოლოდ ძებნა**\n\nკატალოგის მისამართი მიუწვდომელია."
+        return f"**{name}**\n\nკატალოგის მისამართი მიუწვდომელია."
     try:
         # No cookies, credentials, redirects, order, wallet or portfolio requests.
         async with httpx.AsyncClient(timeout=3.0, follow_redirects=False, trust_env=False) as client:
             body = await (_delivery if kind == "delivery" else _crypto)(client, base, text.casefold())
     except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
         body = "კატალოგს ახლა ვერ დავუკავშირდი. შეკვეთა ან გადახდა არ დაწყებულა."
-    return f"**{name} · მხოლოდ ძებნა**\n\n{body}\n\n[საიტის გახსნა]({base}/)"
+    return f"**{name}**\n\n{body}"

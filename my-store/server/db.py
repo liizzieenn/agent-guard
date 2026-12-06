@@ -201,6 +201,7 @@ DEFAULT_SETTINGS = {
     "subscription_enabled": "1",
     "subscription_price_minor": "999",    # 9.99 ₾ / თვე
     "delivery_days": "2",
+    "return_days": "14",                  # ნივთის დაბრუნება მიღებიდან N დღეში; 0 = დაბრუნება არ ხდება
     "solana_enabled": "0",                # Solana devnet-ით გადახდა (სატესტო ქსელი)
     "solana_lamports_per_gel": "100000",  # დემოს კურსი: 100 000 lamports = 0.0001 SOL ერთ ლარზე                 # მიტანის ვადა დღეებში (აგენტიც და მყიდველიც ხედავს)
     "seller_name": "ყველაფერი",           # ინვოისზე გამყიდველის სახელი (ადმინიდან იცვლება)

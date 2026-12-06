@@ -24,6 +24,13 @@ router = APIRouter(prefix="/api", tags=["shop"])
 
 # ---------- პროდუქტები ----------
 
+def return_policy_ka(return_days: int) -> str:
+    """მაღაზიის დაბრუნების წესი (store_settings.return_days), ყველა ნივთზე ერთნაირი."""
+    if return_days <= 0:
+        return "ამ ნივთის დაბრუნება ან გაცვლა არ ხდება."
+    return f"დაბრუნება შესაძლებელია მიღებიდან {return_days} დღის განმავლობაში; თანხა უბრუნდება იმავე გადახდის მეთოდს."
+
+
 def serialize_product(db: sqlite3.Connection, product: sqlite3.Row, promotions, member_promotions=()) -> dict:
     images = [row["path"] for row in db.execute(
         "SELECT path FROM product_images WHERE product_id = ? ORDER BY position, id", (product["id"],))]
@@ -34,6 +41,7 @@ def serialize_product(db: sqlite3.Connection, product: sqlite3.Row, promotions, 
         "promotion": display_promotion(promotions, product),
         # არაგამომწერს ვაჩვენებთ, რას მიიღებდა გამოწერით
         "member_promotion": display_promotion(member_promotions, product) if member_promotions else None,
+        "return_policy_ka": return_policy_ka(get_store_settings(db)["return_days"]),
     }
 
 
