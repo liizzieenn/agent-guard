@@ -6,7 +6,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from agent.clients import ToolError
-from common.merchants import PAYMENT_METHODS_KA, payment_methods, site_url
+from common.merchants import PAYMENT_METHODS_KA, payment_methods
 from mandate.models import ShipTo
 from ui import addresses
 from ui.components.icons import icon
@@ -101,8 +101,7 @@ def checkout_details(agent, p: dict) -> None:
             color = st.text_input("ფერი", value=str(p.get("color_preference_ka") or ""), max_chars=80,
                                   placeholder="მაგ. შავი, ან ფერს მნიშვნელობა არ აქვს",
                                   key=f"{key}_color").strip() if p.get("requires_color") else None
-            method = st.radio("გადახდის მეთოდი", methods, index=(methods.index("solana_devnet") if "solana_devnet" in methods and site_url("store_main") == "http://localhost:8800"
-                                     else methods.index("card_prepaid") if "card_prepaid" in methods else 0),
+            method = st.radio("გადახდის მეთოდი", methods, index=methods.index("card_prepaid") if "card_prepaid" in methods else 0,
                               format_func=PAYMENT_METHODS_KA.__getitem__,
                               key=f"{key}_payment")
             city = " ".join((fields.get("city") if fields is not None else by_id[pick].city if pick in by_id else "").split())

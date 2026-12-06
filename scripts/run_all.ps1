@@ -28,7 +28,6 @@ $services = @(
     @{ Name = "store_c";  Args = @("-m", "merchants.server", "store_c") },
     @{ Name = "my_store"; Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8000"); Dir = "my-store" },
     @{ Name = "store_main"; Args = @("-m", "merchants.my_store") },
-    @{ Name = "landing";  Args = @("-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "landing") },
     @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.headless", "true") }
 )
 
@@ -50,7 +49,6 @@ try {
     Write-Host "Payment  http://127.0.0.1:8003/docs"
     Write-Host "Audit    http://127.0.0.1:8004/docs"
     Write-Host "Stores   http://127.0.0.1:8101/mcp  http://127.0.0.1:8102/mcp  http://127.0.0.1:8103/mcp"
-    Write-Host "Landing  http://127.0.0.1:8080"
     Write-Host "UI       http://127.0.0.1:8501"
     Write-Host "Logs in .\logs   Press Ctrl+C to stop."
     while ($true) {

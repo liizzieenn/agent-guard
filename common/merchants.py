@@ -54,11 +54,10 @@ def merchant_website(merchant_id: str) -> str:
 
 
 def solana_store_demo_enabled() -> bool:
-    """Explicit opt-in for the two local, mock-only storefronts."""
+    """Explicit opt-in for the primary local storefront with mock adapters."""
     return (env("STORE_SOLANA_CHECKOUT", "0") == "1"
-            and (site_url("store_main") == "http://localhost:8800"
-                 or (site_url("store_main") == "http://127.0.0.1:8000"
-                     and env("STORE_SOLANA_PRIMARY", "0") == "1"))
+            and site_url("store_main") == "http://127.0.0.1:8000"
+            and env("STORE_SOLANA_PRIMARY", "0") == "1"
             and env("PAYMENT_MODE", "mock") == "mock"
             and env("TBC_MODE", "") == "mock"
             and bool(env("SOLANA_WALLET_STORE_MAIN", "").strip()))

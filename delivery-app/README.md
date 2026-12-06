@@ -18,11 +18,11 @@
 ## გაშვება
 ```bash
 cd delivery-app
-python -m uvicorn server.app:create_app --factory --port 8010
+python -m uvicorn server.app:create_app --factory --port 8012
 ```
-საიტი: http://127.0.0.1:8010 · API დოკუმენტაცია: http://127.0.0.1:8010/api/docs
+საიტი: http://127.0.0.1:8012 · API დოკუმენტაცია: http://127.0.0.1:8012/api/docs
 
-8001 პორტი Mandate სერვისს უკავია, ამიტომ საიტი 8010-ზეა.
+8001 პორტი Mandate სერვისს უკავია, ამიტომ საიტი 8012-ზეა.
 
 | ცვლადი | რისთვის |
 |---|---|
