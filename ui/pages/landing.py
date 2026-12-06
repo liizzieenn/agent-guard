@@ -154,18 +154,14 @@ def _hero() -> None:
        '<div class="ag-touch" aria-hidden="true">'
        '<span class="ag-touch-point"></span>'
        '<div class="ag-touch-card">'
-       '<span class="ag-touch-art"><svg viewBox="0 0 40 48" fill="none">'
-       '<path d="M10 5h20l-2 6 5 26a5 5 0 0 1-5 6H12a5 5 0 0 1-5-6l5-26z" fill="#212625"/>'
-       '<path d="M11 8h18m-18 4h18" stroke="#ece7da" opacity=".45"/>'
-       '<rect x="12" y="19" width="16" height="16" rx="3" fill="#eee9db"/>'
-       '<path d="M24 23c2 2 0 6-2 8s-6 3-7 0c-1-2 1-5 3-7s5-3 6-1Z" fill="#343a31"/>'
-       '<path d="M22 23c-1 4-1 6-6 8" stroke="#eee9db" stroke-width="1"/>'
-       '</svg></span>'
-       '<span class="ag-touch-info"><strong>არაბიკა</strong><small>ყავის მარცვალი · 250 გ</small></span>'
+       '<svg class="ag-touch-cup" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+       'stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'
+       '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zm12 1h2a2.5 2.5 0 0 1 0 5h-2M3 21h16"/>'
+       '<path d="M8 6V3m4 3V3"/></svg>'
        '<span class="ag-touch-check">' + icon("check") + '</span></div></div></div></section>')
     st.html("""<script>
 (() => {
-  if (CSS.supports('animation-timeline: scroll(nearest block)') && CSS.supports('animation-range: 18px 250px')) return;
+  if (CSS.supports('animation-timeline: scroll(nearest block)') && CSS.supports('animation-range: 18px 165px')) return;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let pending = false;
   function draw() {
@@ -174,10 +170,9 @@ def _hero() -> None:
     if (!stage || motion.matches) return;
     const main = stage.closest('[data-testid="stMain"]');
     const viewport = main && main.scrollHeight > main.clientHeight ? main : document.scrollingElement;
-    const p = Math.max(0, Math.min(1, ((viewport?.scrollTop || 0) - 18) / 232));
+    const p = Math.max(0, Math.min(1, ((viewport?.scrollTop || 0) - 18) / 147));
     const ease = p * p * (3 - 2 * p);
-    stage.style.setProperty('--ag-hand-x', (2.06 * ease) + '%');
-    stage.style.setProperty('--ag-hand-y', (5 * ease) + '%');
+    stage.style.setProperty('--ag-touch-progress', ease);
     stage.dataset.agMotion = p >= .985 ? 'touch' : 'scroll';
   }
   function refresh() {
