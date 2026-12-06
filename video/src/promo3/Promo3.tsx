@@ -484,3 +484,6 @@ export const Promo3: React.FC = () => (
     </TransitionSeries>
   </AbsoluteFill>
 );
+
+// საერთო კომპონენტები სხვა კომპოზიციებისთვის
+export { useP, Blur, Scene, Strike, Chapter, H, Sub, BrowserClip, Card, CardHead, Row, Btn, Wordmark, Digit, GOLD, ease, clamp };

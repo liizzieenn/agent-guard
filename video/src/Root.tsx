@@ -9,12 +9,14 @@ import { END_FRAMES, S4Tech, SEnd, STitle, TECH_FRAMES, TITLE_FRAMES } from "./h
 import { Demo2, DEMO2_FRAMES } from "./demo2/Demo2";
 import { Promo2, PROMO2_FRAMES } from "./promo2/Promo2";
 import { Promo3, PROMO3_FRAMES } from "./promo3/Promo3";
+import { SubPromo, SUB_FRAMES } from "./sub/SubPromo";
 import { FPS } from "./theme";
 
 const size = { fps: FPS, width: 1920, height: 1080 };
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="SubmissionPromo" component={SubPromo} durationInFrames={SUB_FRAMES} {...size} />
     <Composition id="ChillPromo" component={Promo3} durationInFrames={PROMO3_FRAMES} {...size} />
     <Composition id="HackPromo" component={Promo2} durationInFrames={PROMO2_FRAMES} {...size} />
     <Composition id="Demo2Min" component={Demo2} durationInFrames={DEMO2_FRAMES} {...size} />
