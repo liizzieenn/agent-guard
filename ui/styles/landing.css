@@ -409,8 +409,13 @@
   .ag-lp-hero { padding-top: 3rem; }
 }
 
-/* Solid tips in the source PNG (3060×1056) meet at about (1543, 306). */
-.ag-lp-hands { --ag-touch-x: 2.13%; --ag-touch-y: 5.4%; }
+/* The slot for the icon is centered on the real fingertips’ axis: (1543, 306) in the PNG. */
+.ag-lp-hands {
+  --ag-touch-icon-size: clamp(12px, 2vw, 31px);
+  --ag-touch-half-gap: calc(var(--ag-touch-icon-size) * .44);
+  --ag-touch-x: max(0px, calc(2.08% - var(--ag-touch-half-gap)));
+  --ag-touch-y: 5.4%;
+}
 /* Keep a single readable image without scroll animation support or when motion is reduced. */
 .ag-hand { display: none; }
 @supports (animation-timeline: scroll(nearest block)) and (animation-range: 18px 165px) {
@@ -434,10 +439,10 @@
 @keyframes ag-robot-meets { to { transform: translateX(var(--ag-touch-x)); } }
 @keyframes ag-human-meets { to { transform: translate(calc(-1 * var(--ag-touch-x)), var(--ag-touch-y)); } }
 
-/* The cup stays centered above the exact place where the solid fingertips meet. */
+/* The cup is centered in the slot itself; both fingertips approach its edges. */
 .ag-touch {
-  position: absolute; z-index: 3; left: 50.42%; top: 29%; width: clamp(25px, 3vw, 42px);
-  transform: translate(-50%, calc(-100% - 3px)); color: #171717; pointer-events: none;
+  position: absolute; z-index: 3; left: 50.42%; top: 29%; width: var(--ag-touch-icon-size);
+  transform: translate(-50%, -50%); color: #171717; pointer-events: none;
 }
 .ag-touch-cup { display: block; width: 100%; height: auto; }
 @media (prefers-reduced-motion: no-preference) {
