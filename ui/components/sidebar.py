@@ -43,6 +43,8 @@ def _history() -> None:
 
 def sidebar() -> None:
     with st.sidebar:
+        with st.container(key="sidebar_home"):
+            st.page_link("pages/landing.py", label="მთავარ გვერდზე", icon=":material/arrow_back:", width="stretch")
         _user()
         if st.button("ახალი საუბარი", key="new_chat", icon=":material/add:", width="stretch"):
             reset()

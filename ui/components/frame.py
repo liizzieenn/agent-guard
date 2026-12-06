@@ -14,7 +14,6 @@ from ui.markup import esc, md
 from ui.state import current_user, health
 
 LOGIN_PAGE = "pages/login.py"
-LANDING_PAGE = "pages/landing.py"
 
 
 def _cookie() -> None:
@@ -26,7 +25,7 @@ def _cookie() -> None:
 
 
 def _workspace_bar() -> None:
-    """მთავარ გვერდზე დაბრუნება და სერვისების სტატუსი გვერდის ზედა ნაწილში."""
+    """სერვისების სტატუსი და ანგარიშის ქვეპუნქტიდან დაბრუნება."""
     down = [name for name, ok in health().items() if not ok]
     if down:
         status = (f'<details class="ag-workspace-status down"><summary>'
@@ -35,13 +34,13 @@ def _workspace_bar() -> None:
     else:
         status = '<span class="ag-workspace-status"><span class="ag-dot ok"></span>სერვისები ხელმისაწვდომია</span>'
     with st.container(key="workspace_bar"):
-        home, services = st.columns([1, 1], vertical_alignment="center")
-        with home:
-            if st.session_state.get("in_account_settings"):
+        if st.session_state.get("in_account_settings"):
+            back, services = st.columns([1, 1], vertical_alignment="center")
+            with back:
                 st.page_link("pages/account.py", label="ანგარიშზე დაბრუნება", icon=":material/arrow_back:")
-            st.page_link(LANDING_PAGE, label="მთავარ გვერდზე", icon=":material/home:" if st.session_state.get(
-                "in_account_settings") else ":material/arrow_back:")
-        with services:
+            with services:
+                md(status)
+        else:
             md(status)
 
 

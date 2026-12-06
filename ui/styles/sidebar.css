@@ -4,6 +4,19 @@
 
 [data-testid="stSidebar"] { background: #FAFAFA; border-right: 1px solid var(--ag-border); }
 
+/* საჯარო გვერდზე გასასვლელი, დამოუკიდებლად პროფილისა და გასვლის ღილაკისგან. */
+.st-key-sidebar_home { margin-bottom: .15rem; }
+.st-key-sidebar_home [data-testid="stPageLink"] a {
+  min-height: 2.35rem; width: 100%; padding: .35rem .55rem; justify-content: flex-start;
+  border: 1px solid var(--ag-border); border-radius: var(--ag-radius-sm);
+  background: var(--ag-card); color: var(--ag-ink); cursor: pointer;
+}
+.st-key-sidebar_home [data-testid="stPageLink"] a p { font-size: .85rem; font-weight: 500; }
+.st-key-sidebar_home [data-testid="stPageLink"] a:hover { background: var(--ag-soft); }
+.st-key-sidebar_home [data-testid="stPageLink"] a:focus-visible {
+  outline: 2px solid var(--ag-ink); outline-offset: 2px;
+}
+
 /* ---- ახალი საუბარი: shadcn default ღილაკი ---- */
 .st-key-new_chat button { border-radius: var(--ag-radius-sm); border: 0; background: var(--ag-primary) !important;
                           color: var(--ag-primary-fg) !important; font-weight: 500; margin-bottom: .6rem; }

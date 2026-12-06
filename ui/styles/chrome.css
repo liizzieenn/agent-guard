@@ -11,6 +11,7 @@
 [data-testid="stHeader"] a[href$="/agent"] {
   background: var(--ag-primary) !important; color: var(--ag-primary-fg) !important;
 }
+[data-testid="stHeader"] a[href$="/agent"] :is(span, p, svg) { color: var(--ag-primary-fg) !important; }
 [data-testid="stHeader"] a[href$="/agent"] span { font-weight: 650; }
 [data-testid="stHeader"] a[href$="/agent"]:hover { background: #2A2A2A !important; }
 .st-key-account_settings { margin-block: .35rem .9rem; }

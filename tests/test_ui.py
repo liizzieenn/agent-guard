@@ -200,7 +200,8 @@ def test_unconfirmed_intent_is_not_a_mandate():
 def test_static_pages(path, title):
     at = app_with("x")
     at.switch_page(path).run()
-    assert not at.exception and title in page(at) and "new_chat" in keys(at)
+    assert not at.exception and title in page(at)
+    assert ("new_chat" in keys(at)) == (path != "pages/security.py")
 
 
 def test_session_roundtrip_and_status():
@@ -375,7 +376,7 @@ def test_demo_buttons_on_start():
     assert {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
     assert "demo_shock" not in keys(at)
     assert all(element.label != "დემოს პარამეტრები" for element in at.get("expander"))
-    assert any(link.label == "მთავარ გვერდზე" for link in at.page_link)
+    assert [link.label for link in at.sidebar.get("page_link")] == ["მთავარ გვერდზე"]
 
 
 def test_demo_full_then_refund_button():
