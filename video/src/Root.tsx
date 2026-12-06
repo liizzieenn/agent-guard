@@ -10,13 +10,14 @@ import { Demo2, DEMO2_FRAMES } from "./demo2/Demo2";
 import { Promo2, PROMO2_FRAMES } from "./promo2/Promo2";
 import { Promo3, PROMO3_FRAMES } from "./promo3/Promo3";
 import { SubPromo, SUB_FRAMES } from "./sub/SubPromo";
-import { FinalPromo, FINAL_FRAMES } from "./sub/FinalPromo";
+import { FinalPromo, FINAL_FRAMES, FinalVoiced, VOICED_FRAMES } from "./sub/FinalPromo";
 import { FPS } from "./theme";
 
 const size = { fps: FPS, width: 1920, height: 1080 };
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="FinalVoiced" component={FinalVoiced} durationInFrames={VOICED_FRAMES} {...size} />
     <Composition id="FinalPromo" component={FinalPromo} durationInFrames={FINAL_FRAMES} {...size} />
     <Composition id="SubmissionPromo" component={SubPromo} durationInFrames={SUB_FRAMES} {...size} />
     <Composition id="ChillPromo" component={Promo3} durationInFrames={PROMO3_FRAMES} {...size} />

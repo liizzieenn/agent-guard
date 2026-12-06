@@ -1,7 +1,8 @@
 // საბოლოო 2-წუთიანი ვიდეო საბმიშენისთვის — README-ის საბოლოო ვერსიით (main 2cd41ad).
 // სტრუქტურა: პრობლემა → მოკლე დემო (დილის ყავა 09:00, ლიმიტი, გადახდა, რეფანდი) → ტექნოლოგიები. ხმის გარეშე.
 import React from "react";
-import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame } from "remotion";
+import VOICE from "./voice.json";
 import { TransitionSeries, springTiming } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
@@ -394,5 +395,29 @@ export const FinalPromo: React.FC = () => (
         ...(tr ? [React.cloneElement(tr as React.ReactElement, { key: `${key}-t` })] : []),
       ])}
     </TransitionSeries>
+  </AbsoluteFill>
+);
+
+// ---------- ხმოვანი ვერსია: სცენების ხანგრძლივობა ხმის ბლოკებს მიჰყვება ----------
+
+const PAD = 0.2, LEAD = 0.25, TAIL = 0.9;
+const SLOTS = VOICE.map((d: number, i: number) =>
+  Math.round((d + PAD + (i === 0 ? LEAD : 0) + (i === VOICE.length - 1 ? TAIL : 0)) * 30));
+const STARTS = SLOTS.map((_, i) => SLOTS.slice(0, i).reduce((a, b) => a + b, 0));
+export const VOICED_FRAMES = SLOTS.reduce((a, b) => a + b, 0);
+
+export const FinalVoiced: React.FC = () => (
+  <AbsoluteFill style={{ background: "#08090B" }}>
+    <TransitionSeries>
+      {ORDER.flatMap(([key, Comp, tr], i) => [
+        <TransitionSeries.Sequence key={key} durationInFrames={SLOTS[i] + (tr ? T : 0)} name={key}><Comp /></TransitionSeries.Sequence>,
+        ...(tr ? [React.cloneElement(tr as React.ReactElement, { key: `${key}-t` })] : []),
+      ])}
+    </TransitionSeries>
+    {VOICE.map((_: number, i: number) => (
+      <Sequence key={i} from={i === 0 ? Math.round(LEAD * 30) : STARTS[i] + T / 2} name={`vo-${i + 1}`}>
+        <Audio src={staticFile(`vo/${String(i + 1).padStart(2, "0")}.wav`)} />
+      </Sequence>
+    ))}
   </AbsoluteFill>
 );
