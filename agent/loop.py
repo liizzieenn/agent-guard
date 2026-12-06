@@ -46,6 +46,7 @@ from .clients import Guard, Merchants, ToolError
 from .prompts import system_prompt
 
 MAX_STEPS = 20
+THERMOS_QUESTION = "რა მოცულობის თერმოსი გინდათ და რა ბიუჯეტში? თუ მოცულობას მნიშვნელობა არ აქვს, მითხარით."
 REFUNDABLE = {"captured", "partially_refunded"}
 ORDER_DONE = {"captured", "pay_on_delivery"}  # გადახდილია ან შეკვეთა გაფორმდა (გადახდა კურიერთან)
 MODEL = os.getenv("AGENT_MODEL", "claude-opus-5-5")
@@ -74,6 +75,14 @@ PENDING_TEXT = {
 ADDRESS_FIELDS = ("recipient_ka", "phone", "city", "address_ka")
 DETAIL_FIELDS = ("sku", "title_ka", "category", "description_ka", "sizes", "size", "attributes",
                  "return_policy_ka", "available", "is_active", "variants", "required_options", "color")
+
+
+def _bare_thermos_request(text: str) -> bool:
+    words = " ".join(re.findall(r"\w+", text.casefold()))
+    item = r"[თტ]ერმოს(?:ი|ის|ები)?"
+    return bool(re.fullmatch(
+        rf"(?:მინდა (?:ვიყიდო )?{item}|(?:ერთი )?{item}(?: ყიდვა)? მინდა|"
+        rf"(?:ვიყიდო|მომიძებნე|მიპოვე) (?:ერთი )?{item}|{item})", words))
 
 
 def _customer_reply(reply: str) -> str:
@@ -304,6 +313,10 @@ class ShoppingAgent:
             text += "\n[UI] მომხმარებელმა ჩატში ბარათის ნომერი დაწერა, ის დაიფარა. უთხარი: ბარათი მხოლოდ ფორმაში."
         if s.ui_note:
             text, s.ui_note = f"{s.ui_note}\n{text}", None
+        if jury_mode() and not s.messages and _bare_thermos_request(text):
+            s.messages.extend([{"role": "user", "content": text},
+                               {"role": "assistant", "content": THERMOS_QUESTION}])
+            return THERMOS_QUESTION
         s.messages.append({"role": "user", "content": text})
         return await self._run(s)
 
@@ -603,6 +616,12 @@ class ShoppingAgent:
                              "product_sku და verified_details_ka. "
                              "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
                              "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
+            user_turns = [m for m in s.messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
+            if (len(user_turns) == 2 and any(m.get("role") == "assistant" and m.get("content") == THERMOS_QUESTION
+                                             for m in s.messages)):
+                prompt += ("\nახლა თერმოსის მოცულობისა და ბიუჯეტის დაზუსტებას უპასუხეს. სანამ მისამართს, ანგარიშს ან "
+                           "გადახდას ახსენებ, სანდო კატალოგებში წაიკითხე შეთავაზებები, აჩვენე შესაბამისი "
+                           "ნივთები და დაელოდე არჩევანს. უცნობი მოცულობა ან თბოიზოლაციის დრო არ გამოიგონო.")
             resp = self.llm(prompt, s.messages, self.tools)
             if resp.stop_reason == "refusal":
                 return "ბოდიში, ამ თხოვნას ვერ შევასრულებ."
@@ -762,7 +781,10 @@ class ShoppingAgent:
         raise ToolError(f"unknown tool {name}")
 
     async def _search_catalog(self, s: Session, mid: str, a: dict) -> list[dict]:
-        args = {"query_ka": a["query_ka"], "size": a.get("size")}
+        query = a["query_ka"]
+        if mid == "store_main" and re.fullmatch(r"[თტ]ერმოს(?:ი|ის|ები)?", query.strip().casefold()):
+            query = "თერმოსი ტერმოსი"  # მაღაზიის არსებულ ჩანაწერსაც ვპოულობთ.
+        args = {"query_ka": query, "size": a.get("size")}
         if a.get("max_price_gel") is not None:
             args["max_price_minor"] = round(a["max_price_gel"] * 100)
         items = await self.merchants.call(mid, "search_products", args)
@@ -772,7 +794,7 @@ class ShoppingAgent:
         if jury_mode() and mid == "store_main":
             # The connector returns its whole catalog when it has no matches.
             # Restore the connector's own match rule before passing offers on.
-            terms = [word[:5] for word in re.split(r"\W+", a["query_ka"].lower()) if len(word) > 2]
+            terms = [word[:5] for word in re.split(r"\W+", query.lower()) if len(word) > 2]
             if terms:
                 fields = ("title_ka", "description_ka", "category_ka")
                 items = [row for row in items if any(

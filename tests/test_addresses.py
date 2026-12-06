@@ -197,16 +197,38 @@ def test_change_panel_rejects_incomplete_address(nino):
     assert at.error and "შეავსეთ" in at.error[0].value
 
 
-def test_account_page_edits_and_deletes_address(nino):
+def test_delivery_page_edits_and_deletes_address(nino):
     a = addresses.remember(nino.id, HOME)
     at = logged_in(nino, [])
-    at.switch_page("pages/account.py").run()
+    at.switch_page("pages/delivery_addresses.py").run()
     assert not at.exception and "ვაჟა-ფშაველას" in text(at)
     at.text_input(key=f"aa_{a.id}").input("ჭავჭავაძის 1")
     at.button(key=f"asave_{a.id}").click().run()
     assert addresses.for_user(nino.id)[0].address_ka == "ჭავჭავაძის 1"
     at.button(key=f"adel_{a.id}").click().run()
     assert addresses.for_user(nino.id) == []
+
+
+def test_can_add_address_before_first_order_and_offer_it_in_chat(nino):
+    at = logged_in(nino, [[("offer_saved_address", {})], "რომელ მისამართზე მოგიტანოთ?"])
+    at.switch_page("pages/account.py").run()
+    assert any(link.label == "ჩემი მისამართები" for link in at.page_link)
+    # AppTest direct page switching bypasses the app router that sets this flag.
+    at.session_state["in_account_settings"] = True
+    at.switch_page("pages/delivery_addresses.py").run()
+    assert any(link.label == "ანგარიშზე დაბრუნება" for link in at.page_link)
+    at.button(key="asave_new").click().run()
+    assert at.error and addresses.for_user(nino.id) == []
+    for key, field in {"ar": "recipient_ka", "ap": "phone", "ac": "city", "aa": "address_ka"}.items():
+        at.text_input(key=f"{key}_new").input(HOME[field])
+    at.button(key="asave_new").click().run()
+    assert not at.exception
+    [saved] = addresses.for_user(nino.id)
+    assert saved.ship_to() == HOME
+    assert not at.session_state["session"].intent
+    at.switch_page("pages/agent.py").run()
+    at.chat_input[0].set_value("მინდა მიტანის მისამართი ავირჩიო").run()
+    assert at.session_state["session"].pending["options"][0]["address_id"] == saved.id
 
 
 def test_change_before_first_approval_replaces_pending_intent():

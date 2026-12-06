@@ -85,6 +85,32 @@ def test_start_page():
                for key in ("demo_shop", "demo_food", "demo_subscription"))
 
 
+def test_typed_thermos_asks_first_then_shows_offers(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    at = app_with("unused")
+    searched = []
+
+    async def catalog(mid, tool, params):
+        searched.append((mid, tool, params))
+        return [{"sku": "MS-3", "title_ka": "ტერმოსი 0.5 ლ", "price": {"currency": "GEL", "amount_minor": 3500}}]
+
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    next_steps = FakeLLM([[("search_products", {"merchant_id": "store_main", "query_ka": "თერმოსი",
+                                                 "max_price_gel": 50})], "ვიპოვე 0.5 ლ თერმოსი, 35 ₾."])
+    at.session_state["agent"] = ShoppingAgent(guard, SimpleNamespace(ids=["store_main"], call=catalog), llm=next_steps)
+    at.chat_input[0].set_value("თერმოსის ყიდვა მინდა").run()
+    reply = at.chat_message[-1].markdown[0].value
+    assert "მოცულობის" in reply and "ბიუჯეტში" in reply and "მისამართ" not in reply
+    assert not searched
+    at.chat_input[0].set_value("ნახევარი ლიტრი მინდა, 50 ლარამდე").run()
+    assert "35 ₾" in at.chat_message[-1].markdown[0].value
+    assert searched == [("store_main", "search_products", {"query_ka": "თერმოსი ტერმოსი", "size": None,
+                                                              "max_price_minor": 5000})]
+    guard.propose_intent.assert_not_called()
+    guard.pay.assert_not_called()
+
+
 def test_quick_thermos_search_uses_real_catalog_read_path_only(monkeypatch):
     monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
     at = app_with("unused")

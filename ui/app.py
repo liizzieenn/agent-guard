@@ -42,7 +42,7 @@ def main() -> None:
         st.Page("pages/login.py", title="შესვლა", icon=":material/login:",
                 visibility=guest),
     ], position="top" if signed_in else "hidden")
-    st.session_state["in_account_settings"] = page.url_path in {"stores", "payment_methods", "subscriptions"}
+    st.session_state["in_account_settings"] = page.url_path in {Path(path).stem for path, _, _ in SETTINGS_PAGES}
     page.run()
 
 
