@@ -69,7 +69,7 @@ def welcome(agent) -> None:
         with col, st.container(key=f"sc_{key}"):
             md(f'<div class="ag-sc-t">{esc(label)}</div>'
                f'<div class="ag-sc-d">{esc(note)}</div>')
-            if st.button("დაწყება →", key=key, width="stretch", type="primary" if key == "demo_shop" else "secondary"):
+            if st.button("დაწყება →", key=key, width="stretch", type="primary"):
                 act(agent.send, text, user_text=text)
     md('<div class="ag-or">ან სცადეთ სწრაფი მაგალითი</div>')
     _, mid, _ = st.columns([1, 3, 1])

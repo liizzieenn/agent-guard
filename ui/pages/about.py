@@ -1,11 +1,10 @@
-"""„ჩვენ შესახებ“: პროექტი, გუნდის წევრები და ტექნოლოგიები."""
+"""„ჩვენ შესახებ“: რატომ შეიქმნა Agent Guard და ვინ ააწყო."""
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import streamlit as st
 
 from ui.components.frame import frame
-from ui.components.header import page_header
 from ui.components.icons import icon
 from ui.markup import esc, md
 
@@ -23,7 +22,11 @@ TEAM = (
     Member("ანრი არკანია", "https://ge.linkedin.com/in/anri-arkania-150972296"),
     Member("ოთარ კუხიანიძე", "https://ge.linkedin.com/in/otar-kukhianidze-51b009237"),
 )
-TECH = ["Claude", "AP2-სტილის მანდატები", "MCP მაღაზიები", "TBC Checkout", "FastAPI", "Streamlit", "SQLite"]
+PRINCIPLES = (
+    ("target", "შენ ადგენ პირობებს", "რა გინდა, რამდენს დახარჯავ და რა არის აუცილებელი. მაგალითად, ქურთუკის ზომა და ფერი."),
+    ("shield-check", "აგენტი არჩევანს გიმარტივებს", "ადარებს შესაბამის ვარიანტებს, ამოწმებს მნიშვნელოვან დეტალებს და გეუბნება, რისი დადასტურება ვერ შეძლო."),
+    ("user-check", "საბოლოო სიტყვა შენია", "სისტემა შეკვეთას შენს დადასტურებულ პირობებთან ამოწმებს. შენი თანხმობის გარეშე გადახდა არ ხდება."),
+)
 
 
 def _member(member: Member) -> str:
@@ -46,19 +49,36 @@ def _member(member: Member) -> str:
 frame(public=True, workspace=False)
 with st.container(key="public_about"):
     st.page_link("pages/landing.py", label="მთავარ გვერდზე დაბრუნება", icon=":material/arrow_back:")
-    page_header("users", "ჩვენ შესახებ", "ვინ ვართ და რატომ ავაშენეთ Agent Guard.")
-
-md(f'<div class="ag-about"><div class="ag-about-main">{icon("target")}<div>'
-   '<div class="t">მიზანი</div>'
-   '<p>AI აგენტებს უკვე შეუძლიათ ჩვენ ნაცვლად ყიდვა. Agent Guard აჩვენებს, როგორ შეიძლება ეს უსაფრთხოდ: '
-   'აგენტი მოქმედებს მხოლოდ თქვენ მიერ დადასტურებულ ფარგლებში, ყოველ ნაბიჯს დამოუკიდებელი Firewall ამოწმებს, '
-   'ფულს კი ბანკი რთავს მხოლოდ ზუსტ თანხაზე.</p></div></div>'
-   f'<div class="ag-about-side">{icon("calendar")}<div><div class="t">GAIA ჰაკათონი</div>'
-   '<p>5–6 დეკემბერი, 2026</p></div></div></div>')
-
-md('<section class="ag-team-section" aria-labelledby="ag-team-heading">'
-   '<h2 class="ag-section" id="ag-team-heading">გუნდი</h2><div class="ag-grid team">'
-   + "".join(_member(member) for member in TEAM) + "</div></section>")
-
-md('<div class="ag-section">ტექნოლოგიები</div><div class="ag-chips">'
-   + "".join(f"<span>{esc(t)}</span>" for t in TECH) + "</div>")
+    md(
+        '<section class="ag-about-hero" aria-labelledby="ag-about-title">'
+        '<div class="ag-about-hero-copy"><p class="ag-about-eyebrow">Agent Guard · ჩვენ შესახებ</p>'
+        '<h1 id="ag-about-title">აგენტი ეძებს. <span>შენ წყვეტ.</span></h1>'
+        '<p class="ag-about-lead">Agent Guard გეხმარება, იპოვო და შეუკვეთო ის, რაც გჭირდება. '
+        'ვარიანტების ძებნას აგენტს ანდობ, ყიდვის გადაწყვეტილებას კი შენ იტოვებ.</p>'
+        '<div class="ag-about-origin">' + icon("calendar")
+        + '<span>შევქმენით GAIA-ს ჰაკათონისთვის · 5–6 დეკემბერი, 2026</span></div></div>'
+        '<aside class="ag-about-example" aria-label="შეკვეთის მაგალითი">'
+        '<p class="ag-about-example-kicker">ერთი შეკვეთის მაგალითი</p>'
+        '<p class="ag-about-example-title">ბავშვის ზამთრის ქურთუკი</p>'
+        '<dl><div><dt>ზომა</dt><dd>128</dd></div><div><dt>ფერი</dt><dd>მუქი ლურჯი</dd></div>'
+        '<div><dt>ბიუჯეტი, მიტანიანად</dt><dd>250 ₾-მდე</dd></div></dl>'
+        '<p class="ag-about-example-status"><span aria-hidden="true"></span> ელოდება შენს არჩევანს</p></aside></section>'
+    )
+    md(
+        '<section class="ag-about-story" aria-labelledby="ag-about-story-title">'
+        '<div><p class="ag-about-eyebrow">იდეა</p><h2 id="ag-about-story-title">რატომ ავაშენეთ</h2></div>'
+        '<p>ონლაინ ყიდვისას ყველაზე მეტი დრო არჩევანს მიაქვს: ერთი და იგივე ნივთი სხვადასხვა ფასად იყიდება, '
+        'მიტანა ცალკე ჯდება და დაბრუნების პირობებიც ყოველთვის ნათელი არ არის. გვინდოდა, აგენტს ეს საქმე '
+        'გაემარტივებინა ისე, რომ შენთვის არ გადაეწყვიტა რა გჭირდებოდა ან რამდენი უნდა დაგეხარჯა.</p></section>'
+    )
+    md(
+        '<section aria-label="როგორ მუშაობს Agent Guard" class="ag-about-principles">'
+        + "".join(f'<article class="ag-about-principle">{icon(symbol)}<h3>{esc(title)}</h3><p>{esc(copy)}</p></article>'
+                  for symbol, title, copy in PRINCIPLES)
+        + '</section>'
+    )
+    md(
+        '<section class="ag-team-section" aria-labelledby="ag-team-heading">'
+        '<p class="ag-about-eyebrow">პროექტის ავტორები</p><h2 id="ag-team-heading">გუნდი</h2>'
+        '<div class="ag-grid team">' + "".join(_member(member) for member in TEAM) + '</div></section>'
+    )

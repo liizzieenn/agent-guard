@@ -34,14 +34,52 @@
 .ag-flow-arrow { align-self: center; color: #94A3B8; font-size: 1.2rem; }
 
 /* ---- ჩვენ შესახებ ---- */
-.ag-about { display: grid; grid-template-columns: 2fr 1fr; gap: .9rem; }
-.ag-about-main, .ag-about-side { display: flex; gap: .9rem; align-items: flex-start; background: var(--ag-card);
-                                 border-radius: var(--ag-radius); box-shadow: var(--ag-line); padding: 1.2rem 1.3rem; }
-.ag-about-main > .ag-ico, .ag-about-side > .ag-ico { width: 1.6rem; height: 1.6rem; color: var(--ag-blue); margin-top: .15rem; }
-.ag-about .t { font-weight: 600; letter-spacing: -.02em; color: var(--ag-ink); margin-bottom: .3rem; }
-.ag-about p { color: var(--ag-text); line-height: 1.6; margin: 0; }
-.ag-avatar { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center; font-weight: 600;
-             color: var(--ag-primary-fg); background: var(--ag-primary); }
+.st-key-public_about { width: 100%; max-width: 73rem; margin-inline: auto; padding-bottom: 2rem; }
+.st-key-public_about .ag-about-hero {
+  display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(0, .86fr); align-items: center;
+  gap: clamp(1.2rem, 4vw, 3.4rem); padding: clamp(1.1rem, 4vw, 3.4rem); border-radius: 1.4rem;
+  background: radial-gradient(ellipse at 11% 0, #ecf1e3 0%, transparent 59%), var(--ag-card);
+  border: 1px solid var(--ag-border);
+}
+.ag-about-eyebrow { margin: 0 0 .65rem; font-weight: 600; font-size: .8rem; color: #46513c; }
+.st-key-public_about .ag-about-hero h1 {
+  font-size: clamp(2.15rem, 5vw, 4.15rem); font-weight: 720; line-height: 1.1;
+  letter-spacing: -.055em; color: var(--ag-ink); margin: 0; padding: 0;
+}
+.ag-about-hero h1 span { display: block; }
+.ag-about-lead { margin: 1rem 0; color: var(--ag-text); font-size: clamp(1rem, 1.45vw, 1.2rem); line-height: 1.65; }
+.ag-about-origin { display: flex; align-items: center; gap: .55rem; color: var(--ag-muted); font-size: .82rem; }
+.ag-about-origin svg { width: 1rem; height: 1rem; flex: 0 0 auto; }
+.ag-about-example { padding: clamp(1rem, 2.9vw, 1.7rem); background: #161a15; color: #f3f6ef; border-radius: 1rem; }
+.ag-about-example p { color: inherit; }
+.ag-about-example .ag-about-example-kicker { margin: 0 0 .45rem; color: #bdc8b5; font-size: .8rem; }
+.ag-about-example-title { font-size: clamp(1.05rem, 2vw, 1.45rem); font-weight: 620; margin: 0 0 .85rem; line-height: 1.3; }
+.ag-about-example dl { margin: 0 0 1rem; }
+.ag-about-example dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem .65rem; border-top: 1px solid #394136; padding: .55rem 0; }
+.ag-about-example dt { color: #bdc8b5; }
+.ag-about-example dd { margin: 0; font-weight: 600; }
+.ag-about-example .ag-about-example-status { display: inline-flex; gap: .5rem; align-items: center; color: #d7f0b7; margin: 0; font-size: .82rem; }
+.ag-about-example-status span { width: .5rem; height: .5rem; border-radius: 100%; background: currentColor; }
+.ag-about-story { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.55fr); gap: 1.25rem; align-items: start; padding: 2.35rem 0 .75rem; }
+.ag-about-story > p { margin: 0; font-size: 1.04rem; line-height: 1.75; color: var(--ag-text); }
+.st-key-public_about :is(.ag-about-story, .ag-team-section) h2 { margin: 0; padding: 0; font-size: clamp(1.65rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -.04em; }
+.ag-about-principles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
+.ag-about-principle { padding: 1.2rem; border: 1px solid var(--ag-border); border-radius: var(--ag-radius); background: var(--ag-card); }
+.ag-about-principle svg { width: 1.15rem; height: 1.15rem; color: #46513c; }
+.st-key-public_about .ag-about-principle h3 { font-size: 1.04rem; margin: .7rem 0 .4rem; padding: 0; }
+.ag-about-principle p { font-size: .92rem; color: var(--ag-muted); margin: 0; line-height: 1.6; }
+.st-key-public_about .ag-team-section { margin-top: 2.25rem; border-top: 1px solid var(--ag-border); padding-top: 1.75rem; }
+.st-key-public_about .ag-team-section .ag-grid { margin-top: 1rem; }
+@media (max-width: 780px) {
+  .st-key-public_about .ag-about-hero, .ag-about-story { grid-template-columns: minmax(0, 1fr); }
+  .ag-about-story { padding-top: 1.5rem; gap: .65rem; }
+}
+@media (max-width: 600px) {
+  .ag-about-principles { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .st-key-public_about .ag-team-section .ag-grid.team { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-key-public_about .ag-team-section .ag-member { padding-inline: .5rem; }
+}
+
 .ag-member .r { color: var(--ag-muted); font-size: .86rem; font-weight: 500; }
 .ag-chips { display: flex; flex-wrap: wrap; gap: .45rem; }
 .ag-chips span { background: var(--ag-card); border: 1px solid var(--ag-border); border-radius: 999px;

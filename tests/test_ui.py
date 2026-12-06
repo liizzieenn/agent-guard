@@ -80,6 +80,8 @@ def test_start_page():
     assert "example" in keys(at)
     assert "ag-sc-n" not in page(at)
     assert "რა გინდათ იყიდოთ?" in page(at) and {"demo_shop", "demo_food", "demo_subscription"} <= keys(at)
+    assert all(at.button(key=key).proto.type == "primary"
+               for key in ("demo_shop", "demo_food", "demo_subscription"))
 
 
 def test_full_flow_with_ask_human():
@@ -384,7 +386,7 @@ def test_guest_gets_content_landing_and_separate_auth_page():
     assert {"landing_demo_toggle", "landing_demo_replay"} <= keys(at)
     assert "დემო საუბრია სიმულირებული" in page(at) and "შენ ადგენ წესებს. აგენტი ყიდულობს." in page(at)
     assert any("სცადე" in item.value for item in at.markdown)
-    assert any(link.label == "მთავარ გვერდზე დაბრუნება" for link in at.page_link)
+    assert any(link.label == "Agent Guard" for link in at.page_link)
 
     at.switch_page("pages/security.py").run()
     assert "რით გიცავთ" in page(at)
@@ -393,10 +395,11 @@ def test_guest_gets_content_landing_and_separate_auth_page():
     assert "გუნდი" in page(at)
     names = ["ლიზი დეკანოზიშვილი", "ლევან ნამიჩეიშვილი", "ანრი არკანია", "ოთარ კუხიანიძე"]
     about = page(at)
+    assert all(heading in about for heading in ("რატომ ავაშენეთ", "შენ წყვეტ.", "ერთი შეკვეთის მაგალითი"))
     assert [about.index(name) for name in names] == sorted(about.index(name) for name in names)
     assert 'href="https://ge.linkedin.com/in/levan-namitcheishvili-884b4125a"' in about
     assert 'href="https://www.linkedin.com/in/lizidekanozishvili"' in about
-    assert any(link.label == "Agent Guard" for link in at.page_link)
+    assert any(link.label == "მთავარ გვერდზე დაბრუნება" for link in at.page_link)
 
     at.switch_page("pages/login.py").run()
     assert "login_submit" in keys(at) and "landing_demo_toggle" not in keys(at)
