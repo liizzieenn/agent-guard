@@ -30,7 +30,7 @@ $services = @(
     @{ Name = "store_main"; Args = @("-m", "merchants.my_store") },
     @{ Name = "delivery"; Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8012"); Dir = "delivery-app" },
     @{ Name = "crypto";   Args = @("-m", "uvicorn", "server.app:create_app", "--factory", "--port", "8011"); Dir = "crypto-shop" },
-    @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.headless", "true") }
+    @{ Name = "ui";       Args = @("-m", "streamlit", "run", "ui/app.py", "--server.address", "127.0.0.1", "--server.port", "8501", "--server.headless", "true") }
 )
 
 $procs = @()
