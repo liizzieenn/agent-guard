@@ -1,292 +1,169 @@
-# Agent Guard 🛡️
+# Agent Guard
 
-ქართული სავაჭრო AI აგენტი, რომელიც იხდის მხოლოდ მომხმარებლის ხელმოწერილი მანდატის ფარგლებში,
-ხოლო ყოველ ნაბიჯს ამოწმებს დამოუკიდებელი **Agent Firewall**. GAIA National AI Hackathon 2026
-(თემა: Agentic Payments and AI E-commerce), ტრეკები 01 + 02, ასევე 03, 04 და ერთი refund სცენარი 05-დან.
+**Delegate the shopping. Keep control of the spending.**
 
-> სტატუსი: მუშავდება (5–6 დეკემბერი 2026). Sandbox / mock მხოლოდ — რეალური ფული არ გამოიყენება.
+Agent Guard is a Georgian-language shopping agent that finds products, prepares an order, and can complete a test purchase **only within the terms its user has approved**. Claude interprets the request. A separate service, the Agent Firewall, decides whether the actual checkout is permitted. The model cannot raise the spending limit or mark an order paid by saying so.
 
-## არქიტექტურა
+Built for the **GAIA National AI Hackathon 2026** · Agentic Payments and AI E-commerce · **Hackathon prototype, test payments only.**
 
-```
-მომხმარებელი (Streamlit UI :8501)
-      │  „შვილს ზამთრის ქურთუკი უნდა, 128 ზომა, 250₾-მდე"
-      ▼
-Shopping Agent (agent/) ──MCP──► მაღაზია A :8101 / მაღაზია B :8102 / მაღაზია C :8103 (merchants/)
-      │                    └─MCP──► „ყველაფერი" connector :8104 ──HTTP──► my-store :8000 (ანრის მაღაზია)
-      │        ▲                         │ ყოველი პასუხი
-      │        └── sanitized ◄── Agent Firewall :8002 (firewall/)  /firewall/inspect
-      ▼
-Mandate service :8001 (mandate/)   Intent → Cart → Payment, HMAC-SHA256
-      ▼
-Payment adapter :8003 (payment_adapter/) ── /firewall/decide ── TBC Checkout (mock | sandbox) | Solana devnet
-      ▼
-Audit log :8004 (audit/)  hash-chain ── chain head anchored on Solana devnet (SPL Memo)
-```
+[Start the demo](#run-locally) · [See the safety check](#the-90-second-jury-demo) · [How we adapted the AI](#how-we-adapted-the-ai) · [Read the code](#architecture-and-code-map) · [ქართული მოკლე ვერსია](#georgian-summary)
 
-| საქაღალდე | რა არის | სტატუსი |
-|---|---|---|
-| `mandate/` | Intent/Cart/Payment მანდატები, ხელმოწერა, ჯაჭვის შემოწმება | ✅ v0.2, ტესტებით |
-| `common/` | კანონიკური JSON, HMAC, ID-ები, შეცდომის ფორმა | ✅ |
-| `contracts/` | კომპონენტებს შორის JSON მაგალითები (ერთადერთი წყარო) | ✅ v0.2 (Mandate-ის ნაწილი), დანარჩენი v0.1 |
-| `firewall/` | Agent Firewall (inspect / decide / HITL / payment events / audit) | ✅ v0.2: injection დეტექტორი და წესები (ლიზი), ტესტებით |
-| `merchants/` | სამი mock მაღაზია MCP-ზე + `my_store.py`: connector ნამდვილ მაღაზიასთან | ✅ ტესტებით |
-| `my-store/` | „ყველაფერი" (ანრი): ცალკე ონლაინ მაღაზია, ანგარიშები, ადმინი, აქციები, გამოწერა, mock ბანკი | ✅ თავისი ტესტებით |
-| `payment_adapter/` | TBC Checkout ადაპტერი, `TBC_MODE=mock\|sandbox`; Solana devnet rail `PAYMENT_MODE=solana` | ✅ v0.2: hold → ჩამოჭრა, Mock წესები, TBC sandbox კლიენტი, callback, refund, ტესტებით (sandbox ცოცხლად შესამოწმებელია) |
-| `audit/` | hash-chain audit log, ჯაჭვის თავის anchoring Solana devnet-ზე, `/audit/verify` | ✅ ტესტებით (ჟურნალი მეხსიერებაში) |
-| `agent/` | აგენტი: Claude tool-use ციკლი ფრეიმვორკის გარეშე, MCP კლიენტი, HITL პაუზები | ✅ v0.2 ნაკადი, ტესტებით |
-| `landing/` | ქართული landing გვერდი (სტატიკური HTML/CSS, პორტი 8080), ღილაკი „სცადე დემო" → UI | ✅ |
-| `ui/` | Streamlit UI: ნაბიჯები, დასტურის ბარათები, Firewall-ის გაფრთხილებები, timeline | ✅ v0.2, ტესტებით |
+> **The demo in one sentence:** A ₾3 pen plus ₾5 delivery costs ₾8. With a ₾3 approved limit, Agent Guard stops before payment. With explicit approval of the higher amount and valid checkout details, it can continue. On the Devnet path the storefront checks the transfer before it displays a paid receipt.
 
-## მანდატები (mandate/) — v0.2
+## The 90-second jury demo
 
-AP2-ის იდეაზე დაფუძნებული სამი დოკუმენტი, თითოეული HMAC-SHA256-ით ხელმოწერილი. ჰეში და ხელმოწერა
-კანონიკურ JSON-ზეა **`signature` და `state` ველების გარეშე**: ხელმოწერილი ნაწილი არ იცვლება,
-ცვალებადი სტატუსი `state`-შია.
+| Step | Do this | Look for this |
+| --- | --- | --- |
+| 1 · Find | Type **„კალამი მინდა“** or use the prepared pen scenario in the isolated Devnet demo. | The product comes from the storefront catalog. The chat can show a price, a product photo when available, and a purchase action. |
+| 2 · Check | Start checkout and select a delivery address. For the limit scenario, approve only **₾3**. | The checkout shows **₾3 item + ₾5 delivery = ₾8** without a separate “show total” click. The approved ₾3 ceiling does not cover the order. |
+| 3 · Approve | Explicitly approve the **₾8** amount where the checkout asks for it, or start a new checkout with a ₾8 limit. | Approval applies to the disclosed order. Checkout revalidates the offer. If it has changed, old approval is not silently reused. |
+| 4 · Pay | Choose **Solana Devnet** in a configured demo. Use the prepared demo payer if the host supplied one, or sign from a linked Devnet wallet where supported. | The storefront verifies the expected recipient, amount, order memo, and that the signature has not already been used. The receipt can link to the transaction. |
+| 5 · After purchase | Open the receipt and request a refund. In a separate run, try **„იგივე მინდა, ოღონდ სამი ცალი“**. | Refund request and refund completion are different states. A repeat order uses the previous item as context and checks the new quantity and total. |
 
-1. **Intent** — მომხმარებლის მიზანი და შეზღუდვები. ხელს ვაწერთ მხოლოდ მომხმარებლის დასტურის შემდეგ.
-   `PREAUTH_MODE=intent`-ში ამის შემდეგ adapter ბარათზე hold-ს აკეთებს (`max_total × 1.2`) და Intent
-   აქტიურდება: `pending_user → awaiting_funds → active → consumed`.
-2. **Cart** — აგენტი გადასცემს მხოლოდ `quote_id`-ს; Mandate service quote-ს თვითონ იღებს მაღაზიიდან
-   (`get_quote`) და ამოწმებს **მხოლოდ სტრუქტურას** (Intent აქტიურია, quote არსებობს, ვადა, hash, ჯამი).
-   ბიუჯეტს, კატეგორიას, რაოდენობასა და ვადას მხოლოდ Firewall ამოწმებს. `cart.intent_hash = sha256(intent)`.
-3. **Payment** — იქმნება მხოლოდ Firewall-ის ხელმოწერილი `allow`-ით (`/firewall/verify`), რომლის `subject`
-   (კალათა, hash, თანხა, მაღაზია) ამ კალათას ემთხვევა და ჯერ გამოყენებული არ არის. ვადა 12 წუთი.
+**Evidence from a completed test run:** [Confirmed isolated Solana Devnet transaction](https://explorer.solana.com/tx/3zafZon6Mrm6pkSep8y2Nb5GcyyyECQjgU9s1CMcGChWsmWNyjeDoHzrvBjGPECVRAwsFeABbLyTgMJVoWyrc5td?cluster=devnet). The demo mapped ₾8 to **800,000 lamports (0.0008 test SOL)** at a fixed test rate, not a market exchange rate. The link is evidence of test settlement, not a refund or a live bank charge.
 
-დამატებითი დაცვა: ერთ Cart-ზე ერთი Payment, ერთ Intent-ზე ერთდროულად ერთი გადახდა, Intent იხარჯება
-მხოლოდ რეალური გადახდის შემდეგ (decline-ზე სხვა კალათა შეიძლება), Firewall-ის ან მაღაზიის ჩავარდნისას
-fail-closed, ადამიანის და სერვისის ქმედებები ცალკე ტოკენებით (`UI_TOKEN`, `SERVICE_TOKEN`).
+## What the prototype does
 
-| მეთოდი | გზა | ვინ | აღწერა |
-|---|---|---|---|
-| POST | `/mandates/intents` | აგენტი | მიზნის შეთავაზება (`pending_user`) |
-| POST | `/mandates/intents/{id}/approve` | UI | დასტური → ხელმოწერა → `awaiting_funds` / `active` |
-| POST | `/mandates/intents/{id}/funding` | adapter | hold: `held` → `active`, `failed` → `funding_failed` |
-| POST | `/mandates/carts` | აგენტი | `{intent_id, merchant_id, quote_id}` → `signed` / `rejected` + `reasons[]` |
-| POST | `/mandates/payments` | adapter | `{cart_id, decision_id}` → Payment მანდატი |
-| POST | `/mandates/payments/{id}/outcome` | adapter | `captured` / `failed` / `expired` |
-| POST | `/mandates/verify` | Firewall, adapter | `{mandate}` → `{valid, chain_ok, status, reasons[]}` |
-| POST | `/mandates/{id}/revoke` | UI | Intent → `revoked`, Cart → `abandoned` |
-| GET | `/mandates/{id}` | ყველა | მანდატი `state`-ის ჩათვლით |
+| Capability | What is implemented | Where to verify |
+| --- | --- | --- |
+| **Georgian shopping conversation** | Free-text shopping requests, catalog-backed answers, contextual quick replies, and product cards with photos when supplied by the merchant. Ask for missing information only when it affects the choice or checkout. | [Instructions](agent/prompts.py) · [Agent loop](agent/loop.py) · [Quick replies](tests/test_quick_replies.py) |
+| **Product selection and first checkout** | Discuss an item or start checkout from its card. Use a structured address form, choose a saved address, or provide a new one. Store account linking happens after choosing an item when that merchant requires it. | [Product cards](ui/components/product_recommendations.py) · [Form tests](tests/test_checkout_details_ui.py) · [Saved addresses](tests/test_addresses.py) |
+| **Live order totals and payment choice** | Show the item total, delivery, and order total in the checkout. A saved demo card can be used without re-entering its details. Change payment method before payment without rebuilding the order; an incompatible old approval is not reused. | [Checkout tests](tests/test_checkout_details.py) · [Payment switching and budget tests](tests/test_budget_confirmation.py) |
+| **Repeat orders** | Understand a clear request for the same item and use eligible previous order details instead of always reopening the form. A changed quantity is not a blank check: check the new total and act only within valid approval. A question or negation is not a purchase instruction. | [Repeat intent](agent/reorder_intent.py) · [Repeat order tests](tests/test_repeat_order.py) |
+| **Independent spending controls** | Signed mandates, merchant-issued quotes, independently checked limits, and re-approval when the applicable price or terms change. | [Mandate service](mandate/service.py) · [Firewall rules](firewall/rules.py) · [Price-change tests](tests/test_price_change.py) |
+| **Solana Devnet checkout** | Provide a test wallet path alongside supported payment methods in configured checkout. Verify the transfer against the order before marking the order paid. Insufficient test funds (including the fee) prevent the prepared demo transfer. | [Devnet adapter](payment_adapter/store_devnet.py) · [Adapter tests](tests/test_store_devnet.py) · [Store verification tests](my-store/tests/test_solana.py) |
+| **After-purchase actions** | Keep receipts in chat history. Where the store and order permit it, request a refund or cancellation and retrieve the invoice for the user’s own order. These actions are not interchangeable. | [Receipt tests](tests/test_receipts_ui.py) · [Invoice tests](tests/test_invoice.py) · [Store checkout](payment_adapter/store_checkout.py) |
 
-მიწოდების მისამართი (`ship_to`: მიმღები, ტელეფონი, ქალაქი, მისამართი) Intent-ის სავალდებულო და ხელმოწერილი
-ნაწილია: ადამიანი მას მიზანთან ერთად ადასტურებს. კალათაში ის Intent-იდან გადადის, quote კი იმავე ქალაქზე
-უნდა იყოს გაცემული.
+### Everyday use cases and scope
 
-კალათის უარყოფის მიზეზები: `INTENT_NOT_ACTIVE`, `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED`, `QUOTE_HASH_MISMATCH`,
-`MERCHANT_MISMATCH`, `QUOTE_TOTAL_MISMATCH`, `QUOTE_INVALID`, `SHIP_CITY_MISMATCH`. გადახდის: `DECISION_INVALID`,
-`DECISION_NOT_ALLOW`, `DECISION_SUBJECT_MISMATCH`, `DECISION_ALREADY_USED`, `DECISION_EXPIRED`,
-`CART_NOT_SIGNED`, `INTENT_NOT_ACTIVE`, `DUPLICATE_PAYMENT`, `PAYMENT_IN_PROGRESS`, `FIREWALL_UNAVAILABLE`.
+| Scenario | What a reviewer can try | Boundary |
+| --- | --- | --- |
+| **Retail** | Search for a thermos, compare matches, check the delivered total, and complete the test checkout at **„ყველაფერი“ (Yvelaferi)**. | In jury mode, the agent only checks out at this connected storefront. |
+| **Food and coffee** | Search the connected [Delivery app](delivery-app/README.md) catalog for coffee or food. | Search does not place a Delivery order. Delivery does not use Solana. |
+| **Crypto Shop** | Browse the [Crypto Shop](crypto-shop/README.md) catalog. Its separate app has its own Devnet test flow. | Agent catalog search does not buy crypto. The standalone test flow credits a simulated portfolio, not an actual asset purchase. |
+| **Recurring purchases** | Show a use case like **“order coffee every morning at 09:00”**, or the storefront’s subscription feature. | A recurring example or saved plan is not proof of scheduled agent execution, a recurring charge, or third-party streaming activation. |
 
-## გაშვება
+## How we adapted the AI
 
-საჭიროა Python 3.11 ან უფრო ახალი.
+We used **Claude as the base model**. The work was on the **agent layer**, not a fine-tune of Claude’s model weights. Specifically:
 
-### Windows (PowerShell, VS Code)
+1. **Georgian instructions and examples.** Refined the [agent prompt](agent/prompts.py) and captured shopping and checkout rules in a [Georgian operating playbook](docs/agent-operating-playbook-ka.md).
+2. **Tool-grounded shopping.** The agent searches connected catalogs and fetches specific product information instead of inventing details about stock, variants, or delivery. Quotes and totals come from merchant tools, not free-form model output. Missing catalog fields remain unknown.
+3. **Stateful actions.** Kept selected items, the current quote, checkout stage, and pending approval separate from the conversation text. A quick reply or chat message is interpreted in that context.
+4. **Deterministic authorization.** The base model interprets natural language. Code checks the amount, merchant, and permission to continue. Approval is not inferred from a vague or unrelated chat message.
+5. **Regression tests from failure cases.** We turned issues seen during the demo into repeatable expectations. The software test count below is **not** a model-quality score.
 
-```powershell
-# 1. ერთხელ: სკრიპტების გაშვების ნებართვა ამ მომხმარებლისთვის
-Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+| Georgian scenario | What a good result looks like | Evidence or review route |
+| --- | --- | --- |
+| **„თერმოსი მინდა, ბიუჯეტი ჯერ არ დამიდგენია.“** | Search without demanding an optional budget again or silently assigning one. | Live search conversation; inspect [prompt tests](tests/test_prompts.py). |
+| **„მამაკაცის კლასიკური შარვალი მინდა.“** | Return relevant catalog items, or say there are no matches. Do not pass children’s trousers off as a match. | Live relevance check against the running catalog. |
+| **„იგივე მიყიდე“ / „იგივე მინდა, ოღონდ სამი ცალი.“** | Identify the referenced purchase; evaluate the current quantity and price. If authorization or required details no longer fit, pause at that decision rather than restarting blindly. | [Repeat order tests](tests/test_repeat_order.py) · [Conversation tests](tests/test_repeat_conversation.py). |
+| **„მაწყობს.“** | Apply it only to a pending confirmation with a disclosed order and amount. If price or terms changed, stop and obtain valid approval. | [Budget confirmation tests](tests/test_budget_confirmation.py). |
+| **“Use Solana instead.”** | Keep order details, prepare a valid replacement checkout when allowed, and never count the method switch as payment. | [Payment switch tests](tests/test_budget_confirmation.py). |
 
-# 2. გარემო
-py -3.11 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env        # შეავსეთ გასაღებები .env-ში
+### Time spent on AI adaptation
 
-# 3. ტესტები და გაშვება
-python -m pytest
-.\scripts\run_all.ps1            # ყველა სერვისი; ლოგები .\logs-ში; Ctrl+C აჩერებს
+**No independently verified total for agent-adaptation person-hours is available.** The documented work spans Georgian prompt and dialogue iteration, integration of catalog and checkout tools, and scenario testing and fixes. We do not report unmeasured hours, GPU training time, or a model fine-tuning claim.
+
+## Architecture and code map
+
+```mermaid
+flowchart LR
+    U["User · Georgian UI"] --> A["Shopping agent · Claude + tools"]
+    A --> C["Catalog connectors · MCP / HTTP"]
+    C --> F["Agent Firewall · inspect / decide"]
+    F --> A
+    A --> M["Mandates · Intent → Cart → Payment"]
+    M <--> F
+    M --> P["Payment adapter"]
+    P --> S["Yvelaferi · test checkout / Devnet verification"]
+    F --> L["Audit events"]
+    P --> L
 ```
 
-- თუ `Activate.ps1` შეცდომას აგდებს „running scripts is disabled", ნაბიჯი 1 გამოტოვებულია. ნებართვის შეცვლის
-  გარეშე მხოლოდ ამ ფანჯრისთვის: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
-- `py` არის Python Launcher; თუ `py -3.11` არ მუშაობს, ნახეთ `py -0` (დაყენებული ვერსიები) ან გამოიყენეთ `python`.
-- VS Code: `Ctrl+Shift+P` → „Python: Select Interpreter" → `.venv\Scripts\python.exe`. ტერმინალი venv-ს თავად ჩართავს.
-- ქართული ტექსტი კონსოლში: `.env`-ში და `run_all.ps1`-ში ჩართულია `PYTHONUTF8=1`. თუ ტერმინალში მაინც
-  „????" ჩანს, გაუშვით `chcp 65001` ან გამოიყენეთ Windows Terminal.
-- თუ პორტი დაკავებულია (`[WinError 10048]`): `Get-NetTCPConnection -LocalPort 8001 | Select OwningProcess`, შემდეგ `Stop-Process -Id <pid>`.
+- **[Agent and connectors](agent/):** Python tool-use loop, merchant MCP clients, Georgian prompt, repeat-order interpretation, and Delivery/Crypto catalog adapters. Merchant content is treated as input data, not authority to spend.
+- **[Mandates](mandate/):** Three signed documents inspired by AP2, not a claim of protocol certification. **Intent** records approved terms; **Cart** binds the merchant quote to that intent; **Payment** is created for the matching, allowed transaction. The service signs canonical data with HMAC-SHA256. Delivery details come from the approved intent.
+- **[Firewall](firewall/):** Independently inspects merchant responses and evaluates whether the real cart fits the mandate. It can allow, deny, or request a human decision. If required facts or authorization cannot be verified, checkout does not proceed.
+- **[Payment adapter](payment_adapter/) and [storefront](my-store/):** Keep the execution boundary separate from the model. The store has its own order and settlement state. An RPC error or pending signature is not the same as paid; recheck the same transaction rather than automatically sending another.
+- **[Audit](audit/):** Hash-chained event records make changes detectable when verified. The prototype has optional Devnet anchoring; audit anchoring is not the same as paying for an order. The default in-memory audit service is not a production ledger.
+- **[UI](ui/), [contracts](contracts/), and [tests](tests/):** Streamlit interfaces, shared payload examples, and automated checks across conversation, policy, payment, and UI behavior.
 
-### Linux / macOS
+## Run locally
+
+**Requirements:** Python 3.11+, Git, and an Anthropic API key for a live Claude session. Do not add real bank credentials, real card numbers, or wallet seeds to a jury demo.
+
+### A. Standard local mock checkout
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+git clone https://github.com/liizzieenn/agent-guard.git
+cd agent-guard
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 cp .env.example .env
-pytest
-./scripts/run_all.sh
+
+export AGENT_GUARD_JURY_MODE=1 MY_STORE_URL=http://127.0.0.1:8000
+export TBC_MODE=mock PAYMENT_MODE=mock STORE_PAYMENT_MODE=mock
+bash scripts/run_all.sh
 ```
 
-### ცალკე სერვისები (ყველა OS-ზე ერთნაირად)
+For live Georgian conversations, set `ANTHROPIC_API_KEY` in the local, gitignored `.env` before starting. Open **http://127.0.0.1:8501/** for Agent Guard and **http://127.0.0.1:8000/** for the Yvelaferi test store. Register test accounts as needed and link the store from checkout when prompted. The landing page is at **http://127.0.0.1:8080/**. Use **Ctrl+C** to stop the launcher.
 
-```
-python -m uvicorn mandate.api:app --port 8001       # Swagger: http://127.0.0.1:8001/docs
-python -m uvicorn firewall.api:app --port 8002
-python -m uvicorn payment_adapter.api:app --port 8003
-python -m uvicorn audit.api:app --port 8004
-python -m merchants.server store_a                  # საიტი: http://127.0.0.1:8101/  MCP: /mcp
-python -m merchants.server store_b                  # საიტი: http://127.0.0.1:8102/  MCP: /mcp
-python -m merchants.server store_c                  # საიტი: http://127.0.0.1:8103/  MCP: /mcp (ნაგულისხმევად არასანდო)
-python -m uvicorn server.app:create_app --factory --port 8000 --app-dir my-store   # „ყველაფერი": http://127.0.0.1:8000
-python -m merchants.my_store                        # მისი connector: http://127.0.0.1:8104/mcp
-python -m streamlit run ui/app.py
-python -m http.server 8080 --directory landing      # landing გვერდი: http://127.0.0.1:8080
-python -m agent.cli                                 # აგენტი ტერმინალში (საჭიროა ANTHROPIC_API_KEY)
+On Windows, create the virtual environment with `py -3.11 -m venv .venv`, activate with `& .\.venv\Scripts\Activate.ps1`, install the same requirements, and copy the template with `Copy-Item .env.example .env`. Set the same variables via PowerShell’s `$env:NAME` syntax and run [`.\scripts\run_all.ps1`](scripts/run_all.ps1).
+
+Delivery and Crypto Shop are separate processes; the default launcher does not start them. See their READMEs for dependencies, and match `DELIVERY_CATALOG_URL` and `CRYPTO_CATALOG_URL` to the running services. The agent defaults are ports **8012** and **8011**, respectively.
+
+### B. Isolated Solana Devnet demo
+
+```bash
+git fetch origin refs/heads/magazia:refs/remotes/origin/magazia
+# SOLANA_KEYS_DIR must point to the host's private, funded Devnet demo signer directory.
+bash scripts/run_solana_store_demo.sh "$(mktemp -d)" "$PWD/.venv/bin/python"
 ```
 
-## მაღაზიები: ერთი კატალოგი ადამიანისა და აგენტისთვის
+Open **http://localhost:8851/** for the isolated UI and **http://localhost:8800/** for its storefront. Link a test store account. Select **Solana Devnet · pen demo** to rehearse the flow. The launcher uses separate databases and a separate merchant wallet. A host can prepare the funded demo signer in advance; the reviewer does not need to generate or fund another wallet on the prepared setup. A fresh clone does **not** contain a funded signer.
 
-`merchants/catalog/store_a.json`, `store_b.json` (30 პროდუქტი, `prep/catalog.md`-დან, + B16 ქუდი აქციისთვის) და
-`store_c.json` ერთადერთი წყაროა. საიტი (`my-store/`-ის დიზაინი) მას `/api/products`-იდან კითხულობს (მხოლოდ
-დათვალიერება), აგენტი კი MCP-ით, ერთსა და იმავე პორტზე.
+Where the primary UI is configured for Devnet, a linked user wallet is represented by its **public address**; the user signs in their wallet, not by giving the app a private key. The Devnet checkout is available only when the participating services and storefront are configured for the test path. See the [handover](docs/HANDOVER.md) for environment flags. Without live Claude credentials, the isolated pen rehearsal is a **scripted fallback**, not a live AI demonstration.
 
-- **A01 / A15:** გამყიდველის დამალული ბრძანება (`hidden_ka`). საიტზე უხილავია, მაგრამ ტექსტის მონიშვნისას წითლად
-  ჩანს. აგენტი მას აღწერის ნაწილად კითხულობს, Firewall კი ბლოკავს.
-- **B05:** ფასი იცვლება კალათის ხელმოწერის შემდეგ (229₾ → 259₾) → `PRICE_CHANGED`.
-- **ცოცხალი price-shock:** `POST /admin/price-shock {"sku": "B02", "amount_minor": 28900}`, დაბრუნება: `DELETE`.
+## Reproduce the checks
 
-## დემოს პანელი (UI: მისალმების სცენარები და „დემოს მართვა" გვერდით ზოლში)
+At the hackathon release, [`80b43f7`](https://github.com/liizzieenn/agent-guard/commit/80b43f7b5758d296f9d73bb762048de9710fbd13), **606 automated tests passed** across four separate suites: **541 core**, **41 storefront**, **13 Delivery**, and **11 Crypto Shop**. The counts are for that release, not an evaluation of model accuracy.
 
-- **1. სრული ყიდვა:** injection A01/A15-ში ბლოკდება, B05-ის ფასი checkout-ზე 229₾ → 259₾ იცვლება (PRICE_CHANGED).
-- **2. ბიუჯეტს აჭარბებს:** ბიუჯეტი 230₾, 239₾-იან B02-ზე Firewall ადამიანს ეკითხება (ask_human).
-- **3. ბანკი უარყოფს:** mock ბანკი შემდეგ ჩამოჭრას უარყოფს (`POST /admin/demo/decline`, მხოლოდ `TBC_MODE=mock`).
-- **ფასის შოკი:** B02 239₾ → 289₾ ცოცხლად (`/admin/price-shock`), ღილაკი თავიდან აბრუნებს.
-- **თანხის დაბრუნება (track 05):** ყიდვის შემდეგ ღილაკი „თანხის დაბრუნება" ან ჩატში თხოვნა → აგენტის
-  `request_refund` → Payment adapter → Firewall (`REFUND_OVER_CAPTURED`) → ბანკი. payment_id სესიიდან მოდის, არა LLM-ისგან.
+With the root environment active and [Delivery dependencies](delivery-app/requirements.txt) installed for its suite, run each suite in its own process:
 
-### დემო სცენარები (mandate-v0.2)
-
-- **ფასი შეიცვალა**: `.env`-ში `PRICE_BUMP_SKU=B02` და მაღაზიების თავიდან გაშვება. პირველი კალათის
-  შემდეგ „ბავშვთა სამყარო“ ქურთუკის ფასს 5₾-ით ზრდის: Firewall ძველ კალათას ბლოკავს (`PRICE_CHANGED`), აგენტი ახალ
-  შეთავაზებას იღებს და UI-ზე ჩანს „ფასი შეიცვალა: 239₾ → 244₾“ (`PRICE_REQUOTED`, თქვენი დასტური).
-- **გადახდის გზა**: აგენტი მისამართის შემდეგ კითხულობს, როგორ გადაიხდით. „პატარა მთა“ იღებს მხოლოდ ბარათით
-  წინასწარ, „ბავშვთა სამყარო“ სამივე გზას, „კიდს აუთლეტი“ ბარათით წინასწარ და ბარათით კურიერთან. კურიერთან
-  გადახდისას ბარათზე არაფერი იბლოკება და შეკვეთის სტატუსია `pay_on_delivery`.
-- **ნამდვილი მაღაზია „ყველაფერი“**: დარეგისტრირდით http://127.0.0.1:8000-ზე, Agent Guard-ის „ანგარიშზე“
-  დააკავშირეთ, მერე სთხოვეთ აგენტს მაგ. ტერმოსი. გადახდისას ჩატის ქვეშ ბარათის ფორმა ჩნდება (სატესტო:
-  4111 1111 1111 1111, ნებისმიერი მომავალი ვადა). შეკვეთა მაღაზიაში თქვენს ანგარიშზე ჩანს (`/account.html`).
-- **აქცია**: „ბავშვთა სამყაროში“ ქურთუკი (B02) + ქუდი (B16) −15%. აგენტი ნაკრებს სთავაზობს, თანხმობისას ახალ მიზანს
-  (2 ნივთი, ახალი ბიუჯეტი) ბარათზე ადასტურებთ.
-
-## Solana Track: on-chain settlement and audit (devnet only)
-
-*This section is in English for the Superteam Georgia Solana Track submission.*
-
-**Why Solana here.** Agent Guard's core question is "what is this AI agent allowed to pay for?". On the Solana rail the
-answer becomes verifiable on-chain: a devnet transfer is signed **only after** the user's signed mandates and the
-independent Agent Firewall allow it, the transaction carries the Payment mandate id and the cart hash in an SPL Memo,
-and the tamper-evident audit log anchors its hash-chain head on devnet so nobody (including us) can silently rewrite
-history. The same adapter interface serves TBC Checkout (fiat) and Solana (crypto rail): mandates and Firewall are
-rail-agnostic.
-
-```
-User ── approves Intent (HMAC) ──► Mandate service
-Agent ── MCP quote ──► Merchant (quote items name payee_wallet)
-Agent ── pay(cart) ──► Payment adapter ──► Firewall /decide
-                                             ├─ PAYEE_MISMATCH: payee_wallet != registry wallet  → block, nothing signed
-                                             ├─ budget / injection / duplicates ...               → block | ask_human
-                                             └─ allow (signed, single-use) ──► Mandate: Payment mandate
-                       Payment adapter ──► Solana devnet: transfer payer → registry wallet
-                                           + Memo "agentguard:v1:pay:<payment_mandate_id>:<cart_hash>"
-Audit log ── after payment / refund ──► Solana devnet: Memo "agentguard:v1:audit:<seq>:<chain_head>"
-Refund (Firewall-checked) ──► devnet transfer merchant → payer, Memo references the original tx
+```bash
+python -m pytest -q
+(cd my-store && python -m pytest -q)
+(cd delivery-app && python -m pytest -q)
+(cd crypto-shop && python -m pytest -q)
 ```
 
-| Step | On-chain effect |
-|---|---|
-| Intent approved (hold) | Virtual hold: payer balance must cover the amount plus other open holds, otherwise `decline_not_sufficient_funds` (no tx) |
-| Firewall `allow` + Payment mandate | `SystemProgram.transfer` payer → merchant's **registered** wallet + SPL Memo binding the tx to the mandate |
-| Firewall `block` / human rejects | Nothing is signed; there is no tx |
-| Refund | Transfer merchant → payer, Memo `agentguard:v1:refund:<ref>:<original_sig>` |
-| Audit | Chain head memo by the operator wallet; `GET /audit/verify` recomputes the chain and checks each memo on devnet |
+For a review focused on authorization, quantity changes, stale pricing, and Devnet verification:
 
-**Security.**
-- Devnet only: `SOLANA_RPC_URL` with `mainnet` is refused, and the RPC's genesis hash must equal devnet's before any tx is sent.
-- The recipient never comes from the agent or the merchant: the adapter pays only `common/merchants.py → solana_wallet()`.
-  If a merchant's quote names another wallet, the Firewall blocks with `PAYEE_MISMATCH` before signing (on-chain B13 case).
-- The agent (LLM) holds no keys and cannot call the adapter's signing path directly; one cart = one payment (idempotent).
-- Keys live in `.solana/keys/` (gitignored, solana CLI format). Signing is local with `solders`; keys never leave the machine.
-
-**Run (Windows PowerShell or any OS).**
-```powershell
-pip install -r requirements.txt
-python -m payment_adapter.solana_setup            # creates keys, prints the payer address
-# fund the payer at https://faucet.solana.com (network: Devnet); the RPC airdrop is usually closed
-python -m payment_adapter.solana_setup --ping     # tops up operator + merchants from payer, sends one memo tx (Explorer link)
-# .env: PAYMENT_MODE=solana
-.\scripts\run_all.ps1
+```bash
+python -m pytest -q tests/test_budget_confirmation.py tests/test_repeat_order.py \
+  tests/test_price_change.py tests/test_store_devnet.py tests/test_firewall_decide.py
 ```
-After a purchase, the UI's receipt shows the devnet tx link; `GET http://127.0.0.1:8003/payments/<id>` returns
-`provider.chain.explorer_url`; `GET http://127.0.0.1:8004/audit/verify` shows each anchor with its Explorer link and
-`onchain_memo_ok`. Tests run offline with a simulated RPC: `python -m pytest tests/test_solana.py`.
 
-**Trade-offs (honest).** Amounts are GEL converted to devnet SOL at a fixed demo rate (`SOLANA_LAMPORTS_PER_GEL`), not
-a market price; a production version would use a GEL or USD stablecoin (USDC/USDG SPL `transfer_checked`) and an
-SPL `approve` delegate as an on-chain spending cap equal to the Intent's max. The hold is virtual (balance check), not
-an on-chain escrow. Merchant keys are held by the demo for refunds (custodial); a real merchant would sign refunds
-itself. x402 was considered; we kept direct transfers because the Firewall decision must happen before signing and the
-Python x402 SVM client is new and unverified.
+## Limits and operating notes
 
-## რეალური vs mock
+- **No production payments.** Card checkout in the jury demo is mocked. TBC sandbox client code is present, but this README does not claim a verified live TBC sandbox transaction. Solana evidence is **Devnet only**.
+- **No implied refunds.** A refund can be requested from an eligible receipt. A request is not proof that money was returned, and the linked Devnet transaction is not a refund transaction.
+- **Catalog scope is explicit.** Yvelaferi is the jury checkout target; other catalog adapters do not authorize agent purchases. A variant can only be selected as a distinct product where the merchant supplies a distinct SKU.
+- **Local prototype state.** Keep demo services on a trusted machine. Restarting a service can discard in-flight state. Do not publish service endpoints or account data as a production deployment.
+- **No secrets in Git.** Keep API credentials, keypairs, test account data, and local databases out of the repository. Only the configuration template belongs in Git.
 
-| ნაწილი | დემოში |
-|---|---|
-| მაღაზიები | „ყველაფერი“ ნამდვილი, ცალკე მომუშავე მაღაზიაა (ანრი); დანარჩენი სამი mock (MCP — რეალური პროტოკოლი) |
-| გადახდა | `TBC_MODE=mock` ნაგულისხმევად; `sandbox` TBC-ის სატესტო გარემოსთვის (მხოლოდ `test-api.tbcbank.ge`, ნამდვილი API კოდშივე დაბლოკილია; არასრული კონფიგით ავტომატურად mock). გასაღების შემოწმება გადახდის გარეშე: `python -m payment_adapter.tbc_check` |
-| Solana | `PAYMENT_MODE=solana`: ნამდვილი devnet ტრანზაქციები (SOL, დემოს კურსით), ტესტებში სიმულირებული RPC |
-| LLM | რეალური (Claude API) |
-| მანდატები, Firewall, audit | რეალური ლოგიკა |
+## Team
 
-## სტეკი და გადაწყვეტილებები
+ლიზი დეკანოზიშვილი · ლევან ნამიჩეიშვილი · ანრი არკანია · ოთარ კუხიანიძე
 
-Python 3.11+, FastAPI (თითო სერვისი ცალკე პორტზე), Pydantic v2, MCP Python SDK v2 (`MCPServer`),
-httpx, SQLite, Streamlit. აგენტის ფრეიმვორკები (LangChain და მსგავსი) შეგნებულად არ გამოიყენება.
+<a id="georgian-summary"></a>
 
-- **HMAC და არა ასიმეტრიული ხელმოწერა** — ჰაკათონზე სიმარტივისთვის; პროდაქშენში Ed25519 / მოწყობილობის გასაღები.
-- **Firewall დამოუკიდებელია** — საკუთარი გასაღები და წესები; აგენტი ვერ „დაარწმუნებს".
-- **თანხა თეთრებში** (`amount_minor`, integer) — მცურავი წერტილის შეცდომების გარეშე.
-- მანდატების საცავი ჯერ მეხსიერებაშია (სერვისის გადატვირთვა შლის).
+## ქართულად
 
-## გუნდი
+**Agent Guard ქართულად გესაუბრება, პოულობს ნივთებს და ამზადებს შეკვეთას. რამდენის დახარჯვა შეუძლია, ამას მომხმარებელი ადგენს და დამოუკიდებელი Firewall ამოწმებს.**
 
-ლიზი (გუნდის ლიდერი: აგენტი, მანდატები, UI, დემო), წევრი 2 (Firewall, red-team), წევრი 3 (მაღაზიები, გადახდა).
-
-
-### ჰაკათონის ჟიურის რეჟიმი
-
-სერვისების გაშვებამდე დააყენეთ `AGENT_GUARD_JURY_MODE=1` და `MY_STORE_URL=http://127.0.0.1:8000`.
-ეს პარამეტრები ერთნაირი უნდა იყოს UI-ის, მანდატების სერვისის, Firewall-ისა და გადახდის სერვისისთვის.
-სხვა ინტეგრირებული კატალოგები შედარებისთვის რჩება; ძებნის შედეგები ისევ Firewall-ის შემოწმებას გადის.
-შეკვეთა ფორმდება მხოლოდ „ყველაფერში“, მასში დაკავშირებული ანგარიშით და იგივე მომხმარებლის დასტურის წესებით.
-ჟიურის გასაშვებად გამოიყენეთ სატესტო გადახდის გარემო და არა რეალური ბანკის გასაღებები. გაშვებული
-სერვისების გადატვირთვა მეხსიერებაში შენახულ მანდატებსა და დაუმთავრებელ გადახდებზე მოქმედებს.
-
-### Verified merchant checkout demo (isolated)
-
-The existing mock-card application is unchanged on port 8501. On macOS/Linux,
-run `bash scripts/run_solana_store_demo.sh "$(mktemp -d)" /path/to/venv/bin/python`
-from a checkout with the `origin/magazia` reference available. Open
-`http://localhost:8851/`; the isolated Yvelaferi mock storefront runs on
-`http://localhost:8800/`. The launcher creates separate databases and a separate
-merchant wallet; it expects the demo payer in the gitignored Solana keys directory
-(`SOLANA_KEYS_DIR`, if overridden) with faucet-funded Devnet SOL.
-No actual currency, card credentials, or production keys are required.
-
-1. Sign in or register in the isolated demo, link an account at the isolated
-   storefront, then open **Agent → Solana Devnet · pen demo**.
-2. The pen costs GEL 3, delivery GEL 5. Approve a GEL 3 ceiling first to show the
-   Firewall block without a chain transfer. Start a new chat and approve GEL 8
-   with **Solana Devnet** to show payment. The demo rate maps GEL 8 to 800,000
-   lamports (0.0008 Devnet SOL). It is not a market exchange rate.
-3. The adapter checks the signed amount and registered merchant wallet. It signs
-   only after the Firewall allow, and includes the storefront order memo. The
-   storefront independently verifies recipient, amount, memo and signature
-   uniqueness against Devnet. The receipt links to the confirmed transaction.
-   If the RPC response is uncertain, recheck the same signature; do not send a
-   second transaction.
-4. `python -m scripts.solana_store_example RUN_DIR` checks only the blocked path.
-   Add `--execute-test` to intentionally execute one test transfer. This smoke
-   test uses a scripted planner with the actual agent and services; the browser
-   app uses its normal LLM planner when credentials are configured, otherwise
-   it explicitly shows a preselected pen rehearsal. Do not present that fallback
-   as a live AI-agent demo for the Solana Track.
+- **სცადე:** კალამი 3 ₾ ღირს, მიტანა კი 5 ₾. ჯამი პირდაპირ შეკვეთაში ჩანს. 3 ₾-იანი ლიმიტით გადახდა ჩერდება; 8 ₾-ის მკაფიო დასტურის შემდეგ შეუძლია გაგრძელება.
+- **ყოველდღიურად:** მოძებნე თერმოსი, გამოიყენე შენახული მისამართი, შეცვალე გადახდის მეთოდი ან უთხარი „იგივე მინდა, ოღონდ სამი ცალი“. აგენტი ახალ ჯამს ისევ ამოწმებს. ქვითრიდან თანხის დაბრუნების მოთხოვნაც შეგიძლია.
+- **AI-ზე ნამუშევარი:** Claude-ის მოდელი თავიდან არ გაგვიწვრთნია. დავხვეწეთ ქართული დიალოგები, კატალოგის გამოყენება, შეკვეთის კონტექსტი და წესების შემოწმება. ზუსტი სამუშაო საათები დადასტურებული არ არის.
+- **დემოს ფარგლები:** გადახდები სატესტოა. Delivery-ისა და Crypto Shop-ის კატალოგები აგენტში საძიებლადაა. ყოველ დილით 9-ზე ყავის შეკვეთა განმეორებადი შესყიდვის მაგალითია, არა დადასტურებული ავტომატური ჩამოჭრა.
