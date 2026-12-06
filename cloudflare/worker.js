@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import { APP_COOKIE, containerUrl, fetchWithStartupRetry, route } from "./routing.js";
 
 const PASS_ENV = ["ANTHROPIC_API_KEY", "MANDATE_HMAC_KEY", "FIREWALL_HMAC_KEY", "ADAPTER_HMAC_KEY",
-  "SERVICE_TOKEN", "UI_TOKEN", "STORE_ADMIN_EMAIL", "STORE_ADMIN_PASSWORD", "CHQARA_ADMIN", "AGENT_MODEL", "STORE_SOLANA_KEY"];
+  "SERVICE_TOKEN", "UI_TOKEN", "STORE_ADMIN_EMAIL", "STORE_ADMIN_PASSWORD", "CHQARA_ADMIN", "AGENT_MODEL", "STORE_SOLANA_KEY", "STORE_DEVNET_DEMO_PAYER_KEY"];
 const BOOT_TIMEOUT_MS = 120_000;
 
 export class AgentGuardContainer extends DurableObject {
@@ -22,7 +22,9 @@ export class AgentGuardContainer extends DurableObject {
 
   async startWithCurrentDevnet(publicHost) {
     const c = this.ctx.container;
-    const secret = this.env.STORE_SOLANA_KEY ?? "";
+    const storeKey = this.env.STORE_SOLANA_KEY ?? "";
+    const payerKey = this.env.STORE_DEVNET_DEMO_PAYER_KEY;
+    const secret = storeKey && payerKey ? JSON.stringify([storeKey, payerKey]) : storeKey;
     const hash = secret ? Array.from(new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret))
     ), b => b.toString(16).padStart(2, "0")).join("") : "";
