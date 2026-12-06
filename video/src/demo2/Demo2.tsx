@@ -67,11 +67,13 @@ const Captions: React.FC<{ seg: Segment; lines: string[] }> = ({ seg, lines }) =
   const weights = lines.map((l) => l.length + 12);
   const sum = weights.reduce((a, b) => a + b, 0);
   let acc = 0;
-  const spans = lines.map((l, i) => {
-    const start = Math.round((acc / sum) * total);
-    acc += weights[i];
-    return { l, start, end: Math.round((acc / sum) * total) };
-  });
+  const spans = seg.voAt && seg.voAt.length === lines.length
+    ? lines.map((l, i) => ({ l, start: sec(seg.voAt![i]), end: i + 1 < lines.length ? sec(seg.voAt![i + 1]) : total }))
+    : lines.map((l, i) => {
+      const start = Math.round((acc / sum) * total);
+      acc += weights[i];
+      return { l, start, end: Math.round((acc / sum) * total) };
+    });
   const cur = spans.find((s) => f >= s.start && f < s.end) ?? spans[spans.length - 1];
   const p = Math.min(ap(f, cur.start, 6), interpolate(f, [cur.end - 6, cur.end], [1, 0], clamp));
   return (
