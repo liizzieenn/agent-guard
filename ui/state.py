@@ -23,6 +23,7 @@ from agent.clients import ToolError
 from agent.loop import Session
 from common import config
 from common.merchants import MERCHANTS, merchant_urls
+from common.redact import redact_cards
 from ui import addresses, auth, history, personal_data, store_accounts, stores
 from ui.format import ORDER_DONE
 
@@ -241,6 +242,24 @@ def remember_address() -> None:
         st.session_state.remembered_intent = s.intent["id"]
     except addresses.AddressError:
         pass  # მანდატის მისამართი უკვე შემოწმებულია; ასეთი შემთხვევა პრაქტიკულად არ ხდება
+
+
+
+def queue_chat_action(fn: Callable[..., Any], args: tuple, text: str, chat_id: str) -> None:
+    """Capture one click before rendering; never add payment or approval actions here."""
+    ss = st.session_state
+    if (ss.get("chat_id") != chat_id or ss.get("view") or ss.get("queued_chat_action")
+            or ss.session.pending or not text.strip()):
+        return
+    visible, _ = redact_cards(text)
+    ss.queued_chat_action = (chat_id, fn, args, visible)
+
+
+def queued_chat_action():
+    item = st.session_state.pop("queued_chat_action", None)
+    if item is not None and item[0] == st.session_state.get("chat_id"):
+        return item[1:]
+    return None
 
 
 def act(fn: Callable[..., Any], *args: Any, user_text: str | None = None) -> None:

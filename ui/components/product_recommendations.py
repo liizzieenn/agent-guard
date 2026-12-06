@@ -5,7 +5,7 @@ import streamlit as st
 
 from agent.loop import ShoppingAgent, Session
 from common.merchants import merchant_name
-from ui.state import act
+from ui.state import queue_chat_action
 
 
 def _markdown_literal(value: str) -> str:
@@ -39,6 +39,8 @@ def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
                     st.caption("ფასი ვერ დადასტურდა")
                 quick = (mid, sku) in s.quick_offer_keys
                 label = "არჩევა" if quick else "განვიხილოთ"
-                if agent is not None and st.button(label, key=f"choose_offer_{mid}_{sku}", width="stretch"):
+                if agent is not None:
                     select = agent.select_quick_offer if quick else agent.select_recommendation
-                    act(select, mid, sku, user_text=f"{label}: {_markdown_literal(title)}")
+                    st.button(label, key=f"choose_offer_{mid}_{sku}", width="stretch",
+                              on_click=queue_chat_action, args=(select, (mid, sku), f"{label}: {title}",
+                                                               st.session_state.chat_id))

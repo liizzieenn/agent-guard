@@ -1,46 +1,67 @@
-"""Contextual chat shortcuts; they only send text, never confirm or pay."""
+"""Chat buttons for explicit choices; never confirmation widgets."""
 import re
 
 import streamlit as st
 
-from ui.state import act
+from agent.loop import THERMOS_QUESTION
+from ui.state import queue_chat_action
+
+_MARKER = re.compile(r"^\s*(?:\*\*)?არჩევანი\s*:(?:\*\*)?\s*(.+?)\s*$", re.IGNORECASE)
+_BLOCK = re.compile(r"დაადასტურ|დადასტურებ|ვადასტურ|გადავიხად|გადახდას|შევუკვეთ|შეკვეთას|"
+                    r"მისამართ|ტელეფონ|ბარათ|გავაუქმ|შევიძინო|პაროლ|კოდს", re.IGNORECASE)
+_NO_NEUTRAL = {"დიახ", "არა", "კი", "ოკ", "ok", "yes", "no"}
+
+
+def _label(value: str) -> str:
+    return value.strip().strip("*`„“”\"").strip()
+
+
+def explicit_choices(text: str) -> tuple[str, ...]:
+    """Only the final labeled line. No inferred product variants or amounts."""
+    lines = text.strip().splitlines()
+    match = _MARKER.fullmatch(lines[-1]) if lines else None
+    if not match:
+        return ()
+    items = tuple(dict.fromkeys(_label(p) for p in match.group(1).split("|")))
+    if not 2 <= len(items) <= 4:
+        return ()
+    if any(not 2 <= len(p) <= 35 or not re.fullmatch(r"[\w\s.,₾%/()·+–-]+", p)
+           or p.casefold() in _NO_NEUTRAL or _BLOCK.search(p) for p in items):
+        return ()
+    return items
 
 
 def suggestions(text: str) -> tuple[tuple[str, str], ...]:
-    # Only explicit questions, not recommendations, warnings or checkout notices.
-    questions = " ".join(
-        part.rsplit(".", 1)[-1] for part in text.casefold().split("?")[:-1]
-    )
-    if not questions or any(term in questions for term in (
-        "დაადასტურ", "ვადასტურ", "გადავიხად", "შევუკვეთ", "მისამართ",
-        "ტელეფონ", "ბარათ", "გავაუქმ", "შევიძინო",
-    )):
-        return ()
-    if "მოცულობ" in questions and "ბიუჯეტ" in questions:
+    if text.strip() == THERMOS_QUESTION:
+        # Presets for this one built-in question, not claims of current stock.
         return (
             ("0.5 ლ · 50 ₾-მდე", "0.5 ლიტრიანი მინდა, 50 ლარამდე."),
             ("0.75 ლ · 70 ₾-მდე", "0.75 ლიტრიანი მინდა, 70 ლარამდე."),
             ("1 ლ · 100 ₾-მდე", "1 ლიტრიანი მინდა, 100 ლარამდე."),
             ("მოცულობა არ აქვს მნიშვნელობა", "მოცულობას მნიშვნელობა არ აქვს. ბიუჯეტი ჯერ არ დამიდგენია."),
         )
-    if "ბიუჯეტ" in questions or re.search(r"რამდენ\w* (?:ლარ|გადახდ)", questions):
-        return tuple((f"{x} ₾-მდე", f"ჩემი ბიუჯეტია {x} ლარამდე.") for x in (25, 50, 100))
-    if "მოცულობ" in questions or "რამდენლიტრ" in questions:
-        return tuple((f"{x} ლ", f"{x} ლიტრიანი მინდა.") for x in ("0.5", "0.75", "1")) + (
-            ("არ აქვს მნიშვნელობა", "მოცულობას მნიშვნელობა არ აქვს."),
-        )
-    if re.search(r"(?:^|\W)ფერ(?:ი|ის|ზე|ს|ები)(?:\W|$)", questions):
-        return (
-            ("შავი", "შავი ფერი მირჩევნია."), ("მუქი ლურჯი", "მუქი ლურჯი ფერი მირჩევნია."),
-            ("ნებისმიერი ფერი", "ფერს მნიშვნელობა არ აქვს."),
-        )
-    if "დაბრუნებ" in questions and ("მნიშვნელ" in questions or "გჭირდ" in questions):
+    questions = [m.group(0).strip() for m in re.finditer(r"[^.!?\n]*\?", text)]
+    if not questions:
+        return ()
+    question = questions[-1].casefold()
+    if _BLOCK.search(question):
+        return ()
+    criteria = ("ფერ", "ზომ", "ბიუჯეტ", "მოცულობ", "მოდელ", "ყავ", "სასმელ", "ვარიანტ",
+                "დაბრუნებ", "გეგმ", "რაოდენობ", "ტიპ", "ვისთვის", "არჩევ", "შედარ")
+    choices = explicit_choices(text)
+    if choices and any(term in question for term in criteria):
+        return tuple((x, x) for x in choices)
+    if "ფერ" in question:
+        return (("ნებისმიერი ფერი", "ფერს მნიშვნელობა არ აქვს."),)
+    if "მოცულობ" in question:
+        return (("ნებისმიერი მოცულობა", "მოცულობას მნიშვნელობა არ აქვს."),)
+    if "ბიუჯეტ" in question:
+        return (("ბიუჯეტი ჯერ არ მაქვს", "ბიუჯეტი ჯერ არ დამიდგენია."),)
+    if "დაბრუნებ" in question and ("მნიშვნელ" in question or "გჭირდ" in question):
         return (
             ("დაბრუნება მნიშვნელოვანია", "დაბრუნების შესაძლებლობა ჩემთვის მნიშვნელოვანია."),
             ("არ არის აუცილებელი", "დაბრუნების შესაძლებლობა აუცილებელი არ არის."),
         )
-    if "ყავ" in questions and any(term in questions for term in ("როგორ", "რომელ", "ტიპ")):
-        return tuple((x, f"{x} მინდა.") for x in ("კაპუჩინო", "ლატე", "ამერიკანო"))
     return ()
 
 
@@ -54,6 +75,7 @@ def quick_replies(agent, messages, pending: bool) -> None:
         st.caption("სწრაფი პასუხი")
         columns = st.columns(min(len(options), 3), gap="small")
         for i, (label, answer) in enumerate(options):
-            if columns[i % len(columns)].button(label, key=f"quick_reply_{len(messages)}_{i}",
-                                                width="stretch", type="secondary"):
-                act(agent.send, answer, user_text=answer)
+            columns[i % len(columns)].button(
+                label, key=f"quick_reply_{len(messages)}_{i}", width="stretch", type="secondary",
+                on_click=queue_chat_action, args=(agent.send, (answer,), answer, st.session_state.chat_id),
+            )

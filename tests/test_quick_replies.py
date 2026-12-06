@@ -9,7 +9,11 @@ def test_thermos_question_has_combined_preferences():
 
 
 def test_context_and_no_checkout_approval():
-    assert any(label == "შავი" for label, _ in suggestions("რომელი ფერი გირჩევნიათ?"))
+    assert suggestions("რომელი ფერი გირჩევნიათ?\nარჩევანი: თეთრი | წითელი") == (
+        ("თეთრი", "თეთრი"), ("წითელი", "წითელი"))
+    assert suggestions("რომელი ფერი გირჩევნიათ?") == (("ნებისმიერი ფერი", "ფერს მნიშვნელობა არ აქვს."),)
+    assert suggestions("რომელი ზომა გინდათ?\nარჩევანი: 128 | 140") == (("128", "128"), ("140", "140"))
+    assert not suggestions("გსურთ შეკვეთის დადასტურება?\nარჩევანი: დიახ | არა")
     assert suggestions("რომელი ფერი გნებავთ და დაადასტურებთ გადახდას?") == ()
     assert suggestions("ამ მაღაზიაში არის 0.5 ლ თერმოსი 50 ₾-ად.") == ()
     assert suggestions("სად მოგიტანოთ? მიუთითეთ მისამართი.") == ()

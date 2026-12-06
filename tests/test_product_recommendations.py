@@ -106,3 +106,66 @@ def test_legacy_connector_photo_enrichment_only_matches_catalog_sku(monkeypatch)
     asyncio.run(agent._set_recommendations(s, list(s.products)))
     assert called == ["http://127.0.0.1:8000/api/products"]
     assert [p["photo"] for p in s.recommendations] == ["http://127.0.0.1:8000/images/products/known.jpg", None]
+
+
+def test_typed_browse_gets_photo_without_model_or_second_prompt(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    calls = []
+
+    async def catalog(mid, op, args):
+        calls.append((mid, op, args["query_ka"]))
+        return [product("MS-4", "ჩანთა", ["images/products/tote-bag-1.jpg"]),
+                product("MS-1", "კალამი", ["images/products/pen-1.jpg"])]
+
+    agent, guard = shop(catalog)
+    s = Session(trusted=["store_main"])
+    assert "ნაპოვნი" in asyncio.run(agent.send(s, "მაჩვენე ჩანთა"))
+    assert calls == [("store_main", "search_products", "ჩანთა")]
+    assert [(p["sku"], p["photo"]) for p in s.recommendations] == [
+        ("MS-4", "http://127.0.0.1:8000/images/products/tote-bag-1.jpg")]
+    assert not s.pending and not s.intent and not s.quick_offer_keys
+    guard.pay.assert_not_called()
+
+
+def test_typed_thermos_followup_filters_budget_without_claiming_unknown_volume(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    calls = []
+    wrong = product("MS-1", "თერმოსი 1 ლიტრი")
+    unknown = product("MS-3", "ტერმოსი", ["images/products/thermos-1.jpg"])
+    too_pricey = product("MS-6", "თერმოსი 0.5 ლ")
+    too_pricey["price"]["amount_minor"] = 5100
+
+    async def catalog(mid, op, args):
+        calls.append((mid, op, args["max_price_minor"]))
+        return [wrong, unknown, too_pricey]
+
+    agent, guard = shop(catalog)
+    s = Session(trusted=["store_main"])
+    assert "მოცულობის" in asyncio.run(agent.send(s, "თერმოსის ყიდვა მინდა"))
+    assert not calls
+    reply = asyncio.run(agent.send(s, "0.5 ლიტრიანი მინდა, 50 ლარამდე."))
+    assert "მოცულობა ვერ დავადასტურე" in reply and "მოცულობა მითითებული არ არის" in reply
+    assert "25 ₾" in reply
+    assert calls == [("store_main", "search_products", 5000)]
+    assert [(p["sku"], p["photo"]) for p in s.recommendations] == [
+        ("MS-3", "http://127.0.0.1:8000/images/products/thermos-1.jpg")]
+    assert not s.pending and not s.intent and not s.quick_offer_keys
+    guard.pay.assert_not_called()
+
+
+def test_normal_get_product_only_turn_adds_verified_photo(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+
+    async def catalog(mid, op, args):
+        assert (mid, op, args) == ("store_main", "get_product", {"sku": "MS-4"})
+        return product("MS-4", "ჩანთა", ["images/products/tote-bag-1.jpg"])
+
+    agent, guard = shop(catalog, [[("get_product", {"merchant_id": "store_main", "sku": "MS-4"})],
+                                  "ნაპოვნი ჩანთა 25 ლარი ღირს."])
+    s = Session(trusted=["store_main"])
+    assert "25 ლარი" in asyncio.run(agent.send(s, "რას იტყვი წიგნებისთვის თეთრ ჩანთაზე?"))
+    assert s.recommendations[0]["photo"].endswith("/tote-bag-1.jpg")
+    guard.pay.assert_not_called()

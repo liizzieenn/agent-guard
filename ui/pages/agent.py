@@ -8,7 +8,6 @@
 import streamlit as st
 
 from agent.loop import Session
-from common.redact import redact_cards
 from ui import history
 from ui.components.cards import action_cards, firewall_alerts
 from ui.components.demo import welcome
@@ -20,7 +19,7 @@ from ui.components.mandate import voucher
 from ui.components.product_recommendations import product_recommendations
 from ui.components.quick_replies import quick_replies
 from ui.format import tbilisi_time
-from ui.state import act, continue_chat, require_user
+from ui.state import act, continue_chat, queue_chat_action, queued_chat_action, require_user
 
 AVATARS = {"user": ":material/person:", "assistant": ":material/shield:"}
 
@@ -33,7 +32,7 @@ def audit_dialog(s: Session) -> None:
         firewall_feed(s)
 
 
-def conversation(messages: list[tuple[str, str]], s: Session, agent):
+def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: str | None = None):
     """ჩატს მთავარი სივრცე ეკუთვნის; ტექნიკური ჟურნალი მხოლოდ ღილაკიდან იხსნება."""
     body = st.container(key="agent_chat_body")
     with body:
@@ -42,31 +41,51 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent):
                          icon=":material/receipt_long:"):
                 audit_dialog(s)
         steps_bar(s)
-        for role, text in messages:
+        for index, (role, text) in enumerate(messages):
             with st.chat_message(role, avatar=AVATARS.get(role)):
                 st.markdown(text)
-        product_recommendations(agent, s)
-        quick_replies(agent, messages, bool(s.pending))
-        action_cards(agent, s)
+                if index == len(messages) - 1:
+                    replies_slot = st.empty()
+                    if not outgoing:
+                        with replies_slot.container():
+                            quick_replies(agent, messages, bool(s.pending))
+        if outgoing:
+            with st.chat_message("user", avatar=AVATARS["user"]):
+                st.markdown(outgoing)
+        else:
+            product_recommendations(agent, s)
+            action_cards(agent, s)
     return body
+
+
+
+def _submit_chat() -> None:
+    ss = st.session_state
+    text = ss.get("agent_message_input")
+    if text and ss.get("agent"):
+        queue_chat_action(ss.agent.send, (text,), text, ss.chat_id)
 
 
 def live() -> None:
     ss = st.session_state
+    queued = queued_chat_action()
+    outgoing = queued[2] if queued else None
     agent = ss.agent
-    if not ss.chat and agent is not None and not ss.session.pending:
-        welcome(agent)  # ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი
+    if not ss.chat and agent is not None and not ss.session.pending and not queued:
+        welcome(agent)
         if ss.error:
             st.error(ss.error)
     else:
-        body = conversation(ss.chat, ss.session, agent)
+        body = conversation(ss.chat, ss.session, agent, outgoing)
         with body:
-            if ss.error:
+            if ss.error and not queued:
                 st.error(ss.error)
-    text = st.chat_input("რა გინდათ იყიდოთ?", disabled=agent is None or bool(ss.session.pending))
-    if text and agent is not None:
-        shown, _ = redact_cards(text)  # ბარათის ნომერი არც ჩატის ისტორიაში ინახება
-        act(agent.send, text, user_text=shown)
+    st.chat_input("რა გინდათ იყიდოთ?", key="agent_message_input", on_submit=_submit_chat,
+                  disabled=agent is None or bool(ss.session.pending) or bool(queued))
+    if queued:
+        fn, args, visible = queued
+        with body:
+            act(fn, *args, user_text=visible)
 
 
 def archived(chat_id: str) -> None:

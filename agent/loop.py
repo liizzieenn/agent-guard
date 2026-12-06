@@ -86,6 +86,48 @@ def _bare_thermos_request(text: str) -> bool:
         rf"(?:ვიყიდო|მომიძებნე|მიპოვე) (?:ერთი )?{item}|{item})", words))
 
 
+_PHOTO_BROWSE = {name: name for name in ("ჩანთა", "ბლოკნოტი", "კალამი", "ჰუდი", "macbook", "macbook pro")}
+_PHOTO_BROWSE.update({"ჩანთები": "ჩანთა", "თერმოსი": "თერმოსი", "ტერმოსი": "თერმოსი"})
+
+
+def _photo_browse_query(text: str) -> str | None:
+    match = re.fullmatch(r"(?:მაჩვენე|მომიძებნე|მიპოვე|შემომთავაზე)\s+(.+?)[.!?]?", text.strip().casefold())
+    return _PHOTO_BROWSE.get(match[1].strip()) if match else None
+
+
+_VOLUME = re.compile(
+    r"(?<![\w.,])(?P<number>[0-9]{1,4}(?:[.,][0-9]{1,3})?)\s*"
+    r"(?P<unit>მლ(?:-იანი)?|მილილიტრ(?:იანი|ი)?|ml|ლიტრ(?:იანი|ი)?|ლ|l)(?!\w)", re.I)
+_BUDGET = re.compile(r"(?<![\w.,])([0-9]{1,5}(?:[.,][0-9]{1,2})?)\s*(?:₾(?:\s*-?\s*მდე)?|ლარ(?:ამდე|ი))(?!\w)")
+
+
+def _volume_ml(text: str) -> int | None:
+    match = _VOLUME.search(text)
+    if not match:
+        return 500 if re.search(r"ნახევარი\s+ლიტრ(?:იანი|ი)\b", text) else None
+    quantity = float(match["number"].replace(",", "."))
+    if match["unit"].casefold() in {"ლ", "ლიტრი", "ლიტრიანი", "ლიტრ", "l"}:
+        quantity *= 1000
+    return round(quantity) if 0 < quantity <= 30_000 else None
+
+
+def _thermos_preferences(text: str) -> tuple[float | None, int | None] | None:
+    """Only answer the exact clarification; send extra criteria to the model."""
+    value = text.casefold().strip()
+    volume, budget = _volume_ml(value), _BUDGET.search(value)
+    if not (volume or "მოცულობას მნიშვნელობა არ აქვს" in value) or not (
+            budget or "ბიუჯეტი ჯერ არ დამიდგენია" in value):
+        return None
+    rest = _BUDGET.sub("", _VOLUME.sub("", value, count=1), count=1)
+    for phrase in ("ნახევარი ლიტრიანი", "ნახევარი ლიტრი", "მოცულობას მნიშვნელობა არ აქვს",
+                   "ბიუჯეტი ჯერ არ დამიდგენია"):
+        rest = rest.replace(phrase, "")
+    if set(re.findall(r"\w+", rest)) - {"მინდა", "და", "ბიუჯეტი", "ბიუჯეტია", "ჩემი", "მდე"}:
+        return None
+    price = float(budget[1].replace(",", ".")) if budget else None
+    return (price, volume) if price is None or price > 0 else None
+
+
 def _customer_reply(reply: str) -> str:
     """Keep seller names in real offers, but never recite the internal checkout policy."""
     parts = re.split(r"((?<=[.!?])[ \t]+|[ \t]*\n[ \t]*)", reply)
@@ -325,18 +367,32 @@ class ShoppingAgent:
             s.messages.extend([{"role": "user", "content": text},
                                {"role": "assistant", "content": THERMOS_QUESTION}])
             return THERMOS_QUESTION
+        if jury_mode() and not s.intent and not s.pending and callable(getattr(self.merchants, "call", None)):
+            previous = s.messages[-1] if s.messages else {}
+            if previous.get("role") == "assistant" and previous.get("content") == THERMOS_QUESTION:
+                preferences = _thermos_preferences(text)
+                if preferences is not None:
+                    return await self.quick_thermos_search(s, text, preferences=preferences)
+            query = _photo_browse_query(text)
+            if query is not None:
+                return await self._named_catalog_preview(s, text, query)
         s.messages.append({"role": "user", "content": text})
         return await self._run(s)
 
-    async def quick_thermos_search(self, s: Session, text: str) -> str:
+    async def quick_thermos_search(self, s: Session, text: str, *,
+                                   preferences: tuple[float | None, int | None] | None = None) -> str:
         """Preview real catalog offers, without the model, a mandate, or a checkout."""
+        budget, volume = preferences or (None, None)
         mids = [mid for mid in self.merchants.ids if mid not in s.removed_stores
                 and (mid in s.trusted if s.trusted is not None else MERCHANTS.get(mid, {}).get("default_trusted"))]
 
         async def read(mid: str) -> list[dict] | None:
             try:
                 query = "თერმოსი ტერმოსი" if mid == "store_main" else "თერმოსი"
-                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query}), timeout=6)
+                args: dict = {"query_ka": query}
+                if budget is not None:
+                    args["max_price_gel"] = budget
+                rows = await asyncio.wait_for(self._search_catalog(s, mid, args), timeout=6)
             except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
                 s.log("catalog_fallback_unavailable", merchant_id=mid)
                 return None
@@ -360,10 +416,15 @@ class ShoppingAgent:
                 if key in seen:
                     continue
                 seen.add(key)
-                if checkout_allowed(mid) and needs_account(mid):
-                    s.quick_offer_keys.append(key)
                 price = product.get("price")
                 amount = price.get("amount_minor") if isinstance(price, dict) and price.get("currency") == "GEL" else None
+                if budget is not None and (type(amount) is not int or amount < 0 or amount > round(budget * 100)):
+                    continue
+                capacity = _volume_ml(f"{product.get('title_ka', '')} {product.get('description_ka', '')}")
+                if volume is not None and capacity is not None and capacity != volume:
+                    continue
+                if preferences is None and checkout_allowed(mid) and needs_account(mid):
+                    s.quick_offer_keys.append(key)
                 if type(amount) is int and amount >= 0:
                     lari, tetri = divmod(amount, 100)
                     price_label = f"{lari}.{tetri:02d} ₾" if tetri else f"{lari} ₾"
@@ -380,11 +441,15 @@ class ShoppingAgent:
                             title = f"[{title}](<{url}>)"
                     except ValueError:
                         pass
-                offers.append((amount is None, amount or 0, f"- **{title}** · {vendor} · {price_label}"))
-                card_keys.append((amount is None, amount or 0, mid, product["sku"]))
-        await self._set_recommendations(s, [(mid, sku) for _, _, mid, sku in sorted(card_keys)])
+                uncertain = volume is not None and capacity is None
+                note = " · მოცულობა მითითებული არ არის" if uncertain else ""
+                offers.append((uncertain, amount is None, amount or 0, f"- **{title}** · {vendor} · {price_label}{note}"))
+                card_keys.append((uncertain, amount is None, amount or 0, mid, product["sku"]))
+        await self._set_recommendations(s, [(mid, sku) for _, _, _, mid, sku in sorted(card_keys)])
         if offers:
-            lines = ["აი თერმოსები, რომლებიც ვიპოვე:", "", *(line for _, _, line in sorted(offers)),
+            heading = ("ზუსტი მოცულობა ვერ დავადასტურე. აი, ახლო ვარიანტები:" if all(o[0] for o in offers)
+                       else "აი თერმოსები, რომლებიც ვიპოვე:")
+            lines = [heading, "", *(line for _, _, _, line in sorted(offers)),
                      "", "მიტანის ფასი ამ თანხაში არ შედის."]
             if any(rows is None for rows in results):
                 lines.append("ძიება ყველა მაღაზიაში ვერ დავასრულე.")
@@ -396,6 +461,36 @@ class ShoppingAgent:
                 rows is not None for rows in results) else "ძიება ვერ დავასრულე. სცადეთ ცოტა ხანში."
         else:
             reply = "სანდო მაღაზიებში თერმოსი ვერ ვიპოვე."
+        s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
+        return reply
+
+    async def _named_catalog_preview(self, s: Session, text: str, query: str) -> str:
+        if query == "თერმოსი":
+            return await self.quick_thermos_search(s, text, preferences=(None, None))
+        s.quick_offer_keys.clear()
+        mids = [mid for mid in self.merchants.ids if self._trusted_recommendation_store(s, mid)]
+
+        async def find(mid: str) -> list[tuple[str, str]] | None:
+            try:
+                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query}), timeout=5)
+            except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
+                return None
+            stem = query[:5]
+            return [(mid, row["sku"]) for row in rows if self._catalog_candidate(s, mid, row)
+                    and stem in str(row.get("title_ka") or "").casefold()]
+
+        results = await asyncio.gather(*(find(mid) for mid in mids))
+        pairs = [key for rows in results for key in (rows or [])]
+        pairs.sort(key=lambda pair: pair[0] != "store_main")
+        await self._set_recommendations(s, pairs)
+        if s.recommendations:
+            reply = "აი, კატალოგში ნაპოვნი ვარიანტები. მონიშნეთ, რომლის განხილვაც გსურთ."
+        elif not mids:
+            reply = "საძებნად სანდო მაღაზიები არ გაქვთ არჩეული."
+        elif all(rows is None for rows in results):
+            reply = "კატალოგი ვერ შევამოწმე. გთხოვთ, ცოტა ხანში ისევ სცადოთ."
+        else:
+            reply = "თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
         s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
         return reply
 
@@ -772,13 +867,16 @@ class ShoppingAgent:
         last_search: dict[str, dict] = {}
         search_outcomes: dict[tuple[str, str, str], dict[str, tuple[str, ...] | None]] = {}
         last_key: tuple[str, str, str] | None = None
+        inspected_products: list[tuple[str, str]] = []
 
         async def finish(reply: str) -> str:
             original_reply = reply
             reply = _customer_reply(reply) if jury_mode() else reply
             outcomes = search_outcomes.get(last_key, {}) if last_key is not None else {}
-            found = any((mid, sku) not in s.blocked for by_store in search_outcomes.values()
-                        for mid, skus in by_store.items() for sku in (skus or ()))
+            found = (any(self._catalog_candidate(s, mid, s.products.get((mid, sku)))
+                         for mid, sku in inspected_products)
+                     or any((mid, sku) not in s.blocked for by_store in search_outcomes.values()
+                            for mid, skus in by_store.items() for sku in (skus or ())))
             if outcomes and not found:
                 eligible = set(self.merchants.ids) - s.removed_stores
                 complete = jury_mode() and eligible <= outcomes.keys()
@@ -789,14 +887,18 @@ class ShoppingAgent:
                     if checked and (None in outcomes.values() or not complete):
                         result += " ძიება სრულად ვერ დავასრულე."
                     return result
-            if reply.strip() and outcomes:
-                pairs = [(mid, sku) for mid, skus in outcomes.items() for sku in skus or ()]
-                # Favor offers explicitly mentioned by the answer, then the catalog search order.
+            if reply.strip() and (search_outcomes or inspected_products):
+                pairs = list(inspected_products)
+                pairs.extend((mid, sku) for mid, skus in outcomes.items() for sku in skus or ())
+                # A different query belongs on this card list only when named in the final reply.
                 def mentioned(key: tuple[str, str]) -> bool:
-                    product = s.products.get(key) or {}
-                    title = str(product.get("title_ka") or "").casefold()
+                    title = str((s.products.get(key) or {}).get("title_ka") or "").casefold()
                     return bool(title and title in reply.casefold())
-                pairs.sort(key=lambda key: not mentioned(key))
+                for search_key, by_store in search_outcomes.items():
+                    if search_key != last_key:
+                        pairs.extend((mid, sku) for mid, skus in by_store.items() for sku in skus or ()
+                                     if mentioned((mid, sku)))
+                pairs.sort(key=lambda key: (not mentioned(key), key[0] != "store_main"))
                 await self._set_recommendations(s, pairs)
             if original_reply.strip() and not reply.strip():
                 return "თუ გსურთ, სხვა შესაფერის ვარიანტს მოვძებნი."
@@ -812,6 +914,8 @@ class ShoppingAgent:
                              "საყიდლად ჯერ მოძებნე და get_product-ით წაიკითხე ზუსტი პროდუქტი; "
                              "მომხმარებლის არჩევანს დაელოდე, შემდეგ დააზუსტე საქონლის ნაკლული დეტალები და მხოლოდ მერე propose_intent-ში ჩაწერე "
                              "product_sku და verified_details_ka. "
+                             "ნებისმიერი კონკრეტული პროდუქტის რეკომენდაციამდე გამოიძახე search_products ან get_product. "
+                             "კატალოგიდან ნაპოვნ შეთავაზებებს ჩატი ავტომატურად აჩვენებს ფოტოებით, ცალკე თხოვნის გარეშეც. "
                              "ნუ მოითხოვ მისამართს შედარებისთვის. შეადარე მხოლოდ ინტეგრირებული კატალოგები. "
                              "შედარების მაღაზიის შეთავაზებას შეკვეთად ნუ წარმოაჩენ და შესყიდვისთვის ნუ გამოიყენებ.")
             user_turns = [m for m in s.messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
@@ -847,6 +951,10 @@ class ShoppingAgent:
                         raise
                     out, is_err = {"error": "კატალოგი ვერ შემოწმდა."}, True
                 s.log("tool", name=b.name, input=args, output=out, error=is_err)
+                if b.name == "get_product":
+                    mid = args.get("merchant_id", "")
+                    if not is_err and self._catalog_candidate(s, mid, out):
+                        inspected_products.append((mid, out["sku"]))
                 if b.name == "search_products":
                     mid = args.get("merchant_id", "")
                     search_outcomes.setdefault(self._search_key(args), {})[mid] = (
