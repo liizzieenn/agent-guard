@@ -274,12 +274,12 @@ def firewall_alerts(s: Session) -> None:
                         st.code(ev, language=None, wrap_lines=True)
 
 
-def action_cards(agent, s: Session) -> None:
+def action_cards(agent, s: Session, *, show_catalog: bool = True) -> None:
     """ჩატის ქვეშ მხოლოდ გადახდის შედეგი და ის, რასაც ახლა თქვენი დასტური სჭირდება."""
     if paid(s):
         done_card(agent, s)
     p = s.pending
-    if agent is not None and not p and not s.recommendations:
+    if show_catalog and agent is not None and not p and not s.recommendations:
         for mid, sku in s.quick_offer_keys:
             product = s.products.get((mid, sku), {})
             if st.button(f"არჩევა: {product.get('title_ka', sku)}", key=f"choose_offer_{mid}_{sku}",

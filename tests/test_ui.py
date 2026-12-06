@@ -642,3 +642,20 @@ def test_direct_agent_page_initializes_existing_cookie(monkeypatch):
     assert not direct.exception
     assert direct.session_state["user"] == user
     assert direct.session_state["agent"] is not None and direct.chat_input
+
+
+def test_no_exact_match_hides_old_cards_and_only_shows_options_as_buttons():
+    at = app_with("unused")
+    at.session_state["chat"] = [
+        ("user", "მამაკაცის კლასიკური შარვალი მინდა"),
+        ("assistant", "სამწუხაროდ, მამაკაცის კლასიკური შარვალი ვერ ვიპოვე. სხვა ტიპის შარვალი მოგიძებნოთ?\n"
+                      "არჩევანი: ჯინსი | სპორტული | არა, მხოლოდ კლასიკური"),
+    ]
+    s = at.session_state["session"]
+    s.recommendations = [{"merchant_id": "store_a", "sku": "A12",
+                          "title_ka": "ბავშვის სათხილამურო შარვალი", "amount_minor": 14900}]
+    at.run()
+    assert not at.exception
+    assert "ბავშვის სათხილამურო შარვალი" not in page(at)
+    assert "არჩევანი:" not in page(at)
+    assert at.button(key="quick_reply_2_0").label == "ჯინსი"

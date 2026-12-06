@@ -1,5 +1,5 @@
 """Quick replies carry ordinary chat messages, never checkout approval."""
-from ui.components.quick_replies import suggestions
+from ui.components.quick_replies import display_reply, suggestions
 
 
 def test_thermos_question_has_combined_preferences():
@@ -17,3 +17,13 @@ def test_context_and_no_checkout_approval():
     assert suggestions("რომელი ფერი გნებავთ და დაადასტურებთ გადახდას?") == ()
     assert suggestions("ამ მაღაზიაში არის 0.5 ლ თერმოსი 50 ₾-ად.") == ()
     assert suggestions("სად მოგიტანოთ? მიუთითეთ მისამართი.") == ()
+
+
+def test_options_are_not_duplicated_in_assistant_copy():
+    question = "სხვა ტიპის შარვალი მოგიძებნოთ?"
+    options = "არჩევანი: ჯინსი | სპორტული | არა, მხოლოდ კლასიკური"
+    for sep in (" ", "\n"):
+        answer = question + sep + options
+        assert display_reply(answer) == question
+        assert suggestions(answer)[0] == ("ჯინსი", "ჯინსი")
+    assert "არჩევანი:" in display_reply("გსურთ შეკვეთის დადასტურება? არჩევანი: დიახ | არა")

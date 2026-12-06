@@ -26,8 +26,6 @@ def product_recommendations(agent: ShoppingAgent | None, s: Session) -> None:
                 product = s.products.get((mid, sku)) or {}
                 if photo and photo == ShoppingAgent._catalog_photo(mid, product.get("images")):
                     st.image(photo, width="stretch")
-                else:
-                    st.caption("ფოტო არ არის")
                 title = card["title_ka"]
                 st.markdown(f"**{_markdown_literal(title)}**")
                 st.caption(merchant_name(mid))

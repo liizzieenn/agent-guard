@@ -169,3 +169,93 @@ def test_normal_get_product_only_turn_adds_verified_photo(monkeypatch):
     assert "25 ლარი" in asyncio.run(agent.send(s, "რას იტყვი წიგნებისთვის თეთრ ჩანთაზე?"))
     assert s.recommendations[0]["photo"].endswith("/tote-bag-1.jpg")
     guard.pay.assert_not_called()
+
+
+def test_no_matches_reply_suppresses_fuzzy_catalog_cards(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+
+    async def catalog(mid, op, args):
+        return [product("MS-8", "ზამთრის სამოსი", ["images/products/jacket.jpg"])]
+
+    agent, _ = shop(catalog, [[("search_products", {"merchant_id": "store_main", "query_ka": "ზამთრის"})],
+                              "სამწუხაროდ, თქვენი მოთხოვნის შესაბამისი ქუდი ვერ ვიპოვე."])
+    s = Session(trusted=["store_main"])
+    assert "ქუდი ვერ ვიპოვე" in asyncio.run(agent.send(s, "ზამთრის ქუდი მინდა"))
+    assert not s.recommendations
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ("სამწუხაროდ, **მამაკაცის კლასიკური შარვალი ვერ ვიპოვე.**", True),
+    ("სანდო მაღაზიებში ვერ ვნახე.", True),
+    ("შესაბამისი პროდუქტი არ მოიძებნა.", True),
+    ("ვიპოვე ჩანთა. ზუსტი ფასი ვერ ვიპოვე.", False),
+    ("ვიპოვე თერმოსი, მაგრამ მოცულობა ვერ დავადასტურე.", False),
+])
+def test_detect_no_match_without_hiding_offers_with_missing_details(reply, expected):
+    from agent.loop import reply_reports_no_matches
+
+    assert reply_reports_no_matches(reply) is expected
+
+
+def test_classic_trouser_browse_excludes_children_ski_and_thermal_but_includes_verified_mens_photo(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+    monkeypatch.setenv("MY_STORE_URL", "http://127.0.0.1:8000")
+    reports = []
+    rows = [
+        product("MS-1", "ბავშვის სათხილამურო შარვალი"),
+        {**product("MS-2", "თერმო საცვლის კომპლექტი"), "description_ka": "მამაკაცის შარვალი და მაისური"},
+        product("MS-3", "მამაკაცის სპორტული შარვალი"),
+    ]
+    accepted = product("MS-4", "მამაკაცის კლასიკური შარვალი", ["images/products/trousers.jpg"])
+
+    async def catalog(mid, op, args):
+        reports.append((mid, op, args))
+        return rows
+
+    agent, guard = shop(catalog)
+    s = Session(trusted=["store_main"])
+    reply = asyncio.run(agent.send(s, "მამაკაცის კლასიკური შარვალი მინდა"))
+    assert "შარვალი ვერ ვიპოვე" in reply and not s.recommendations
+    assert reports == [("store_main", "search_products", {"query_ka": "მამაკაცის კლასიკური შარვალი", "size": None})]
+    guard.inspect.assert_not_called()
+    rows.append(accepted)
+    reply = asyncio.run(agent.send(s, "ბიუჯეტი ჯერ არ დამიდგენია."))
+    assert "ნაპოვნი ვარიანტები" in reply
+    assert [(p["sku"], p["photo"]) for p in s.recommendations] == [
+        ("MS-4", "http://127.0.0.1:8000/images/products/trousers.jpg")]
+    rows.append(product("MS-5", "ჩანთა", ["images/products/bag.jpg"]))
+    assert "ნაპოვნი ვარიანტები" in asyncio.run(agent.send(s, "მაჩვენე ჩანთა"))
+    assert [p["sku"] for p in s.recommendations] == ["MS-5"]
+    assert not s.pending and not s.intent
+    guard.pay.assert_not_called()
+
+
+def test_fallback_catalog_reads_start_concurrently_and_keep_merchant_order(monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_JURY_MODE", "1")
+
+    async def run():
+        gate = asyncio.Event()
+        started = []
+
+        async def catalog(mid, op, args):
+            assert op == "search_products"
+            if mid == "store_main":
+                return []
+            started.append(mid)
+            if len(started) == 2:
+                gate.set()
+            await asyncio.wait_for(gate.wait(), timeout=0.5)
+            return [product(mid, "ჩანთა")]
+
+        llm = FakeLLM([[("search_products", {"merchant_id": "store_main", "query_ka": "ჩანთა"})],
+                       "შესაბამისი ჩანთა ვიპოვე."])
+        guard = Mock()
+        guard.inspect.return_value = {"verdict": "clean"}
+        agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_main", "store_b", "store_a"], call=catalog), llm=llm)
+        s = Session(trusted=["store_main", "store_b", "store_a"])
+        await agent.send(s, "ჩანთის შერჩევაში დამეხმარე")
+        assert [p["merchant_id"] for p in s.recommendations] == ["store_b", "store_a"]
+        assert [e["merchant_id"] for e in s.events if e["kind"] == "catalog_fallback_checked"] == ["store_b", "store_a"]
+
+    asyncio.run(run())

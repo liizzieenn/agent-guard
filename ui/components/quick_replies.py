@@ -6,7 +6,7 @@ import streamlit as st
 from agent.loop import THERMOS_QUESTION
 from ui.state import queue_chat_action
 
-_MARKER = re.compile(r"^\s*(?:\*\*)?არჩევანი\s*:(?:\*\*)?\s*(.+?)\s*$", re.IGNORECASE)
+_MARKER = re.compile(r"(?:^|(?<=\n)|(?<=\?))[^\S\n]*(?:\*\*)?არჩევანი\s*:(?:\*\*)?[^\S\n]*(.+?)\s*\Z", re.IGNORECASE)
 _BLOCK = re.compile(r"დაადასტურ|დადასტურებ|ვადასტურ|გადავიხად|გადახდას|შევუკვეთ|შეკვეთას|"
                     r"მისამართ|ტელეფონ|ბარათ|გავაუქმ|შევიძინო|პაროლ|კოდს", re.IGNORECASE)
 _NO_NEUTRAL = {"დიახ", "არა", "კი", "ოკ", "ok", "yes", "no"}
@@ -18,8 +18,7 @@ def _label(value: str) -> str:
 
 def explicit_choices(text: str) -> tuple[str, ...]:
     """Only the final labeled line. No inferred product variants or amounts."""
-    lines = text.strip().splitlines()
-    match = _MARKER.fullmatch(lines[-1]) if lines else None
+    match = _MARKER.search(text.strip())
     if not match:
         return ()
     items = tuple(dict.fromkeys(_label(p) for p in match.group(1).split("|")))
@@ -63,6 +62,16 @@ def suggestions(text: str) -> tuple[tuple[str, str], ...]:
             ("არ არის აუცილებელი", "დაბრუნების შესაძლებლობა აუცილებელი არ არის."),
         )
     return ()
+
+
+
+def display_reply(text: str) -> str:
+    """Hide the reply-options wire format, preserving the actual assistant question."""
+    clean = text.strip()
+    marker = _MARKER.search(clean)
+    if marker and explicit_choices(clean) and suggestions(clean):
+        return clean[:marker.start()].rstrip()
+    return text
 
 
 def quick_replies(agent, messages, pending: bool) -> None:

@@ -7,7 +7,7 @@
 """
 import streamlit as st
 
-from agent.loop import Session
+from agent.loop import Session, reply_reports_no_matches
 from ui import history
 from ui.components.cards import action_cards, firewall_alerts
 from ui.components.demo import welcome
@@ -17,7 +17,7 @@ from ui.components.header import hero, steps_bar
 from ui.components.icons import icon
 from ui.components.mandate import voucher
 from ui.components.product_recommendations import product_recommendations
-from ui.components.quick_replies import quick_replies
+from ui.components.quick_replies import display_reply, quick_replies
 from ui.format import tbilisi_time
 from ui.state import act, continue_chat, queue_chat_action, queued_chat_action, require_user
 
@@ -43,7 +43,7 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
         steps_bar(s)
         for index, (role, text) in enumerate(messages):
             with st.chat_message(role, avatar=AVATARS.get(role)):
-                st.markdown(text)
+                st.markdown(display_reply(text) if role == "assistant" else text)
                 if index == len(messages) - 1:
                     replies_slot = st.empty()
                     if not outgoing:
@@ -53,8 +53,12 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
             with st.chat_message("user", avatar=AVATARS["user"]):
                 st.markdown(outgoing)
         else:
-            product_recommendations(agent, s)
-            action_cards(agent, s)
+            # Older saved conversations may already contain candidates from a fuzzy search.
+            latest = next((text for role, text in reversed(messages) if role == "assistant"), "")
+            matches = not reply_reports_no_matches(latest)
+            if matches:
+                product_recommendations(agent, s)
+            action_cards(agent, s, show_catalog=matches)
     return body
 
 

@@ -128,6 +128,79 @@ def _thermos_preferences(text: str) -> tuple[float | None, int | None] | None:
     return (price, volume) if price is None or price > 0 else None
 
 
+_PANTS = re.compile(r"შარვალ|\b(?:trousers|slacks|pants)\b", re.I)
+_MEN = re.compile(r"მამაკაც|კაცის|ზრდასრულ|\b(?:adult|mens|men's|men|male)\b", re.I)
+_CLASSIC = re.compile(r"კლასიკურ|კოსტიუმ|საოფის|\b(?:classic|dress|formal|tailored|suit|office)\b", re.I)
+_NOT_CLASSIC = re.compile(r"ბავშვ|საბავშვ|სათხილამურ|სათოვლ|საცვალ|თერმო|სპორტულ|ჯინს|"
+                          r"\b(?:kids?|children|youth|junior|ski|snow|thermal|underwear|sport|denim|jeans)\b", re.I)
+
+
+def _trouser_scope(text: str) -> tuple[bool, bool] | None:
+    male, classic = bool(_MEN.search(text)), bool(_CLASSIC.search(text))
+    return (male, classic) if _PANTS.search(text) and (male or classic) else None
+
+
+def _simple_trouser_request(text: str) -> tuple[bool, bool] | None:
+    scope = _trouser_scope(text)
+    if not scope or not all(scope) or _NOT_CLASSIC.search(text):
+        return None
+    spare = {"მინდა", "მჭირდება", "მირჩიე", "მაჩვენე", "მომიძებნე", "მიპოვე", "შემომთავაზე",
+             "ყიდვა", "შეძენა", "ვიყიდო", "შევიძინო", "გთხოვ", "ერთი", "რამე", "რაიმე", "მხოლოდ",
+             "მამაკაცისთვის", "კარგი", "სად", "შემიძლია", "ვარიანტი", "ვარიანტები"}
+    return scope if all(w in spare or _PANTS.fullmatch(w) or _MEN.fullmatch(w) or _CLASSIC.fullmatch(w)
+                        or w.startswith(("შარვალ", "კლასიკურ", "მამაკაც", "ზრდასრულ"))
+                        for w in re.findall(r"\w+", text.casefold())) else None
+
+
+def _turn_trouser_scope(messages: list, text: str | None = None) -> tuple[bool, bool] | None:
+    """Carry the product criterion into a bare budget answer, not into an unrelated new turn."""
+    user_turns = [m["content"] for m in messages if m.get("role") == "user"
+                  and isinstance(m.get("content"), str)]
+    if text is None:
+        if not user_turns:
+            return None
+        text = user_turns.pop()
+    if direct := _trouser_scope(text):
+        return direct
+    answer = " ".join(re.findall(r"\w+", text.casefold()))
+    if user_turns and answer in {"ბიუჯეტი ჯერ არ დამიდგენია", "ბიუჯეტი არ ვიცი", "ჯერ არ ვიცი",
+                                 "ბიუჯეტი არ მაქვს", "ფასს მნიშვნელობა არ აქვს", "ბიუჯეტს მნიშვნელობა არ აქვს"}:
+        return _trouser_scope(user_turns[-1])
+    return None
+
+
+def _matches_trouser_scope(product: dict, scope: tuple[bool, bool] | None) -> bool:
+    if scope is None:
+        return True
+    male, classic = scope
+    title = " ".join(str(product.get(k) or "") for k in ("title_ka", "category_ka", "category")).replace("_", " ")
+    details = title + " " + str(product.get("description_ka") or "")
+    if not _PANTS.search(title):
+        return False
+    # A description mentioning its pants piece does not turn a thermal set or ski uniform into formal trousers.
+    if classic and (_NOT_CLASSIC.search(title) or not _CLASSIC.search(details)):
+        return False
+    if male and (re.search(r"ბავშვ|საბავშვ|ქალის|გოგო|\b(?:kids?|children|youth|junior|women)\b", title, re.I)
+                 or not _MEN.search(details)):
+        return False
+    return True
+
+
+def reply_reports_no_matches(reply: str) -> bool:
+    """Do not place product cards under an explicit no-match reply (including saved chats)."""
+    generic = re.compile(r"(?:ვერ\s+(?:ვიპოვე|ვნახე|მოვძებნე|მოვიძიე)|(?:ვერ|არ)\s+(?:მოიძებნა|აღმოჩნდა)|"
+                         r"არ\s+(?:არის|გვაქვს)\s+ხელმისაწვდომი|"
+                         r"(?:შესაბამისი|შესაფერისი)\s+(?:ნივთი|პროდუქტი|ვარიანტი)\s+არ\s+(?:არის|გვაქვს))")
+    detail = re.compile(r"(?:^|\s)(?:ფას(?:ი|ები)|ფერ(?:ი|ები)|ზომ(?:ა|ები)|მოცულობ(?:ა|ები)|"
+                        r"ფოტო(?:ები)?|მიტანის\s+ვად(?:ა|ები)|მისამართ(?:ი|ები)|მარაგი)\s*$")
+    clean = re.sub(r"[*_`~]", "", reply.casefold())
+    for clause in re.split(r"[.!?;\n]", clean):
+        for match in generic.finditer(clause):
+            if not detail.search(clause[:match.start()].rstrip()):
+                return True
+    return False
+
+
 def _customer_reply(reply: str) -> str:
     """Keep seller names in real offers, but never recite the internal checkout policy."""
     parts = re.split(r"((?<=[.!?])[ \t]+|[ \t]*\n[ \t]*)", reply)
@@ -373,6 +446,12 @@ class ShoppingAgent:
                 preferences = _thermos_preferences(text)
                 if preferences is not None:
                     return await self.quick_thermos_search(s, text, preferences=preferences)
+            trouser_scope = _simple_trouser_request(text)
+            if trouser_scope is None and _trouser_scope(text) is None:
+                trouser_scope = _turn_trouser_scope(s.messages, text)
+            if trouser_scope is not None and all(trouser_scope):
+                return await self._named_catalog_preview(s, text, "მამაკაცის კლასიკური შარვალი",
+                                                         trouser_scope=trouser_scope)
             query = _photo_browse_query(text)
             if query is not None:
                 return await self._named_catalog_preview(s, text, query)
@@ -389,7 +468,7 @@ class ShoppingAgent:
         async def read(mid: str) -> list[dict] | None:
             try:
                 query = "თერმოსი ტერმოსი" if mid == "store_main" else "თერმოსი"
-                args: dict = {"query_ka": query}
+                args: dict = {"query_ka": query, "_trouser_scope": None}
                 if budget is not None:
                     args["max_price_gel"] = budget
                 rows = await asyncio.wait_for(self._search_catalog(s, mid, args), timeout=6)
@@ -464,7 +543,8 @@ class ShoppingAgent:
         s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
         return reply
 
-    async def _named_catalog_preview(self, s: Session, text: str, query: str) -> str:
+    async def _named_catalog_preview(self, s: Session, text: str, query: str, *,
+                                     trouser_scope: tuple[bool, bool] | None = None) -> str:
         if query == "თერმოსი":
             return await self.quick_thermos_search(s, text, preferences=(None, None))
         s.quick_offer_keys.clear()
@@ -472,12 +552,14 @@ class ShoppingAgent:
 
         async def find(mid: str) -> list[tuple[str, str]] | None:
             try:
-                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query}), timeout=5)
+                rows = await asyncio.wait_for(self._search_catalog(
+                    s, mid, {"query_ka": query, "_trouser_scope": trouser_scope}), timeout=5)
             except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
                 return None
             stem = query[:5]
             return [(mid, row["sku"]) for row in rows if self._catalog_candidate(s, mid, row)
-                    and stem in str(row.get("title_ka") or "").casefold()]
+                    and (_matches_trouser_scope(row, trouser_scope) if trouser_scope else
+                         stem in str(row.get("title_ka") or "").casefold())]
 
         results = await asyncio.gather(*(find(mid) for mid in mids))
         pairs = [key for rows in results for key in (rows or [])]
@@ -490,7 +572,10 @@ class ShoppingAgent:
         elif all(rows is None for rows in results):
             reply = "კატალოგი ვერ შევამოწმე. გთხოვთ, ცოტა ხანში ისევ სცადოთ."
         else:
-            reply = "თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე."
+            reply = ("სანდო კატალოგებში მამაკაცის კლასიკური შარვალი ვერ ვიპოვე." if trouser_scope else
+                     "თქვენი მოთხოვნის შესაბამისი ვარიანტი ვერ ვიპოვე.")
+            if any(rows is None for rows in results):
+                reply += " ყველა კატალოგის შემოწმება ვერ დავასრულე."
         s.messages.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
         return reply
 
@@ -504,7 +589,7 @@ class ShoppingAgent:
 
         async def find(query: str, wanted: str) -> tuple[str, str] | None:
             try:
-                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query}), timeout=6)
+                rows = await asyncio.wait_for(self._search_catalog(s, mid, {"query_ka": query, "_trouser_scope": None}), timeout=6)
             except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
                 s.log("catalog_fallback_unavailable", merchant_id=mid)
                 return None
@@ -868,11 +953,14 @@ class ShoppingAgent:
         search_outcomes: dict[tuple[str, str, str], dict[str, tuple[str, ...] | None]] = {}
         last_key: tuple[str, str, str] | None = None
         inspected_products: list[tuple[str, str]] = []
+        trouser_scope = _turn_trouser_scope(s.messages)
 
         async def finish(reply: str) -> str:
             original_reply = reply
             reply = _customer_reply(reply) if jury_mode() else reply
             outcomes = search_outcomes.get(last_key, {}) if last_key is not None else {}
+            if reply_reports_no_matches(reply):
+                return reply
             found = (any(self._catalog_candidate(s, mid, s.products.get((mid, sku)))
                          for mid, sku in inspected_products)
                      or any((mid, sku) not in s.blocked for by_store in search_outcomes.values()
@@ -898,6 +986,7 @@ class ShoppingAgent:
                     if search_key != last_key:
                         pairs.extend((mid, sku) for mid, skus in by_store.items() for sku in skus or ()
                                      if mentioned((mid, sku)))
+                pairs = [key for key in pairs if _matches_trouser_scope(s.products.get(key) or {}, trouser_scope)]
                 pairs.sort(key=lambda key: (not mentioned(key), key[0] != "store_main"))
                 await self._set_recommendations(s, pairs)
             if original_reply.strip() and not reply.strip():
@@ -1019,14 +1108,18 @@ class ShoppingAgent:
         seen = searches.setdefault(key, set())
         outcomes = outcomes_by_key.setdefault(key, {})
         alternatives, unavailable, checked = [], [], []
-        for mid in self.merchants.ids:
-            if mid in seen or mid in s.removed_stores:
-                continue
-            seen.add(mid)
+        mids = [mid for mid in dict.fromkeys(self.merchants.ids) if mid not in seen and mid not in s.removed_stores]
+        seen.update(mids)
+
+        async def read(mid: str) -> list[dict] | None:
             read_args = {**filters, "merchant_id": mid}
             try:
-                found = await self._exec(s, "search_products", read_args)
-            except (ToolError, httpx.HTTPError, ValueError, TypeError, KeyError, ExceptionGroup):
+                return await asyncio.wait_for(self._exec(s, "search_products", read_args), timeout=4)
+            except (ToolError, httpx.HTTPError, ValueError, TypeError, KeyError, ExceptionGroup, TimeoutError):
+                return None
+
+        for mid, found in zip(mids, await asyncio.gather(*(read(mid) for mid in mids))):
+            if found is None:
                 outcomes[mid] = None
                 unavailable.append(merchant_name(mid))
                 s.log("catalog_fallback_unavailable", merchant_id=mid)
@@ -1113,7 +1206,9 @@ class ShoppingAgent:
                 fields = ("title_ka", "description_ka", "category_ka")
                 items = [row for row in items if any(
                     term in " ".join(str(row.get(field) or "") for field in fields).lower() for term in terms)]
-        return [self._inspect(s, mid, "search_products", p) for p in items]
+        scope = (a["_trouser_scope"] if "_trouser_scope" in a else
+                 _turn_trouser_scope(s.messages) or _trouser_scope(query))
+        return [self._inspect(s, mid, "search_products", p) for p in items if _matches_trouser_scope(p, scope)]
 
     def _personal_data_tool(self, s: Session, name: str, a: dict) -> Any:
         if self.user_data is None or s.user_id == "u_demo":
