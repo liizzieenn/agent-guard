@@ -19,7 +19,16 @@ async function loadCatalog() {
   }
   renderCategories();
   renderProducts();
+  openProductFromHash();
 }
+
+// /#product-3: პირდაპირ ამ პროდუქტის ფანჯარა (ასეთ ბმულს აგენტიც აგზავნის)
+function openProductFromHash() {
+  const match = location.hash.match(/^#product-(\d+)$/);
+  const product = match && PRODUCTS.find((p) => String(p.id) === match[1]);
+  if (product) openProductModal(product);
+}
+window.addEventListener("hashchange", openProductFromHash);
 
 function renderPromotionStrip(promotions) {
   const strip = $("promoStrip");
