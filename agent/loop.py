@@ -90,9 +90,38 @@ _PHOTO_BROWSE = {name: name for name in ("ჩანთა", "ბლოკნო�
 _PHOTO_BROWSE.update({"ჩანთები": "ჩანთა", "თერმოსი": "თერმოსი", "ტერმოსი": "თერმოსი"})
 
 
+_BROWSE_FILLERS = {"ერთი", "რამე", "რაიმე", "კარგი", "ყველა", "ყველაფერი", "კიდევ", "სხვა", "ვარიანტი",
+                   "ვარიანტები", "ეს", "ეგ", "ასეთი", "მსგავსი", "უკეთესი", "ფოტოები", "ფოტოებით"}
+
+
 def _photo_browse_query(text: str) -> str | None:
-    match = re.fullmatch(r"(?:მაჩვენე|მომიძებნე|მიპოვე|შემომთავაზე)\s+(.+?)[.!?]?", text.strip().casefold())
-    return _PHOTO_BROWSE.get(match[1].strip()) if match else None
+    """A simple, read-only catalog query, not a product-name allowlist."""
+    match = re.fullmatch(r"(?:მაჩვენე|მომიძებნე|მიპოვე|შემომთავაზე)\s+(.+?)[.!?]?", text.strip(), re.I)
+    if not match:
+        return None
+    query = " ".join(match[1].casefold().split())
+    if not set(re.findall(r"\w+", query)) - _BROWSE_FILLERS:
+        return None  # The model must resolve pronouns or choose a category first.
+    if query in _PHOTO_BROWSE:
+        return _PHOTO_BROWSE[query]
+    if (not re.fullmatch(r"[\w .+/-]{2,85}", query)
+            or not 1 <= len(re.findall(r"\w+", query)) <= 7
+            or re.search(r"შეკვეთ|ჩემი|ჩემს|მანდატ|ინვოის|დაბრუნებ|გაუქმ|ბარათ|ანგარიშ|"
+                         r"გამოწერ|შეძენ|ვიყიდ|ყიდვა|როგორ|სად|დაამატ|გადახდ|ლარ|მდე\b|შეადარ", query)):
+        return None
+    return query
+
+
+def _matches_browse_query(query: str, product: dict) -> bool:
+    # Require each significant free-text term; fuzzy catalog hits alone are not recommendations.
+    profile = " ".join(str(product.get(k) or "") for k in
+                       ("title_ka", "description_ka", "category_ka", "category")).casefold()
+    tokens = re.findall(r"\w+", profile)
+    required = [w for w in re.findall(r"\w+", query.casefold()) if w not in _BROWSE_FILLERS]
+    return bool(required) and all(
+        any(got == want or (len(want) >= 5 and got.startswith(want[:5])) for got in tokens)
+        for want in required
+    )
 
 
 _VOLUME = re.compile(
@@ -556,10 +585,9 @@ class ShoppingAgent:
                     s, mid, {"query_ka": query, "_trouser_scope": trouser_scope}), timeout=5)
             except (ToolError, httpx.HTTPError, ExceptionGroup, TimeoutError, ValueError, TypeError, KeyError):
                 return None
-            stem = query[:5]
             return [(mid, row["sku"]) for row in rows if self._catalog_candidate(s, mid, row)
                     and (_matches_trouser_scope(row, trouser_scope) if trouser_scope else
-                         stem in str(row.get("title_ka") or "").casefold())]
+                         _matches_browse_query(query, row))]
 
         results = await asyncio.gather(*(find(mid) for mid in mids))
         pairs = [key for rows in results for key in (rows or [])]
@@ -1024,6 +1052,11 @@ class ShoppingAgent:
             if resp.stop_reason != "tool_use" or not calls:
                 return await finish(text)
             results = []
+            # Calls in the same model batch should not repeat an automatic comparison lookup.
+            for call in calls:
+                if call.name == "search_products":
+                    planned = dict(call.input)
+                    searches.setdefault(self._search_key(planned), set()).add(planned.get("merchant_id", ""))
             for b in calls:
                 args = dict(b.input)
                 if b.name == "search_products":
@@ -1083,7 +1116,7 @@ class ShoppingAgent:
     async def _check_alternate_catalogs(self, s: Session, tool: str, args: dict, result: Any,
                                    searches: dict, last_search: dict, blocked_before: set,
                                    outcomes_by_key: dict) -> dict | None:
-        """ბლოკის, ცარიელი ან მიუწვდომელი კატალოგის შემდეგ იმავე კრიტერიუმებით განაგრძე ძებნა."""
+        """Compare open catalogs using the same criteria, without touching checkout."""
         def is_blocked(row: Any) -> bool:
             return isinstance(row, dict) and (row.get("firewall") or {}).get("verdict") == "blocked"
         rows = result if isinstance(result, list) else [result]
@@ -1095,7 +1128,8 @@ class ShoppingAgent:
             (s.carts.get(args.get("cart_id")) or {}).get("merchant") or {}
         ).get("id")
         empty_search = tool == "search_products" and not any(self._catalog_candidate(s, merchant, row) for row in rows)
-        if not (hit or empty_search):
+        browsing = tool == "search_products" and not s.intent and not s.carts and not s.payment
+        if not (hit or empty_search or browsing):
             return None
         seed = args if tool == "search_products" else last_search.get(merchant, {})
         if not seed.get("query_ka"):
@@ -1108,7 +1142,10 @@ class ShoppingAgent:
         seen = searches.setdefault(key, set())
         outcomes = outcomes_by_key.setdefault(key, {})
         alternatives, unavailable, checked = [], [], []
-        mids = [mid for mid in dict.fromkeys(self.merchants.ids) if mid not in seen and mid not in s.removed_stores]
+        mids = [mid for mid in dict.fromkeys(self.merchants.ids) if mid not in seen and mid not in s.removed_stores
+                and (not browsing or hit or empty_search or s.trusted is None or mid in s.trusted)]
+        if not mids and not (hit or empty_search):
+            return None
         seen.update(mids)
 
         async def read(mid: str) -> list[dict] | None:

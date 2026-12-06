@@ -49,16 +49,19 @@ def conversation(messages: list[tuple[str, str]], s: Session, agent, outgoing: s
                     if not outgoing:
                         with replies_slot.container():
                             quick_replies(agent, messages, bool(s.pending))
+        # Overwrite the old action subtree at its exact path before starting a slow reply.
+        action_slot = st.empty()
         if outgoing:
             with st.chat_message("user", avatar=AVATARS["user"]):
                 st.markdown(outgoing)
         else:
-            # Older saved conversations may already contain candidates from a fuzzy search.
-            latest = next((text for role, text in reversed(messages) if role == "assistant"), "")
-            matches = not reply_reports_no_matches(latest)
-            if matches:
-                product_recommendations(agent, s)
-            action_cards(agent, s, show_catalog=matches)
+            with action_slot.container():
+                # Older saved conversations may already contain candidates from a fuzzy search.
+                latest = next((text for role, text in reversed(messages) if role == "assistant"), "")
+                matches = not reply_reports_no_matches(latest)
+                if matches:
+                    product_recommendations(agent, s)
+                action_cards(agent, s, show_catalog=matches)
     return body
 
 
@@ -75,10 +78,14 @@ def live() -> None:
     queued = queued_chat_action()
     outgoing = queued[2] if queued else None
     agent = ss.agent
+    # Keep this placeholder at a stable position. A leaf delta immediately replaces
+    # the previous welcome block and all its children while the websocket stays busy.
+    welcome_slot = st.empty()
     if not ss.chat and agent is not None and not ss.session.pending and not queued:
-        welcome(agent)
-        if ss.error:
-            st.error(ss.error)
+        with welcome_slot.container():
+            welcome()
+            if ss.error:
+                st.error(ss.error)
     else:
         body = conversation(ss.chat, ss.session, agent, outgoing)
         with body:

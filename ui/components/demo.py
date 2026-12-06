@@ -9,7 +9,7 @@ import streamlit as st
 
 from agent.clients import ToolError
 from ui.markup import esc, md
-from ui.state import act, friendly
+from ui.state import act, friendly, queue_chat_action
 
 EXAMPLE = "თერმოსის ყიდვა მინდა. მაჩვენე, რას იპოვი სანდო მაღაზიებში."
 GIFT_EXAMPLE = "საჩუქარს ვეძებ. მაჩვენე რამდენიმე ნივთი ფოტოებით."
@@ -61,23 +61,30 @@ def start_scenario(agent, text: str, decline: bool) -> None:
     act(agent.send, text, user_text=text)
 
 
-def welcome(agent) -> None:
+def _enqueue_welcome_action(method: str, text: str, chat_id: str) -> None:
+    agent = st.session_state.get("agent")
+    if agent is not None:
+        queue_chat_action(getattr(agent, method), (text,), text, chat_id)
+
+
+def welcome() -> None:
     """ცარიელი საუბარი: სამი დემო სცენარი და მაგალითი."""
     md('<div class="ag-hello"><h2>რა გინდათ იყიდოთ?</h2></div>')
+    chat_id = st.session_state.chat_id
     cols = st.columns(len(SCENARIOS), gap="medium")
     for col, (key, label, note, text) in zip(cols, SCENARIOS):
         with col, st.container(key=f"sc_{key}"):
             md(f'<div class="ag-sc-t">{esc(label)}</div>'
                f'<div class="ag-sc-d">{esc(note)}</div>')
-            if st.button("დაწყება →", key=key, width="stretch", type="primary"):
-                act(agent.send, text, user_text=text)
+            st.button("დაწყება →", key=key, width="stretch", type="primary",
+                      on_click=_enqueue_welcome_action, args=("send", text, chat_id))
     md('<div class="ag-or">ან სცადეთ სწრაფი მაგალითი</div>')
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
-        if st.button(EXAMPLE, key="example", width="stretch"):
-            act(agent.quick_thermos_search, EXAMPLE, user_text=EXAMPLE)
-        if st.button("მაჩვენე საჩუქრის იდეები ფოტოებით", key="gift_example", width="stretch", icon=":material/photo_library:"):
-            act(agent.quick_gift_search, GIFT_EXAMPLE, user_text=GIFT_EXAMPLE)
+        st.button(EXAMPLE, key="example", width="stretch",
+                  on_click=_enqueue_welcome_action, args=("quick_thermos_search", EXAMPLE, chat_id))
+        st.button("მაჩვენე საჩუქრის იდეები ფოტოებით", key="gift_example", width="stretch", icon=":material/photo_library:",
+                  on_click=_enqueue_welcome_action, args=("quick_gift_search", GIFT_EXAMPLE, chat_id))
 
 
 def demo_panel(agent) -> None:

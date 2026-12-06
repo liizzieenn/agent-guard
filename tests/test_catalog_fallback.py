@@ -126,3 +126,47 @@ def test_agent_removes_checkout_policy_but_keeps_exact_product_seller():
                           "სხვა მაღაზიებს მხოლოდ ვადარებ.", follow_up))
     agent = ShoppingAgent(Mock(), SimpleNamespace(ids=["store_main"]), llm=FakeLLM([reply]))
     assert asyncio.run(agent.send(Session(), "ფეხსაცმელი მინდა")) == chr(10).join((offer, follow_up))
+
+
+def test_read_only_typed_query_is_not_limited_to_demo_products():
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    requests = []
+
+    async def call(mid, tool, args):
+        requests.append((mid, tool, args))
+        sku, name = ("GRINDER", "ყავის საფქვავი") if mid == "store_b" else ("CUP", "ყავის ჭიქა")
+        return [{"sku": sku, "title_ka": name, "price": {"amount_minor": 3000, "currency": "GEL"}}]
+
+    model = Mock(side_effect=AssertionError("Simple browse must not wait for the model"))
+    offers = ShoppingAgent(guard, SimpleNamespace(ids=["store_b", "store_a", "store_c"], call=call), llm=model)
+    s = Session(trusted={"store_b", "store_a", "store_c"}, removed_stores={"store_c"})
+    asyncio.run(offers.send(s, "მაჩვენე ყავის საფქვავი"))
+    assert sorted(mid for mid, _, _ in requests) == ["store_a", "store_b"]
+    assert all(tool == "search_products" and args["query_ka"] == "ყავის საფქვავი" for _, tool, args in requests)
+    assert [p["sku"] for p in s.recommendations] == ["GRINDER"]
+    assert not s.intent and not s.pending and not s.payment
+    guard.pay.assert_not_called()
+
+
+def test_successful_model_search_compares_other_trusted_catalogs():
+    guard = Mock()
+    guard.inspect.return_value = {"verdict": "clean"}
+    requests = []
+
+    async def call(mid, tool, args):
+        requests.append((mid, tool, args))
+        return [{"sku": mid, "title_ka": "სამაგიდო სანათი", "price": {"amount_minor": 3000, "currency": "GEL"}}]
+
+    def verify(results):
+        assert [p["sku"] for p in results[0]["fallback_search"]["candidates"]] == ["store_main"]
+        return []
+
+    agent = ShoppingAgent(guard, SimpleNamespace(ids=["store_a", "store_main", "store_b"], call=call),
+                          llm=FakeLLM([[("search_products", {"merchant_id": "store_a", "query_ka": "სანათი"})],
+                                       verify, "ვიპოვე სამაგიდო სანათი."]))
+    s = Session(trusted={"store_a", "store_main"})
+    asyncio.run(agent.send(s, "ფასები მაინტერესებს სამაგიდო სანათისთვის"))
+    assert [mid for mid, _, _ in requests] == ["store_a", "store_main"]
+    assert not s.payment and not s.intent
+    guard.pay.assert_not_called()
